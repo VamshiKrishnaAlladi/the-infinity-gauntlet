@@ -4,7 +4,8 @@ const {
     handleMessage,
     initialize,
     buildScrollPositions,
-    getScreenshotFilename
+    getScreenshotFilename,
+    isExpectedPermissionError
 } = require( '../../src/service-worker' );
 const {
     getTemporaryScreenshot
@@ -201,6 +202,18 @@ describe( 'Service Worker Module', () => {
 
                 expect( response.success ).toBe( false );
                 expect( response.error ).toBe( 'Unknown message type: undefined' );
+            } );
+        } );
+
+        describe( 'message listener errors', () => {
+            it( 'should classify activeTab denials as expected permission errors', () => {
+                expect( isExpectedPermissionError(
+                    new Error( 'The activeTab permission is not in effect because this extension has not been invoked.' )
+                ) ).toBe( true );
+
+                expect( isExpectedPermissionError(
+                    new Error( 'Unexpected screenshot failure' )
+                ) ).toBe( false );
             } );
         } );
 

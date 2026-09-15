@@ -38,6 +38,13 @@ function isInternalUrl( url ) {
     return typeof url === 'string' && INTERNAL_URL_PREFIXES.some( prefix => url.startsWith( prefix ) );
 }
 
+function isExpectedPermissionError( error ) {
+    const message = error?.message || '';
+    return message.includes( 'activeTab permission is not in effect' ) ||
+        message.includes( 'Cannot access contents of url' ) ||
+        message.includes( 'The extensions gallery cannot be scripted' );
+}
+
 async function getBlockedUrls() {
     try {
         const result = await chrome.storage.sync.get( [ STORAGE_KEY ] );
@@ -840,7 +847,9 @@ chrome.runtime.onMessage.addListener( ( message, sender, sendResponse ) => {
     handleMessage( message )
         .then( sendResponse )
         .catch( error => {
-            console.error( 'Service Worker: Message handler error:', error );
+            if ( !isExpectedPermissionError( error ) ) {
+                console.error( 'Service Worker: Message handler error:', error );
+            }
             sendResponse( { success: false, error: error.message } );
         } );
     return true;
@@ -935,6 +944,7 @@ if ( typeof module !== 'undefined' && module.exports ) {
         validateUrl,
         isDuplicate,
         isUrlBlocked,
+        isExpectedPermissionError,
         handleMessage,
         initialize,
         hasActiveBypass,

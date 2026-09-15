@@ -21,6 +21,7 @@ global.chrome = {
         lastError: null
     },
     webNavigation: {
+        getAllFrames: jest.fn(),
         onBeforeNavigate: {
             addListener: jest.fn()
         }

@@ -269,9 +269,12 @@ function buildScrollPositions( scrollHeight, viewportHeight ) {
     return [ ...new Set( positions ) ];
 }
 
-async function executeInTab( tabId, func, args = [] ) {
+async function executeInTab( tabId, func, args = [], frameId = 0 ) {
     const [ result ] = await chrome.scripting.executeScript( {
-        target: { tabId },
+        target: {
+            tabId,
+            frameIds: [ frameId ]
+        },
         func,
         args
     } );
@@ -279,29 +282,108 @@ async function executeInTab( tabId, func, args = [] ) {
     return result?.result;
 }
 
-async function executeInAllFrames( tabId, func, args = [] ) {
+async function getScreenshotFrameIds( tabId ) {
+    if ( !chrome.webNavigation?.getAllFrames ) return [ 0 ];
+
     try {
-        return await chrome.scripting.executeScript( {
-            target: {
-                tabId,
-                allFrames: true
-            },
-            func,
-            args
-        } );
+        const frames = await chrome.webNavigation.getAllFrames( { tabId } );
+        if ( !Array.isArray( frames ) || frames.length === 0 ) return [ 0 ];
+
+        const frameIds = frames
+            .map( frame => frame?.frameId )
+            .filter( frameId => typeof frameId === 'number' );
+        return [ ...new Set( [ 0, ...frameIds ] ) ];
     } catch ( error ) {
-        console.error( 'Service Worker: Error injecting screenshot helper in all frames:', error );
-        return chrome.scripting.executeScript( {
-            target: { tabId },
-            func,
-            args
-        } );
+        return [ 0 ];
     }
+}
+
+async function executeInScreenshotFrames( tabId, func, args = [] ) {
+    const frameIds = await getScreenshotFrameIds( tabId );
+    const results = await Promise.allSettled(
+        frameIds.map( async frameId => ( {
+            frameId,
+            result: await executeInTab( tabId, func, args, frameId )
+        } ) )
+    );
+
+    return results
+        .filter( result => result.status === 'fulfilled' && result.value?.result )
+        .map( result => result.value );
+}
+
+function getScreenshotMetricsScore( metrics ) {
+    if ( !metrics ) return 0;
+
+    const scrollableHeight = Math.max(
+        0,
+        ( metrics.captureScrollHeight || metrics.scrollHeight || 0 ) -
+        ( metrics.captureViewportHeight || metrics.viewportHeight || 0 )
+    );
+    const visibleWidth = Math.max(
+        1,
+        ( metrics.scrollContainerRight || metrics.viewportWidth || 0 ) -
+        ( metrics.scrollContainerLeft || 0 )
+    );
+    return scrollableHeight * visibleWidth;
+}
+
+function selectScreenshotMetricsFrame( frameResults ) {
+    if ( !Array.isArray( frameResults ) || frameResults.length === 0 ) return null;
+
+    return frameResults.reduce( ( best, current ) => {
+        const bestScore = getScreenshotMetricsScore( best.result );
+        const currentScore = getScreenshotMetricsScore( current.result );
+        if ( currentScore > bestScore ) return current;
+        if ( currentScore === bestScore && best.frameId !== 0 && current.frameId === 0 ) return current;
+        return best;
+    } );
+}
+
+async function getScreenshotFrameMetrics( tabId ) {
+    const frameResults = await executeInScreenshotFrames( tabId, getScreenshotPageMetrics );
+    const selectedFrame = selectScreenshotMetricsFrame( frameResults );
+    if ( !selectedFrame ) {
+        return {
+            ...( await executeInTab( tabId, getScreenshotPageMetrics ) ),
+            captureFrameId: 0
+        };
+    }
+
+    return {
+        ...selectedFrame.result,
+        captureFrameId: selectedFrame.frameId
+    };
 }
 
 function getScreenshotPageMetrics() {
     function isTransparentColor( color ) {
         return !color || color === 'transparent' || color === 'rgba(0, 0, 0, 0)';
+    }
+
+    function getFrameViewportRect() {
+        try {
+            if ( window.top !== window && window.frameElement ) {
+                const rect = window.frameElement.getBoundingClientRect();
+                return {
+                    isEmbeddedFrame: true,
+                    top: Math.max( 0, rect.top ),
+                    bottom: Math.max( 0, rect.top ) + Math.max( 1, Math.min( rect.height, window.innerHeight ) ),
+                    left: Math.max( 0, rect.left ),
+                    right: Math.max( 0, rect.left ) + Math.max( 1, Math.min( rect.width, window.innerWidth ) )
+                };
+            }
+        } catch ( error ) {
+            // Cross-origin frame metadata is best-effort; fall back to local viewport coordinates.
+        }
+
+        return {
+            isEmbeddedFrame: false,
+            top: 0,
+            bottom: window.innerHeight,
+            left: 0,
+            right: window.innerWidth
+        };
     }
 
     function getScreenshotBackgroundColor( scrollElement ) {
@@ -368,14 +450,21 @@ function getScreenshotPageMetrics() {
 
     const scrollElement = getScrollElement();
     const isWindowScroll = scrollElement === document.documentElement || scrollElement === document.body;
+    const frameViewportRect = getFrameViewportRect();
     const rect = scrollElement.getBoundingClientRect();
-    const scrollContainerTop = isWindowScroll ? 0 : Math.max( 0, rect.top );
-    const scrollContainerBottom = isWindowScroll ? window.innerHeight : Math.min( window.innerHeight, rect.bottom );
-    const scrollContainerLeft = isWindowScroll ? 0 : Math.max( 0, rect.left );
-    const scrollContainerRight = isWindowScroll ? window.innerWidth : Math.min( window.innerWidth, rect.right );
-    const captureViewportHeight = isWindowScroll
-        ? window.innerHeight
-        : Math.max( 1, Math.min( scrollElement.clientHeight, scrollContainerBottom - scrollContainerTop ) );
+    const scrollContainerTop = isWindowScroll
+        ? frameViewportRect.top
+        : frameViewportRect.top + Math.max( 0, rect.top );
+    const scrollContainerBottom = isWindowScroll
+        ? frameViewportRect.bottom
+        : frameViewportRect.top + Math.min( window.innerHeight, rect.bottom );
+    const scrollContainerLeft = isWindowScroll
+        ? frameViewportRect.left
+        : frameViewportRect.left + Math.max( 0, rect.left );
+    const scrollContainerRight = isWindowScroll
+        ? frameViewportRect.right
+        : frameViewportRect.left + Math.min( window.innerWidth, rect.right );
+    const captureViewportHeight = Math.max( 1, scrollContainerBottom - scrollContainerTop );
     const captureScrollHeight = isWindowScroll
         ? Math.max( document.documentElement.scrollHeight, document.body?.scrollHeight || 0, window.innerHeight )
         : scrollElement.scrollHeight;
@@ -385,9 +474,11 @@ function getScreenshotPageMetrics() {
         document.body?.scrollWidth || 0,
         window.innerWidth
     );
-    const outputHeight = isWindowScroll
-        ? captureScrollHeight
-        : Math.ceil( scrollContainerTop + captureScrollHeight + Math.max( 0, window.innerHeight - scrollContainerBottom ) );
+    const usesElementScroll = !isWindowScroll || frameViewportRect.isEmbeddedFrame;
+    const outputViewportBottom = frameViewportRect.isEmbeddedFrame ? frameViewportRect.bottom : window.innerHeight;
+    const outputHeight = usesElementScroll
+        ? Math.ceil( scrollContainerTop + captureScrollHeight + Math.max( 0, outputViewportBottom - scrollContainerBottom ) )
+        : captureScrollHeight;
     const backgroundColor = getScreenshotBackgroundColor( scrollElement );
 
     return {
@@ -405,7 +496,7 @@ function getScreenshotPageMetrics() {
         scrollY: isWindowScroll ? window.scrollY : scrollElement.scrollTop,
         devicePixelRatio: window.devicePixelRatio || 1,
         backgroundColor,
-        usesElementScroll: !isWindowScroll,
+        usesElementScroll,
         title: document.title || 'page'
     };
 }
@@ -773,7 +864,8 @@ async function downloadCapturedScreenshotFallback( fallbackDownloadId ) {
 
 async function captureFullPageScreenshot() {
     const tab = await getActiveCaptureTab();
-    const metrics = await executeInTab( tab.id, getScreenshotPageMetrics );
+    const metrics = await getScreenshotFrameMetrics( tab.id );
+    const captureFrameId = metrics.captureFrameId || 0;
     validateScreenshotDimensions( metrics );
 
     const scrollPositions = buildScrollPositions(
@@ -783,9 +875,9 @@ async function captureFullPageScreenshot() {
     const tiles = [];
 
     try {
-        await executeInTab( tab.id, scrollPageForScreenshot, [ 0, 0 ] );
+        await executeInTab( tab.id, scrollPageForScreenshot, [ 0, 0 ], captureFrameId );
         await wait( SCREENSHOT_CAPTURE_DELAY_MS );
-        await executeInAllFrames( tab.id, prepareStickyElementsForScreenshot );
+        await executeInTab( tab.id, prepareStickyElementsForScreenshot, [], captureFrameId );
 
         for ( let index = 0; index < scrollPositions.length; index++ ) {
             const y = scrollPositions[ index ];
@@ -797,11 +889,11 @@ async function captureFullPageScreenshot() {
                     ? 'last'
                     : 'middle';
 
-            const scrollResult = await executeInTab( tab.id, scrollPageForScreenshot, [ 0, y ] );
-            await executeInAllFrames( tab.id, setStickyElementsForScreenshot, [ mode ] );
+            const scrollResult = await executeInTab( tab.id, scrollPageForScreenshot, [ 0, y ], captureFrameId );
+            await executeInTab( tab.id, setStickyElementsForScreenshot, [ mode ], captureFrameId );
             await wait( SCREENSHOT_CAPTURE_DELAY_MS );
 
-            const captureScrollResult = await executeInTab( tab.id, getScreenshotScrollPosition );
+            const captureScrollResult = await executeInTab( tab.id, getScreenshotScrollPosition, [], captureFrameId );
             const dataUrl = await chrome.tabs.captureVisibleTab( tab.windowId, { format: 'png' } );
             tiles.push( {
                 dataUrl,
@@ -812,8 +904,8 @@ async function captureFullPageScreenshot() {
         }
     } finally {
         try {
-            await executeInAllFrames( tab.id, restoreStickyElementsForScreenshot );
-            await executeInTab( tab.id, scrollPageForScreenshot, [ metrics.scrollX, metrics.scrollY ] );
+            await executeInTab( tab.id, restoreStickyElementsForScreenshot, [], captureFrameId );
+            await executeInTab( tab.id, scrollPageForScreenshot, [ metrics.scrollX, metrics.scrollY ], captureFrameId );
         } catch ( error ) {
             console.error( 'Service Worker: Error restoring page after screenshot:', error );
         }

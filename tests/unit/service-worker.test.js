@@ -335,6 +335,108 @@ describe( 'Service Worker Module', () => {
                 } );
             } );
 
+            it( 'should not inject screenshot helpers into iframe frames', async () => {
+                mockScreenshotExecution();
+
+                await handleMessage( { type: 'captureFullPageScreenshot' } );
+
+                expect( chrome.scripting.executeScript ).not.toHaveBeenCalledWith(
+                    expect.objectContaining( {
+                        target: expect.objectContaining( {
+                            allFrames: true
+                        } )
+                    } )
+                );
+            } );
+
+            it( 'should capture from the scrollable iframe when it owns the page scroll', async () => {
+                const mainMetrics = {
+                    scrollWidth: 800,
+                    scrollHeight: 500,
+                    captureScrollHeight: 500,
+                    captureViewportHeight: 500,
+                    scrollContainerTop: 0,
+                    scrollContainerBottom: 500,
+                    scrollContainerLeft: 0,
+                    scrollContainerRight: 800,
+                    viewportWidth: 800,
+                    viewportHeight: 500,
+                    scrollX: 0,
+                    scrollY: 0,
+                    devicePixelRatio: 1,
+                    backgroundColor: 'rgb(17, 24, 39)',
+                    usesElementScroll: false,
+                    title: 'Host Page'
+                };
+                const iframeMetrics = {
+                    ...mainMetrics,
+                    scrollHeight: 1100,
+                    captureScrollHeight: 1000,
+                    captureViewportHeight: 500,
+                    scrollContainerTop: 100,
+                    scrollContainerBottom: 600,
+                    usesElementScroll: true,
+                    title: 'Users'
+                };
+                const scrollFrameIds = [];
+
+                chrome.tabs.query.mockResolvedValue( [
+                    { id: 123, windowId: 456, index: 4, url: 'https://example.com/page' }
+                ] );
+                chrome.webNavigation.getAllFrames.mockResolvedValue( [
+                    { frameId: 0 },
+                    { frameId: 5 },
+                    { frameId: 9 }
+                ] );
+                chrome.scripting.executeScript.mockImplementation( async ( { target, func, args = [] } ) => {
+                    const frameId = target.frameIds?.[ 0 ] ?? 0;
+                    if ( frameId === 9 ) throw new Error( 'Cannot access frame' );
+
+                    if ( func.name === 'getScreenshotPageMetrics' ) {
+                        return [ { result: frameId === 5 ? iframeMetrics : mainMetrics } ];
+                    }
+                    if ( func.name === 'scrollPageForScreenshot' ) {
+                        scrollFrameIds.push( frameId );
+                        return [ {
+                            result: {
+                                scrollX: args[ 0 ] || 0,
+                                scrollY: args[ 1 ] || 0
+                            }
+                        } ];
+                    }
+                    if ( func.name === 'getScreenshotScrollPosition' ) {
+                        return [ { result: { scrollX: 0, scrollY: 0 } } ];
+                    }
+                    return [ { result: {} } ];
+                } );
+                chrome.tabs.captureVisibleTab.mockResolvedValue( 'data:image/png;base64,tile' );
+                chrome.runtime.getContexts.mockResolvedValue( [] );
+                chrome.offscreen.createDocument.mockResolvedValue( undefined );
+                chrome.runtime.sendMessage.mockResolvedValue( {
+                    success: true,
+                    dataUrl: 'data:image/png;base64,stitched'
+                } );
+                chrome.tabs.create.mockResolvedValue( { id: 789 } );
+
+                const response = await handleMessage( { type: 'captureFullPageScreenshot' } );
+
+                expect( response ).toEqual( expect.objectContaining( {
+                    success: true,
+                    tileCount: 3
+                } ) );
+                expect( scrollFrameIds ).toEqual( expect.arrayContaining( [ 5 ] ) );
+                expect( scrollFrameIds.every( frameId => frameId === 5 ) ).toBe( true );
+                expect( chrome.runtime.sendMessage ).toHaveBeenCalledWith( {
+                    type: 'stitchScreenshotTiles',
+                    payload: expect.objectContaining( {
+                        metrics: expect.objectContaining( {
+                            captureFrameId: 5,
+                            title: 'Users'
+                        } )
+                    } )
+                } );
+            } );
+
             it( 'should reject browser pages before capture', async () => {
                 chrome.tabs.query.mockResolvedValue( [
                     { id: 123, windowId: 456, url: 'chrome://extensions' }

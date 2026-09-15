@@ -12,6 +12,9 @@
         "downloads",
         "offscreen"
     ],
+    "host_permissions": [
+        "<all_urls>"
+    ],
     "background": {
         "service_worker": "src/service-worker.js"
     },

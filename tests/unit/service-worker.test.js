@@ -5,7 +5,10 @@ const {
     initialize,
     buildScrollPositions,
     getScreenshotFilename,
-    isExpectedPermissionError
+    isExpectedPermissionError,
+    prepareStickyElementsForScreenshot,
+    setStickyElementsForScreenshot,
+    restoreStickyElementsForScreenshot
 } = require( '../../src/service-worker' );
 const {
     getTemporaryScreenshot
@@ -472,6 +475,42 @@ describe( 'Service Worker Module', () => {
                 expect( response.success ).toBe( true );
                 expect( response.urls ).toEqual( [ 'cached.com' ] );
             } );
+        } );
+    } );
+
+    describe( 'Screenshot Sticky Element Handling', () => {
+        it( 'should preserve top pinned headers on first tile and hide them later', () => {
+            Object.defineProperty( window, 'innerWidth', { configurable: true, value: 1000 } );
+            Object.defineProperty( window, 'innerHeight', { configurable: true, value: 800 } );
+
+            const header = document.createElement( 'div' );
+            header.style.position = 'fixed';
+            header.style.top = '0px';
+            header.style.left = '0px';
+            header.style.width = '1000px';
+            header.style.height = '32px';
+            header.getBoundingClientRect = () => ( {
+                top: 0,
+                bottom: 32,
+                left: 0,
+                right: 1000,
+                width: 1000,
+                height: 32
+            } );
+            document.body.appendChild( header );
+
+            prepareStickyElementsForScreenshot();
+            expect( setStickyElementsForScreenshot( 'first' ) ).toEqual( { normalizedCount: 1 } );
+            expect( header.style.position ).toBe( 'fixed' );
+            expect( header.style.visibility ).toBe( '' );
+
+            setStickyElementsForScreenshot( 'middle' );
+            expect( header.style.position ).toBe( 'fixed' );
+            expect( header.style.visibility ).toBe( 'hidden' );
+
+            expect( restoreStickyElementsForScreenshot() ).toEqual( { restoredCount: 1 } );
+            expect( header.style.position ).toBe( 'fixed' );
+            expect( header.style.visibility ).toBe( '' );
         } );
     } );
 

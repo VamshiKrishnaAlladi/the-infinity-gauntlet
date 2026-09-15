@@ -580,7 +580,8 @@ function setStickyElementsForScreenshot( mode ) {
                 bottom: element.style.getPropertyValue( 'bottom' ),
                 left: element.style.getPropertyValue( 'left' ),
                 width: element.style.getPropertyValue( 'width' ),
-                height: element.style.getPropertyValue( 'height' )
+                height: element.style.getPropertyValue( 'height' ),
+                visibility: element.style.getPropertyValue( 'visibility' )
             },
             priorities: {
                 position: element.style.getPropertyPriority( 'position' ),
@@ -589,7 +590,8 @@ function setStickyElementsForScreenshot( mode ) {
                 bottom: element.style.getPropertyPriority( 'bottom' ),
                 left: element.style.getPropertyPriority( 'left' ),
                 width: element.style.getPropertyPriority( 'width' ),
-                height: element.style.getPropertyPriority( 'height' )
+                height: element.style.getPropertyPriority( 'height' ),
+                visibility: element.style.getPropertyPriority( 'visibility' )
             }
         } );
     }
@@ -604,7 +606,16 @@ function setStickyElementsForScreenshot( mode ) {
 
         const isBottomPinned = window.innerHeight - rect.bottom <= edgeThreshold && rect.top < window.innerHeight - edgeThreshold;
         const isWideFooter = isBottomPinned && rect.width >= window.innerWidth * 0.4;
+        const isTopPinned = rect.top <= edgeThreshold && rect.bottom > edgeThreshold;
+        const isWideHeader = isTopPinned && rect.width >= window.innerWidth * 0.4;
         rememberElement( element );
+
+        if ( isWideHeader ) {
+            if ( mode !== 'first' && mode !== 'single' ) {
+                element.style.setProperty( 'visibility', 'hidden', 'important' );
+            }
+            continue;
+        }
 
         if ( style.position === 'sticky' ) {
             element.style.setProperty( 'position', 'relative', 'important' );

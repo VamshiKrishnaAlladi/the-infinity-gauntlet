@@ -1,6 +1,22 @@
 const { sendMessageWithRetry } = window.URLBlockerUI;
+const darkMode = window.InfinityGauntletDarkMode ||
+    ( typeof require !== 'undefined' ? require( './dark-mode' ) : null );
+const {
+    DARK_MODE_STYLE_ID,
+    DARK_MODE_ATTRIBUTE,
+    DARK_MODE_CSS,
+    applyInjectedDarkMode,
+    getInjectedDarkModeState
+} = darkMode;
 
-const INTERNAL_URL_PREFIXES = [ 'chrome://', 'chrome-extension://', 'about:' ];
+const INTERNAL_URL_PREFIXES = [
+    'chrome://',
+    'chrome-extension://',
+    'edge://',
+    'brave://',
+    'devtools://',
+    'about:'
+];
 const DEFAULT_BUTTON_TEXT = 'Block Site';
 const DEFAULT_SCREENSHOT_BUTTON_TEXT = 'Capture Full Page';
 let fallbackDownloadId = null;
@@ -46,16 +62,109 @@ function setFallbackDownload( nextFallbackDownloadId ) {
     if ( fallbackButton ) fallbackButton.classList.toggle( 'hidden', !fallbackDownloadId );
 }
 
+function isScriptableUrl( url ) {
+    return typeof url === 'string' && !isInternalUrl( url );
+}
+
+function setDarkModeStatus( message ) {
+    const status = document.getElementById( 'dark-mode-status' );
+    if ( status ) status.textContent = message || '';
+}
+
+function updateDarkModeToggle( enabled, { disabled = false, loading = false } = {} ) {
+    const button = document.getElementById( 'dark-mode-toggle' );
+    if ( !button ) return;
+
+    button.disabled = disabled || loading;
+    button.classList.toggle( 'active', enabled );
+    button.setAttribute( 'aria-pressed', String( enabled ) );
+
+    const label = document.getElementById( 'dark-mode-label' );
+    const text = loading ? 'Updating...' : enabled ? 'Restore Page' : 'Darken Page';
+    if ( label ) {
+        label.textContent = text;
+    } else {
+        button.textContent = text;
+    }
+}
+
+async function getActiveTab() {
+    const [ tab ] = await chrome.tabs.query( { active: true, currentWindow: true } );
+    return tab;
+}
+
+async function getPageDarkModeState( tabId ) {
+    const [ result ] = await chrome.scripting.executeScript( {
+        target: { tabId },
+        func: getInjectedDarkModeState,
+        args: [ DARK_MODE_STYLE_ID, DARK_MODE_ATTRIBUTE ]
+    } );
+    return Boolean( result?.result );
+}
+
+async function setPageDarkMode( tabId, enabled ) {
+    const [ result ] = await chrome.scripting.executeScript( {
+        target: { tabId },
+        func: applyInjectedDarkMode,
+        args: [ DARK_MODE_STYLE_ID, DARK_MODE_CSS, DARK_MODE_ATTRIBUTE, enabled ]
+    } );
+    return Boolean( result?.result );
+}
+
+async function initializeDarkModeToggle() {
+    const button = document.getElementById( 'dark-mode-toggle' );
+    if ( !button ) return;
+
+    try {
+        const tab = await getActiveTab();
+        if ( !tab?.id || !isScriptableUrl( tab.url ) ) {
+            updateDarkModeToggle( false, { disabled: true } );
+            setDarkModeStatus( 'Dark mode is not available on this page.' );
+            return;
+        }
+
+        const enabled = await getPageDarkModeState( tab.id );
+        updateDarkModeToggle( enabled );
+        setDarkModeStatus( '' );
+    } catch ( error ) {
+        updateDarkModeToggle( false, { disabled: true } );
+        setDarkModeStatus( 'Dark mode is not available on this page.' );
+    }
+}
+
+async function toggleActivePageDarkMode() {
+    const button = document.getElementById( 'dark-mode-toggle' );
+    if ( !button ) return;
+
+    const wasEnabled = button.getAttribute( 'aria-pressed' ) === 'true';
+    updateDarkModeToggle( wasEnabled, { loading: true } );
+    setDarkModeStatus( '' );
+
+    try {
+        const tab = await getActiveTab();
+        if ( !tab?.id || !isScriptableUrl( tab.url ) ) {
+            throw new Error( 'This page cannot be modified' );
+        }
+
+        const enabled = await setPageDarkMode( tab.id, !wasEnabled );
+        updateDarkModeToggle( enabled );
+        setDarkModeStatus( enabled ? 'Dark mode applied to this page.' : 'Original page appearance restored.' );
+    } catch ( error ) {
+        updateDarkModeToggle( wasEnabled );
+        showError( 'Dark mode is not available on this page' );
+    }
+}
+
 async function getCurrentUrl() {
     try {
-        const [ tab ] = await chrome.tabs.query( { active: true, currentWindow: true } );
+        const tab = await getActiveTab();
 
         if ( !tab?.url ) {
             showError( 'Could not get current tab URL' );
             return;
         }
 
-        if ( isInternalUrl( tab.url ) ) {
+        if ( !isScriptableUrl( tab.url ) ) {
             showError( 'Cannot block browser pages' );
             return;
         }
@@ -200,6 +309,9 @@ function setupEventListeners() {
     const fallbackButton = document.getElementById( 'fallback-download-button' );
     if ( fallbackButton ) fallbackButton.addEventListener( 'click', downloadCapturedScreenshotFallback );
 
+    const darkModeToggle = document.getElementById( 'dark-mode-toggle' );
+    if ( darkModeToggle ) darkModeToggle.addEventListener( 'click', toggleActivePageDarkMode );
+
     const settingsLink = document.getElementById( 'settings-link' );
     if ( settingsLink ) {
         settingsLink.addEventListener( 'click', ( e ) => {
@@ -220,6 +332,7 @@ function setupEventListeners() {
 document.addEventListener( 'DOMContentLoaded', () => {
     setupEventListeners();
     getCurrentUrl();
+    initializeDarkModeToggle();
 } );
 
 if ( typeof module !== 'undefined' && module.exports ) {
@@ -228,9 +341,20 @@ if ( typeof module !== 'undefined' && module.exports ) {
         captureFullPageScreenshot,
         downloadCapturedScreenshotFallback,
         getCurrentUrl,
+        getActiveTab,
+        getPageDarkModeState,
+        setPageDarkMode,
+        initializeDarkModeToggle,
+        toggleActivePageDarkMode,
+        applyInjectedDarkMode,
+        getInjectedDarkModeState,
+        updateDarkModeToggle,
+        isScriptableUrl,
         openSettings,
         openLibrary,
         showError,
-        clearError
+        clearError,
+        DARK_MODE_STYLE_ID,
+        DARK_MODE_ATTRIBUTE
     };
 }

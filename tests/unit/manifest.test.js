@@ -11,4 +11,16 @@ describe( 'Extension Manifest', () => {
         ] ) );
     } );
 
+    it( 'should load automatic dark mode on web pages', () => {
+        expect( manifest.content_scripts ).toEqual( expect.arrayContaining( [
+            expect.objectContaining( {
+                matches: [ '<all_urls>' ],
+                js: [
+                    'src/dark-mode.js',
+                    'src/dark-mode-content.js'
+                ],
+                run_at: 'document_start'
+            } )
+        ] ) );
+    } );
 } );

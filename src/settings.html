@@ -65,6 +65,46 @@
             </section>
 
             <section class="settings-section">
+                <h2>Page Appearance</h2>
+                <p class="section-description" id="always-dark-mode-description">
+                    Automatically apply the reversible dark mode to light pages you open.
+                </p>
+                <label class="toggle-row" for="always-dark-mode">
+                    <span class="toggle-copy">
+                        <span class="toggle-title">Always open pages in dark mode</span>
+                        <span class="toggle-hint">Pages that already have a dark appearance are left unchanged.</span>
+                    </span>
+                    <span class="toggle-switch">
+                        <input id="always-dark-mode" class="toggle-input" type="checkbox" role="switch"
+                            aria-describedby="always-dark-mode-description">
+                        <span class="toggle-control" aria-hidden="true"></span>
+                    </span>
+                </label>
+
+                <label class="toggle-row schedule-toggle-row" for="dark-mode-schedule">
+                    <span class="toggle-copy">
+                        <span class="toggle-title">Turn on dark mode at night</span>
+                        <span class="toggle-hint">Use dark mode only during the hours you choose.</span>
+                    </span>
+                    <span class="toggle-switch">
+                        <input id="dark-mode-schedule" class="toggle-input" type="checkbox" role="switch">
+                        <span class="toggle-control" aria-hidden="true"></span>
+                    </span>
+                </label>
+
+                <div id="schedule-time-controls" class="schedule-time-controls">
+                    <label class="time-field" for="dark-mode-start-time">
+                        <span>Dark mode starts</span>
+                        <input id="dark-mode-start-time" type="time" value="19:00">
+                    </label>
+                    <label class="time-field" for="dark-mode-end-time">
+                        <span>Dark mode ends</span>
+                        <input id="dark-mode-end-time" type="time" value="07:00">
+                    </label>
+                </div>
+            </section>
+
+            <section class="settings-section">
                 <h2>Screenshot Library</h2>
                 <p class="section-description">
                     Browse captured screenshots, reopen editable drafts, export images, or delete items.
@@ -78,6 +118,7 @@
 
             <div class="status-message" id="status-message"></div>
         </div>
+        <script src="dark-mode.js"></script>
         <script src="utils/ui-helpers.js"></script>
         <script src="settings.js"></script>
     </body>

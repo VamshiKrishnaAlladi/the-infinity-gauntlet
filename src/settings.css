@@ -255,6 +255,127 @@ header h1 {
     margin-top: 8px;
 }
 
+.toggle-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 24px;
+    padding: 16px;
+    color: var(--text-primary);
+    background-color: var(--bg-primary);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-md);
+    cursor: pointer;
+}
+
+.toggle-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.toggle-title {
+    font-weight: 600;
+}
+
+.toggle-hint {
+    font-size: 13px;
+    color: var(--text-muted);
+}
+
+.toggle-switch {
+    position: relative;
+    flex: 0 0 auto;
+    width: 48px;
+    height: 26px;
+}
+
+.toggle-input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+}
+
+.toggle-control {
+    position: absolute;
+    inset: 0;
+    background-color: var(--border-color);
+    border-radius: 999px;
+    transition: background-color 0.2s;
+}
+
+.toggle-control::after {
+    content: '';
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 20px;
+    height: 20px;
+    background-color: var(--text-primary);
+    border-radius: 50%;
+    box-shadow: var(--shadow-sm);
+    transition: transform 0.2s;
+}
+
+.toggle-input:checked + .toggle-control {
+    background-color: var(--primary-color);
+}
+
+.toggle-input:checked + .toggle-control::after {
+    transform: translateX(22px);
+}
+
+.toggle-input:focus-visible + .toggle-control {
+    outline: 3px solid rgba(129, 140, 248, 0.35);
+    outline-offset: 3px;
+}
+
+.schedule-toggle-row {
+    margin-top: 12px;
+}
+
+.schedule-time-controls {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    margin-top: 12px;
+    padding: 16px;
+    background-color: var(--bg-primary);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-md);
+    transition: opacity 0.2s;
+}
+
+.schedule-time-controls.disabled {
+    opacity: 0.5;
+}
+
+.time-field {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-secondary);
+}
+
+.time-field input {
+    width: 100%;
+    padding: 10px 12px;
+    color: var(--text-primary);
+    background-color: var(--bg-input);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-md);
+    color-scheme: dark;
+}
+
+.time-field input:focus {
+    outline: none;
+    border-color: var(--primary-color);
+    box-shadow: 0 0 0 3px rgba(129, 140, 248, 0.2);
+}
+
 /* Buttons */
 .button-group {
     display: flex;
@@ -354,5 +475,9 @@ header h1 {
 
     .add-url-section input {
         width: 100%;
+    }
+
+    .schedule-time-controls {
+        grid-template-columns: 1fr;
     }
 }

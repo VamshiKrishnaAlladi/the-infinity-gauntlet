@@ -8,6 +8,8 @@ const {
     updateDurationHint,
     loadSettings,
     saveSettings,
+    saveAlwaysDarkMode,
+    saveDarkModeSchedule,
     DEFAULT_BYPASS_DURATION
 } = require( '../../src/settings' );
 const { formatDuration } = require( '../../src/utils/ui-helpers' );
@@ -21,6 +23,11 @@ describe( 'Settings UI Module', () => {
     let emptyState;
     let bypassDurationInput;
     let durationHint;
+    let alwaysDarkModeToggle;
+    let darkModeScheduleToggle;
+    let darkModeStartTime;
+    let darkModeEndTime;
+    let scheduleTimeControls;
 
     function setupDOM() {
         urlInput = document.createElement( 'input' );
@@ -53,6 +60,27 @@ describe( 'Settings UI Module', () => {
         durationHint = document.createElement( 'p' );
         durationHint.id = 'duration-hint';
 
+        alwaysDarkModeToggle = document.createElement( 'input' );
+        alwaysDarkModeToggle.id = 'always-dark-mode';
+        alwaysDarkModeToggle.type = 'checkbox';
+
+        darkModeScheduleToggle = document.createElement( 'input' );
+        darkModeScheduleToggle.id = 'dark-mode-schedule';
+        darkModeScheduleToggle.type = 'checkbox';
+
+        darkModeStartTime = document.createElement( 'input' );
+        darkModeStartTime.id = 'dark-mode-start-time';
+        darkModeStartTime.type = 'time';
+        darkModeStartTime.value = '19:00';
+
+        darkModeEndTime = document.createElement( 'input' );
+        darkModeEndTime.id = 'dark-mode-end-time';
+        darkModeEndTime.type = 'time';
+        darkModeEndTime.value = '07:00';
+
+        scheduleTimeControls = document.createElement( 'div' );
+        scheduleTimeControls.id = 'schedule-time-controls';
+
         document.body.appendChild( urlInput );
         document.body.appendChild( addUrlButton );
         document.body.appendChild( errorMessage );
@@ -61,6 +89,11 @@ describe( 'Settings UI Module', () => {
         document.body.appendChild( emptyState );
         document.body.appendChild( bypassDurationInput );
         document.body.appendChild( durationHint );
+        document.body.appendChild( alwaysDarkModeToggle );
+        document.body.appendChild( darkModeScheduleToggle );
+        document.body.appendChild( darkModeStartTime );
+        document.body.appendChild( darkModeEndTime );
+        document.body.appendChild( scheduleTimeControls );
     }
 
     function cleanupDOM() {
@@ -208,12 +241,20 @@ describe( 'Settings UI Module', () => {
     describe( 'Settings Management', () => {
         it( 'should load settings', async () => {
             chrome.storage.sync.get.mockResolvedValue( {
-                bypassDuration: 300
+                bypassDuration: 300,
+                alwaysDarkMode: true,
+                darkModeScheduleEnabled: true,
+                darkModeStartTime: '20:30',
+                darkModeEndTime: '06:15'
             } );
 
             await loadSettings();
 
             expect( bypassDurationInput.value ).toBe( '300' );
+            expect( alwaysDarkModeToggle.checked ).toBe( true );
+            expect( darkModeScheduleToggle.checked ).toBe( false );
+            expect( darkModeStartTime.value ).toBe( '20:30' );
+            expect( darkModeEndTime.value ).toBe( '06:15' );
         } );
 
         it( 'should save settings', async () => {
@@ -224,7 +265,11 @@ describe( 'Settings UI Module', () => {
             await saveSettings();
 
             expect( chrome.storage.sync.set ).toHaveBeenCalledWith( {
-                bypassDuration: 450
+                bypassDuration: 450,
+                alwaysDarkMode: false,
+                darkModeScheduleEnabled: false,
+                darkModeStartTime: '19:00',
+                darkModeEndTime: '07:00'
             } );
         } );
 
@@ -237,7 +282,11 @@ describe( 'Settings UI Module', () => {
 
             expect( bypassDurationInput.value ).toBe( '10' );
             expect( chrome.storage.sync.set ).toHaveBeenCalledWith( {
-                bypassDuration: 10
+                bypassDuration: 10,
+                alwaysDarkMode: false,
+                darkModeScheduleEnabled: false,
+                darkModeStartTime: '19:00',
+                darkModeEndTime: '07:00'
             } );
         } );
 
@@ -250,8 +299,59 @@ describe( 'Settings UI Module', () => {
 
             expect( bypassDurationInput.value ).toBe( '3600' );
             expect( chrome.storage.sync.set ).toHaveBeenCalledWith( {
-                bypassDuration: 3600
+                bypassDuration: 3600,
+                alwaysDarkMode: false,
+                darkModeScheduleEnabled: false,
+                darkModeStartTime: '19:00',
+                darkModeEndTime: '07:00'
             } );
+        } );
+
+        it( 'should save the dark mode toggle immediately', async () => {
+            alwaysDarkModeToggle.checked = true;
+            chrome.storage.sync.set.mockResolvedValue();
+
+            await saveAlwaysDarkMode();
+
+            expect( chrome.storage.sync.set ).toHaveBeenCalledWith( {
+                alwaysDarkMode: true,
+                darkModeScheduleEnabled: false,
+                darkModeStartTime: '19:00',
+                darkModeEndTime: '07:00'
+            } );
+            expect( statusMessage.textContent ).toBe( 'Automatic dark mode enabled.' );
+        } );
+
+        it( 'should revert the toggle when saving fails', async () => {
+            alwaysDarkModeToggle.checked = true;
+            chrome.storage.sync.set.mockRejectedValue( new Error( 'Storage unavailable' ) );
+            jest.spyOn( console, 'error' ).mockImplementation( () => {} );
+
+            await saveAlwaysDarkMode();
+
+            expect( alwaysDarkModeToggle.checked ).toBe( false );
+            expect( statusMessage.textContent ).toBe( 'Failed to save dark mode setting' );
+            console.error.mockRestore();
+        } );
+
+        it( 'should enable a night schedule and disable always-on mode', async () => {
+            alwaysDarkModeToggle.checked = true;
+            darkModeScheduleToggle.checked = true;
+            darkModeStartTime.value = '21:00';
+            darkModeEndTime.value = '06:30';
+            chrome.storage.sync.set.mockResolvedValue();
+
+            await saveDarkModeSchedule();
+
+            expect( alwaysDarkModeToggle.checked ).toBe( false );
+            expect( darkModeStartTime.disabled ).toBe( false );
+            expect( chrome.storage.sync.set ).toHaveBeenCalledWith( {
+                alwaysDarkMode: false,
+                darkModeScheduleEnabled: true,
+                darkModeStartTime: '21:00',
+                darkModeEndTime: '06:30'
+            } );
+            expect( statusMessage.textContent ).toBe( 'Night dark mode schedule enabled.' );
         } );
     } );
 } );

@@ -4,6 +4,12 @@ const {
     blockUrl,
     captureFullPageScreenshot,
     getCurrentUrl,
+    initializeDarkModeToggle,
+    toggleActivePageDarkMode,
+    applyInjectedDarkMode,
+    getInjectedDarkModeState,
+    DARK_MODE_STYLE_ID,
+    DARK_MODE_ATTRIBUTE,
     openSettings
 } = require( '../../src/popup' );
 
@@ -14,6 +20,9 @@ describe( 'Popup UI Module', () => {
     let screenshotStatus;
     let errorMessage;
     let settingsLink;
+    let darkModeToggle;
+    let darkModeLabel;
+    let darkModeStatus;
 
     function setupDOM() {
         urlInput = document.createElement( 'input' );
@@ -39,12 +48,26 @@ describe( 'Popup UI Module', () => {
         settingsLink.id = 'settings-link';
         settingsLink.href = '#';
 
+        darkModeToggle = document.createElement( 'button' );
+        darkModeToggle.id = 'dark-mode-toggle';
+        darkModeToggle.setAttribute( 'aria-pressed', 'false' );
+
+        darkModeLabel = document.createElement( 'span' );
+        darkModeLabel.id = 'dark-mode-label';
+        darkModeLabel.textContent = 'Darken Page';
+        darkModeToggle.appendChild( darkModeLabel );
+
+        darkModeStatus = document.createElement( 'p' );
+        darkModeStatus.id = 'dark-mode-status';
+
         document.body.appendChild( urlInput );
         document.body.appendChild( blockButton );
         document.body.appendChild( screenshotButton );
         document.body.appendChild( screenshotStatus );
         document.body.appendChild( errorMessage );
         document.body.appendChild( settingsLink );
+        document.body.appendChild( darkModeToggle );
+        document.body.appendChild( darkModeStatus );
     }
 
     function cleanupDOM() {
@@ -221,6 +244,80 @@ describe( 'Popup UI Module', () => {
             expect( errorMessage.textContent ).toBe( 'Cannot capture browser pages' );
             expect( errorMessage.classList.contains( 'visible' ) ).toBe( true );
             expect( screenshotButton.disabled ).toBe( false );
+        } );
+    } );
+
+    describe( 'Page Dark Mode', () => {
+        it( 'should add and remove only the extension-owned dark mode style', () => {
+            expect( applyInjectedDarkMode(
+                DARK_MODE_STYLE_ID,
+                'html { filter: invert(1); }',
+                DARK_MODE_ATTRIBUTE,
+                true
+            ) ).toBe( true );
+            expect( getInjectedDarkModeState( DARK_MODE_STYLE_ID, DARK_MODE_ATTRIBUTE ) ).toBe( true );
+            expect( document.getElementById( DARK_MODE_STYLE_ID ).textContent ).toContain( 'invert(1)' );
+
+            expect( applyInjectedDarkMode(
+                DARK_MODE_STYLE_ID,
+                '',
+                DARK_MODE_ATTRIBUTE,
+                false
+            ) ).toBe( false );
+            expect( getInjectedDarkModeState( DARK_MODE_STYLE_ID, DARK_MODE_ATTRIBUTE ) ).toBe( false );
+            expect( document.getElementById( DARK_MODE_STYLE_ID ) ).toBeNull();
+        } );
+
+        it( 'should detect the active page dark mode state', async () => {
+            chrome.tabs.query.mockResolvedValue( [
+                { id: 17, url: 'https://example.com' }
+            ] );
+            chrome.scripting.executeScript.mockResolvedValue( [ { result: true } ] );
+
+            await initializeDarkModeToggle();
+
+            expect( darkModeToggle.getAttribute( 'aria-pressed' ) ).toBe( 'true' );
+            expect( darkModeLabel.textContent ).toBe( 'Restore Page' );
+            expect( darkModeToggle.classList.contains( 'active' ) ).toBe( true );
+        } );
+
+        it( 'should darken and then restore the active page', async () => {
+            chrome.tabs.query.mockResolvedValue( [
+                { id: 23, url: 'https://example.com' }
+            ] );
+            chrome.scripting.executeScript
+                .mockResolvedValueOnce( [ { result: true } ] )
+                .mockResolvedValueOnce( [ { result: false } ] );
+
+            await toggleActivePageDarkMode();
+
+            expect( chrome.scripting.executeScript ).toHaveBeenLastCalledWith( expect.objectContaining( {
+                target: { tabId: 23 },
+                args: expect.arrayContaining( [ true ] )
+            } ) );
+            expect( darkModeLabel.textContent ).toBe( 'Restore Page' );
+            expect( darkModeStatus.textContent ).toBe( 'Dark mode applied to this page.' );
+
+            await toggleActivePageDarkMode();
+
+            expect( chrome.scripting.executeScript ).toHaveBeenLastCalledWith( expect.objectContaining( {
+                target: { tabId: 23 },
+                args: expect.arrayContaining( [ false ] )
+            } ) );
+            expect( darkModeLabel.textContent ).toBe( 'Darken Page' );
+            expect( darkModeStatus.textContent ).toBe( 'Original page appearance restored.' );
+        } );
+
+        it( 'should disable dark mode on restricted browser pages', async () => {
+            chrome.tabs.query.mockResolvedValue( [
+                { id: 31, url: 'chrome://extensions' }
+            ] );
+
+            await initializeDarkModeToggle();
+
+            expect( darkModeToggle.disabled ).toBe( true );
+            expect( chrome.scripting.executeScript ).not.toHaveBeenCalled();
+            expect( darkModeStatus.textContent ).toBe( 'Dark mode is not available on this page.' );
         } );
     } );
 

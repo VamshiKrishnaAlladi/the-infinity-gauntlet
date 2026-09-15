@@ -350,6 +350,12 @@
         }
     }
 
+    function getStitchCanvasContext( canvas ) {
+        const context = canvas.getContext( '2d', { willReadFrequently: true } );
+        context.imageSmoothingEnabled = false;
+        return context;
+    }
+
     async function stitchScreenshotTiles( payload ) {
         const { metrics, tiles } = payload;
         if ( !metrics || !Array.isArray( tiles ) || tiles.length === 0 ) {
@@ -361,8 +367,7 @@
         canvas.width = Math.ceil( metrics.scrollWidth * scale );
         canvas.height = Math.ceil( metrics.scrollHeight * scale );
 
-        const context = canvas.getContext( '2d' );
-        context.imageSmoothingEnabled = false;
+        const context = getStitchCanvasContext( canvas );
 
         const sortedTiles = [ ...tiles ].sort( ( a, b ) => a.y - b.y );
         const firstImage = await loadImage( sortedTiles[ 0 ].dataUrl );
@@ -443,6 +448,7 @@
             getCropAfterSkippingOverlap,
             getCropWithVisualOverlapFallback,
             getDrawnUntilY,
+            getStitchCanvasContext,
             getTileCrop
         };
     }

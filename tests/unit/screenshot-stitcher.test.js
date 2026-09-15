@@ -4,6 +4,7 @@ const {
     getCropAfterSkippingOverlap,
     getCropWithVisualOverlapFallback,
     getDrawnUntilY,
+    getStitchCanvasContext,
     getTileCrop
 } = require( '../../src/screenshot-stitcher' );
 
@@ -46,6 +47,21 @@ describe( 'Screenshot Stitcher Module', () => {
             destinationY: 560,
             destinationHeight: 300
         } ) );
+    } );
+
+    it( 'should create stitch canvas context optimized for readback', () => {
+        const context = {
+            imageSmoothingEnabled: true
+        };
+        const canvas = {
+            getContext: jest.fn( () => context )
+        };
+
+        expect( getStitchCanvasContext( canvas ) ).toBe( context );
+        expect( canvas.getContext ).toHaveBeenCalledWith( '2d', {
+            willReadFrequently: true
+        } );
+        expect( context.imageSmoothingEnabled ).toBe( false );
     } );
 
     it( 'should use actual captured scroll-container height for element-scroll tile crops', () => {

@@ -10,6 +10,10 @@ An extension-owned browser tab opened after a full-page screenshot is captured i
 
 Legacy name for the pre-library review handoff. Temporary screenshots are no longer the normal capture flow; captured PNGs are now stored as Screenshot Library Items.
 
+### Interrupted Capture
+
+A full-page capture records only the tab it started on. If that tab stops being the active tab, the capture stops, saves nothing, restores the page, and leaves a notice on it.
+
 ### Screenshot Library
 
 A persistent extension-owned IndexedDB library of captured screenshots. Items are retained until the user explicitly confirms deletion.
@@ -40,15 +44,23 @@ Closes the Screenshot Review Tab while keeping the Screenshot Library Item. Pend
 
 ### Redact
 
-A rectangle-based edit intended to obscure information before saving. The Redact tool offers Gaussian Blur and Mosaic modes.
+A rectangle-based edit intended to obscure information before saving. The Redact tool offers Solid, Mosaic, and Gaussian Blur modes, and defaults to Solid.
+
+### Select
+
+The only tool that moves or resizes existing edits. Redact, Highlight, and Pen always add a new edit, so drawing over a redaction never uncovers what it hides.
+
+### Solid
+
+An opaque black rectangle redaction mode. It is the default and the recommended mode for sensitive text because none of the original detail remains.
 
 ### Blur
 
-A Gaussian visual-obscuring redaction mode. It is available for user convenience, but the UI warns that Mosaic is safer for sensitive text.
+A Gaussian visual-obscuring redaction mode. It is available for user convenience, but the UI warns that Solid is safest for sensitive text.
 
 ### Mosaic
 
-A pixelated rectangle redaction mode. It is the recommended mode for sensitive text because it destroys more visual detail than Gaussian blur.
+A pixelated rectangle redaction mode. It destroys more visual detail than Gaussian blur, but Solid is safer for sensitive text.
 
 ### Blocked Entry
 

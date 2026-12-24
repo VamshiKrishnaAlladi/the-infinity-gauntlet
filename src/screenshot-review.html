@@ -24,8 +24,13 @@
             </label>
 
             <div class="toolbar-group">
+                <button class="tool-button icon-button" data-tool="select" id="select-tool" aria-label="Select, move or resize" aria-pressed="false" title="Select, move or resize">
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M5 3l14 8l-6 2l-3 6z" />
+                    </svg>
+                </button>
                 <div class="split-button" id="redact-split-button">
-                    <button class="tool-button icon-button split-main active" data-tool="redact" id="redact-tool" aria-label="Redact" title="Redact">
+                    <button class="tool-button icon-button split-main active" data-tool="redact" id="redact-tool" aria-label="Redact" aria-pressed="true" title="Redact">
                         <svg viewBox="0 0 24 24" aria-hidden="true">
                             <path d="M4 7h16v10H4z" />
                             <path d="M7 10h10M7 14h7" />
@@ -37,9 +42,9 @@
                         </svg>
                     </button>
                     <div class="redact-menu hidden" id="redact-mode-menu" role="menu">
-                        <button class="redact-menu-item active" data-redact-mode="mosaic" role="menuitem">Mosaic</button>
+                        <button class="redact-menu-item" data-redact-mode="mosaic" role="menuitem">Mosaic</button>
                         <button class="redact-menu-item" data-redact-mode="blur" role="menuitem">Blur</button>
-                        <button class="redact-menu-item" data-redact-mode="solid" role="menuitem">Solid</button>
+                        <button class="redact-menu-item active" data-redact-mode="solid" role="menuitem">Solid</button>
                     </div>
                 </div>
                 <span id="blur-warning" class="redact-info hidden" tabindex="0" role="img" aria-label="Solid is safest for sensitive text." title="Solid is safest for sensitive text.">
@@ -49,13 +54,13 @@
                         <path d="M12 7h.01" />
                     </svg>
                 </span>
-                <button class="tool-button icon-button" data-tool="highlight" aria-label="Highlight" title="Highlight">
+                <button class="tool-button icon-button" data-tool="highlight" aria-label="Highlight" aria-pressed="false" title="Highlight">
                     <svg viewBox="0 0 24 24" aria-hidden="true">
                         <path d="M5 19h14" />
                         <path d="M7 15l8-8l3 3l-8 8H7z" />
                     </svg>
                 </button>
-                <button class="tool-button icon-button" data-tool="pen" aria-label="Pen" title="Pen">
+                <button class="tool-button icon-button" data-tool="pen" aria-label="Pen" aria-pressed="false" title="Pen">
                     <svg viewBox="0 0 24 24" aria-hidden="true">
                         <path d="M4 20l4-1l10-10l-3-3L5 16z" />
                         <path d="M13 8l3 3" />

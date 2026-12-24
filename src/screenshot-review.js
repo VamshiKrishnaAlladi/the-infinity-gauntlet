@@ -16,7 +16,7 @@
         originalBlob: null,
         imageObjectUrl: null,
         tool: 'redact',
-        redactMode: 'mosaic',
+        redactMode: 'solid',
         image: null,
         backingCanvas: null,
         backingContext: null,
@@ -314,8 +314,12 @@
     function setActiveTool( tool ) {
         state.tool = tool;
         for ( const button of document.querySelectorAll( '[data-tool]' ) ) {
-            button.classList.toggle( 'active', button.dataset.tool === tool );
+            const isActive = button.dataset.tool === tool;
+            button.classList.toggle( 'active', isActive );
+            button.setAttribute( 'aria-pressed', String( isActive ) );
         }
+        document.getElementById( 'review-canvas' )?.classList.toggle( 'selecting', tool === 'select' );
+        renderVisibleCanvas();
     }
 
     function updateBlurWarning() {
@@ -671,13 +675,15 @@
         state.visibleContext.strokeStyle = '#38bdf8';
         state.visibleContext.setLineDash( [] );
         state.visibleContext.strokeRect( x + lineWidth / 2, y + lineWidth / 2, width - lineWidth, height - lineWidth );
-        state.visibleContext.fillStyle = '#38bdf8';
 
-        const handleSize = Math.max( 8, 8 * ( window.devicePixelRatio || 1 ) );
-        for ( const handle of getResizeHandles( rect ) ) {
-            const handleX = handle.x * scaleX - handleSize / 2;
-            const handleY = handle.y * scaleY - handleSize / 2;
-            state.visibleContext.fillRect( handleX, handleY, handleSize, handleSize );
+        if ( state.tool === 'select' ) {
+            const handleSize = Math.max( 8, 8 * ( window.devicePixelRatio || 1 ) );
+            state.visibleContext.fillStyle = '#38bdf8';
+            for ( const handle of getResizeHandles( rect ) ) {
+                const handleX = handle.x * scaleX - handleSize / 2;
+                const handleY = handle.y * scaleY - handleSize / 2;
+                state.visibleContext.fillRect( handleX, handleY, handleSize, handleSize );
+            }
         }
 
         state.visibleContext.restore();
@@ -879,17 +885,13 @@
         window.close();
     }
 
-    function handlePointerDown( event ) {
-        if ( !state.backingCanvas ) return;
-        setEditContextMenuOpen( false );
-        state.visibleCanvas.setPointerCapture?.( event.pointerId );
-        const point = getCanvasPoint( event );
+    function beginSelectInteraction( point ) {
         const selectedEdit = getSelectedEdit();
         const selectedHandle = getResizeHandleAtPoint( point, selectedEdit );
         const hitEdit = selectedHandle ? selectedEdit : getEditableRectAtPoint( point );
 
+        state.selectedEditId = hitEdit?.id || null;
         if ( hitEdit ) {
-            state.selectedEditId = hitEdit.id;
             state.activeInteraction = {
                 type: selectedHandle ? 'resize' : 'move',
                 editId: hitEdit.id,
@@ -899,7 +901,22 @@
                 didPushHistory: false
             };
             state.isDrawing = true;
-            renderVisibleCanvas();
+        }
+        renderVisibleCanvas();
+    }
+
+    function handlePointerDown( event ) {
+        if ( !state.backingCanvas ) return;
+        setEditContextMenuOpen( false );
+        // Right-click and macOS Ctrl+click open the edit menu instead of starting a stroke.
+        if ( event.button !== 0 || event.ctrlKey ) return;
+
+        state.visibleCanvas.setPointerCapture?.( event.pointerId );
+        const point = getCanvasPoint( event );
+
+        // Drawing tools never move existing edits, so a stroke cannot uncover redacted content.
+        if ( state.tool === 'select' ) {
+            beginSelectInteraction( point );
             return;
         }
 
@@ -1197,6 +1214,9 @@
         loadIncludeTimestampPreference,
         saveIncludeTimestampPreference,
         handleKeyboardShortcuts,
+        handlePointerDown,
+        handlePointerMove,
+        handlePointerUp,
         scheduleDraftAutosave,
         flushDraftAutosave,
         copyScreenshot,

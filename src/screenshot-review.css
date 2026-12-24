@@ -436,3 +436,7 @@ body {
     background-color: #ffffff;
     cursor: crosshair;
 }
+
+.review-canvas.selecting {
+    cursor: default;
+}

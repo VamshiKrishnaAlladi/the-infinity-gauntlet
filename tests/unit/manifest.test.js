@@ -1,3 +1,4 @@
+const fs = require( 'fs' );
 const manifest = require( '../../manifest.json' );
 
 describe( 'Extension Manifest', () => {
@@ -9,6 +10,17 @@ describe( 'Extension Manifest', () => {
         expect( manifest.host_permissions ).toEqual( expect.arrayContaining( [
             '<all_urls>'
         ] ) );
+    } );
+
+    it( 'should ask for no permission beyond the ones people already granted', () => {
+        expect( manifest.permissions ).toEqual( [
+            'storage', 'webNavigation', 'tabs', 'activeTab', 'scripting', 'downloads', 'offscreen'
+        ] );
+    } );
+
+    it( 'should point to icon files that exist', () => {
+        const paths = [ ...Object.values( manifest.icons ), ...Object.values( manifest.action.default_icon ) ];
+        for ( const path of paths ) expect( fs.existsSync( `${__dirname}/../../${path}` ) ).toBe( true );
     } );
 
     it( 'should load automatic dark mode on web pages', () => {

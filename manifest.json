@@ -3,6 +3,12 @@
     "description": "The Infinity Gauntlet - An all-purpose Extension for Chromium based browsers",
     "version": "1.0",
     "manifest_version": 3,
+    "icons": {
+        "16": "assets/icons/gauntlet-16.png",
+        "32": "assets/icons/gauntlet-32.png",
+        "48": "assets/icons/gauntlet-48.png",
+        "128": "assets/icons/gauntlet-128.png"
+    },
     "permissions": [
         "storage",
         "webNavigation",
@@ -42,7 +48,10 @@
     },
     "action": {
         "default_popup": "src/popup.html",
-        "default_icon": "assets/gauntlet.png"
+        "default_icon": {
+            "16": "assets/icons/gauntlet-16.png",
+            "32": "assets/icons/gauntlet-32.png"
+        }
     },
     "web_accessible_resources": [
         {

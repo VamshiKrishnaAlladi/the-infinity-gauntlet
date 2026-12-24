@@ -10,9 +10,14 @@ const {
     saveSettings,
     saveAlwaysDarkMode,
     saveDarkModeSchedule,
+    saveYouTubeFeature,
+    YOUTUBE_FEATURES,
     DEFAULT_BYPASS_DURATION
 } = require( '../../src/settings' );
 const { formatDuration } = require( '../../src/utils/ui-helpers' );
+const { readFileSync } = require( 'node:fs' );
+const { join } = require( 'node:path' );
+const settingsHtml = readFileSync( join( __dirname, '../../src/settings.html' ), 'utf8' );
 
 describe( 'Settings UI Module', () => {
     let urlInput;
@@ -352,6 +357,49 @@ describe( 'Settings UI Module', () => {
                 darkModeEndTime: '06:30'
             } );
             expect( statusMessage.textContent ).toBe( 'Night dark mode schedule enabled.' );
+        } );
+    } );
+
+    describe.each( YOUTUBE_FEATURES )( 'YouTube switch: $name', feature => {
+        let toggle;
+
+        beforeEach( () => {
+            document.body.insertAdjacentHTML( 'beforeend', settingsHtml.match( /<h2>YouTube<\/h2>[\s\S]*?<\/section>/ )[ 0 ] );
+            toggle = document.getElementById( feature.toggleId );
+        } );
+
+        it( 'should be on until it has been switched off', async () => {
+            expect( toggle.checked ).toBe( true );
+
+            chrome.storage.sync.get.mockResolvedValue( { [ feature.key ]: false } );
+            await loadSettings();
+            expect( toggle.checked ).toBe( false );
+
+            chrome.storage.sync.get.mockResolvedValue( {} );
+            await loadSettings();
+            expect( toggle.checked ).toBe( true );
+        } );
+
+        it( 'should save only its own setting immediately', async () => {
+            chrome.storage.sync.set.mockResolvedValue();
+            toggle.checked = false;
+
+            await saveYouTubeFeature( feature );
+
+            expect( chrome.storage.sync.set.mock.calls ).toEqual( [ [ { [ feature.key ]: false } ] ] );
+            expect( statusMessage.textContent ).toBe( `${feature.name} turned off.` );
+        } );
+
+        it( 'should revert the switch when saving fails', async () => {
+            chrome.storage.sync.set.mockRejectedValue( new Error( 'Storage unavailable' ) );
+            jest.spyOn( console, 'error' ).mockImplementation( () => {} );
+            toggle.checked = false;
+
+            await saveYouTubeFeature( feature );
+
+            expect( toggle.checked ).toBe( true );
+            expect( statusMessage.textContent ).toBe( 'Failed to save YouTube setting' );
+            console.error.mockRestore();
         } );
     } );
 } );

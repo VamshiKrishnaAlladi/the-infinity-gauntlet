@@ -81,7 +81,7 @@
                     </span>
                 </label>
 
-                <label class="toggle-row schedule-toggle-row" for="dark-mode-schedule">
+                <label class="toggle-row" for="dark-mode-schedule">
                     <span class="toggle-copy">
                         <span class="toggle-title">Turn on dark mode at night</span>
                         <span class="toggle-hint">Use dark mode only during the hours you choose.</span>
@@ -112,6 +112,34 @@
                 <button id="open-library-button" class="primary-button">Open Screenshot Library</button>
             </section>
 
+            <section class="settings-section">
+                <h2>YouTube</h2>
+                <p class="section-description">
+                    Changes apply right away, including in YouTube tabs that are already open.
+                </p>
+                <label class="toggle-row" for="youtube-hide-shorts">
+                    <span class="toggle-copy">
+                        <span class="toggle-title">Hide Shorts on the Home page</span>
+                        <span class="toggle-hint">Shorts still appear in search, subscriptions and channels.</span>
+                    </span>
+                    <span class="toggle-switch">
+                        <input id="youtube-hide-shorts" class="toggle-input" type="checkbox" role="switch" checked>
+                        <span class="toggle-control" aria-hidden="true"></span>
+                    </span>
+                </label>
+
+                <label class="toggle-row" for="youtube-mini-player">
+                    <span class="toggle-copy">
+                        <span class="toggle-title">Mini player</span>
+                        <span class="toggle-hint">Adds a button to YouTube and YouTube Music that plays the video in a small window on top.</span>
+                    </span>
+                    <span class="toggle-switch">
+                        <input id="youtube-mini-player" class="toggle-input" type="checkbox" role="switch" checked>
+                        <span class="toggle-control" aria-hidden="true"></span>
+                    </span>
+                </label>
+            </section>
+
             <div class="button-group">
                 <button id="save-button" class="primary-button">Save Settings</button>
             </div>
@@ -119,6 +147,7 @@
             <div class="status-message" id="status-message"></div>
         </div>
         <script src="dark-mode.js"></script>
+        <script src="youtube-settings.js"></script>
         <script src="utils/ui-helpers.js"></script>
         <script src="settings.js"></script>
     </body>

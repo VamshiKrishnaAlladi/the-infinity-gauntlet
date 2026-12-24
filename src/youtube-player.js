@@ -1,11 +1,13 @@
 (() => {
     'use strict';
 
+    const { MINI_PLAYER_KEY, watchFeature } = globalThis.InfinityGauntletYouTube;
     const BUTTON_ID = 'infinity-youtube-popout';
     const isMusic = location.hostname === 'music.youtube.com' || Boolean(document.querySelector('ytmusic-player-bar'));
     const serviceName = isMusic ? 'YouTube Music' : 'YouTube';
     let popout = null;
     let opening = false;
+    let enabled = false;
 
     const icons = {
         popout: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v8h9"/><path d="m12 12 8-7"/>',
@@ -57,8 +59,8 @@
                 return;
             }
             popout = await window.documentPictureInPicture.requestWindow({ width: 400, height: 225 });
-            // Navigation can replace the source player while the browser opens the window.
-            if (!video.isConnected) {
+            // Navigation can replace the source player, or the feature can be switched off, while the browser opens the window.
+            if (!video.isConnected || !enabled) {
                 popout.close();
                 popout = null;
                 return;
@@ -310,6 +312,19 @@
         controls.prepend(launcher);
     }
 
-    new MutationObserver(attachLauncher).observe(document.documentElement, { childList: true, subtree: true });
-    attachLauncher();
+    const launcherObserver = new MutationObserver(attachLauncher);
+
+    function setEnabled(value) {
+        enabled = value;
+        if (enabled) {
+            launcherObserver.observe(document.documentElement, { childList: true, subtree: true });
+            attachLauncher();
+            return;
+        }
+        launcherObserver.disconnect();
+        document.getElementById(BUTTON_ID)?.remove();
+        if (popout && !popout.closed) popout.close();
+    }
+
+    watchFeature(MINI_PLAYER_KEY, setEnabled);
 })();

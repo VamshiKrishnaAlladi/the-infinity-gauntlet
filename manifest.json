@@ -18,12 +18,12 @@
     "content_scripts": [
         {
             "matches": ["https://www.youtube.com/*"],
-            "js": ["src/youtube-shorts.js"],
+            "js": ["src/youtube-settings.js", "src/youtube-shorts.js"],
             "run_at": "document_start"
         },
         {
             "matches": ["https://www.youtube.com/*", "https://music.youtube.com/*"],
-            "js": ["src/youtube-player.js"],
+            "js": ["src/youtube-settings.js", "src/youtube-player.js"],
             "run_at": "document_idle"
         },
         {

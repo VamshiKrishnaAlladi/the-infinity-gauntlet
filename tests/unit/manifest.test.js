@@ -29,7 +29,7 @@ describe( 'Extension Manifest', () => {
         );
         expect( entry ).toEqual( {
             matches: [ 'https://www.youtube.com/*', 'https://music.youtube.com/*' ],
-            js: [ 'src/youtube-player.js' ],
+            js: [ 'src/youtube-settings.js', 'src/youtube-player.js' ],
             run_at: 'document_idle'
         } );
     } );

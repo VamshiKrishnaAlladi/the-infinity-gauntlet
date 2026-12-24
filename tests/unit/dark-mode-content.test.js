@@ -117,4 +117,60 @@ describe( 'Automatic Dark Mode', () => {
 
         expect( globalThis.InfinityGauntletDarkMode.getDarkModeState() ).toBe( false );
     } );
+
+    describe( 'Saved choice for a site', () => {
+        const { applyDarkMode, getDarkModeState, getSitePreferenceKey, shouldUseDarkMode } =
+            globalThis.InfinityGauntletDarkMode;
+        const siteKey = getSitePreferenceKey( window.location.href );
+
+        beforeEach( () => {
+            document.body.style.backgroundColor = 'rgb(255, 255, 255)';
+        } );
+
+        it.each( [
+            [ 'https://www.reddit.com/r/all', 'darkModeSite:reddit.com' ],
+            [ 'https://old.reddit.com/', 'darkModeSite:old.reddit.com' ],
+            [ 'http://localhost:3000/a', 'darkModeSite:localhost:3000' ],
+            [ 'file:///tmp/notes.html', 'darkModeSite:file:' ]
+        ] )( 'should store the choice for %s under %s', ( url, key ) => {
+            expect( getSitePreferenceKey( url ) ).toBe( key );
+        } );
+
+        it( 'should let a site choice win over the settings for every site', () => {
+            expect( shouldUseDarkMode( {}, 'on' ) ).toBe( true );
+            expect( shouldUseDarkMode( { alwaysDarkMode: true }, 'off' ) ).toBe( false );
+            expect( shouldUseDarkMode( { alwaysDarkMode: true }, undefined ) ).toBe( true );
+            expect( shouldUseDarkMode( { alwaysDarkMode: true }, 'unexpected' ) ).toBe( true );
+        } );
+
+        it( 'should darken a site that is always on when it loads', async () => {
+            chrome.storage.sync.get.mockResolvedValue( { [ siteKey ]: 'on' } );
+            await applyStoredDarkMode();
+            expect( chrome.storage.sync.get ).toHaveBeenCalledWith( expect.arrayContaining( [ siteKey ] ) );
+            expect( getDarkModeState() ).toBe( true );
+        } );
+
+        it( 'should follow the choice as it changes, and return to the settings on Auto', async () => {
+            chrome.storage.sync.get.mockResolvedValue( { alwaysDarkMode: true } );
+
+            await handleDarkModeSettingChange( { [ siteKey ]: { newValue: 'off' } }, 'sync' );
+            expect( getDarkModeState() ).toBe( false );
+            await handleDarkModeSettingChange( { [ siteKey ]: { oldValue: 'off' } }, 'sync' );
+            expect( getDarkModeState() ).toBe( true );
+        } );
+
+        it( 'should ignore choices made for other sites', async () => {
+            applyDarkMode( false );
+            expect( handleDarkModeSettingChange( { 'darkModeSite:other.example': { newValue: 'on' } }, 'sync' ) )
+                .toBeUndefined();
+            expect( getDarkModeState() ).toBe( false );
+        } );
+
+        it( 'should remove only the style that the extension added', () => {
+            applyDarkMode( true );
+            expect( document.getElementById( 'infinity-gauntlet-dark-mode-style' ).textContent ).toContain( 'invert(1)' );
+            applyDarkMode( false );
+            expect( document.getElementById( 'infinity-gauntlet-dark-mode-style' ) ).toBeNull();
+        } );
+    } );
 } );

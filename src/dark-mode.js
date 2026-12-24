@@ -11,6 +11,13 @@
     const DARK_MODE_SCHEDULE_KEY = 'darkModeScheduleEnabled';
     const DARK_MODE_START_TIME_KEY = 'darkModeStartTime';
     const DARK_MODE_END_TIME_KEY = 'darkModeEndTime';
+    const AUTOMATIC_DARK_MODE_KEYS = [
+        ALWAYS_DARK_MODE_KEY,
+        DARK_MODE_SCHEDULE_KEY,
+        DARK_MODE_START_TIME_KEY,
+        DARK_MODE_END_TIME_KEY
+    ];
+    const SITE_PREFERENCE_PREFIX = 'darkModeSite:';
     const DEFAULT_DARK_MODE_START_TIME = '19:00';
     const DEFAULT_DARK_MODE_END_TIME = '07:00';
     const DARK_MODE_STYLE_ID = 'infinity-gauntlet-dark-mode-style';
@@ -196,6 +203,21 @@ html[${DARK_MODE_ATTRIBUTE}="enabled"] canvas {
         );
     }
 
+    // Each site has its own key, so two devices changing different sites can't overwrite each other.
+    function getSitePreferenceKey( url ) {
+        const { host, protocol } = new URL( url );
+        return `${SITE_PREFERENCE_PREFIX}${host.replace( /^www\./, '' ) || protocol}`;
+    }
+
+    function normalizeSitePreference( value ) {
+        return [ 'on', 'off' ].includes( value ) ? value : 'auto';
+    }
+
+    function shouldUseDarkMode( settings, sitePreference, date = new Date() ) {
+        const preference = normalizeSitePreference( sitePreference );
+        return preference === 'auto' ? shouldUseAutomaticDarkMode( settings, date ) : preference === 'on';
+    }
+
     function getNextScheduleBoundaryDelay( settings, date = new Date() ) {
         if ( settings?.[ ALWAYS_DARK_MODE_KEY ] === true ||
             settings?.[ DARK_MODE_SCHEDULE_KEY ] !== true ) {
@@ -232,6 +254,7 @@ html[${DARK_MODE_ATTRIBUTE}="enabled"] canvas {
         DARK_MODE_SCHEDULE_KEY,
         DARK_MODE_START_TIME_KEY,
         DARK_MODE_END_TIME_KEY,
+        AUTOMATIC_DARK_MODE_KEYS,
         DEFAULT_DARK_MODE_START_TIME,
         DEFAULT_DARK_MODE_END_TIME,
         DARK_MODE_STYLE_ID,
@@ -249,6 +272,9 @@ html[${DARK_MODE_ATTRIBUTE}="enabled"] canvas {
         timeToMinutes,
         isTimeWithinSchedule,
         shouldUseAutomaticDarkMode,
+        getSitePreferenceKey,
+        normalizeSitePreference,
+        shouldUseDarkMode,
         getNextScheduleBoundaryDelay
     };
 } );

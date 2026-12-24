@@ -2,12 +2,8 @@ const darkMode = globalThis.InfinityGauntletDarkMode;
 let appearanceRequestId = 0;
 let scheduleRefreshTimer = null;
 
-const AUTOMATIC_DARK_MODE_KEYS = [
-    darkMode.ALWAYS_DARK_MODE_KEY,
-    darkMode.DARK_MODE_SCHEDULE_KEY,
-    darkMode.DARK_MODE_START_TIME_KEY,
-    darkMode.DARK_MODE_END_TIME_KEY
-];
+const sitePreferenceKey = darkMode.getSitePreferenceKey( window.location.href );
+const DARK_MODE_KEYS = [ ...darkMode.AUTOMATIC_DARK_MODE_KEYS, sitePreferenceKey ];
 
 async function waitForPageAppearance() {
     if ( document.readyState === 'loading' ) {
@@ -41,13 +37,13 @@ async function applyDarkModeWhenReady( enabled ) {
 }
 
 async function getAutomaticDarkModeSettings() {
-    return chrome.storage.sync.get( AUTOMATIC_DARK_MODE_KEYS );
+    return chrome.storage.sync.get( DARK_MODE_KEYS );
 }
 
 async function applyStoredDarkMode( date = new Date(), overrides = {} ) {
     const storedSettings = await getAutomaticDarkModeSettings();
     const settings = { ...storedSettings, ...overrides };
-    const enabled = darkMode.shouldUseAutomaticDarkMode( settings, date );
+    const enabled = darkMode.shouldUseDarkMode( settings, settings[ sitePreferenceKey ], date );
     const applied = await applyDarkModeWhenReady( enabled );
     return { applied, settings };
 }
@@ -79,7 +75,7 @@ function handleDarkModeSettingChange( changes, areaName ) {
     if ( areaName !== 'sync' ) return;
 
     const overrides = {};
-    for ( const key of AUTOMATIC_DARK_MODE_KEYS ) {
+    for ( const key of DARK_MODE_KEYS ) {
         if ( changes[ key ] ) overrides[ key ] = changes[ key ].newValue;
     }
     if ( Object.keys( overrides ).length === 0 ) return;

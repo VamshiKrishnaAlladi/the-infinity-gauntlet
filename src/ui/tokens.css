@@ -1,0 +1,40 @@
+/* Dark is the only theme. Tool colours appear only in tool stones; gold means "main action" or "on". */
+:root {
+    color-scheme: dark;
+
+    --bg: #13151a;
+    --surface: #1c1f26;
+    --sunken: #272b34;
+    --text: #eceef2;
+    --text-2: #aab1be;
+    --line: #323743;
+    --control-line: #7b8394;
+    --accent: #e9b949;
+    --on-accent: #1d1605;
+    --accent-text: #f0c768;
+    --accent-soft: #352b12;
+    --on: #e9b949;
+    --danger: #ff9389;
+    --danger-soft: #3b201f;
+    --focus: #8ab4ff;
+    --menu-shadow: 0 8px 24px rgb(0 0 0 / .5);
+
+    --stone-orchid: #c25cb4;
+    --stone-azure: #3a89ff;
+    --stone-turquoise: #40d1cb;
+    --stone-red: #f23a45;
+    --stone-lime: #9aad10;
+
+    --s1: 4px;
+    --s2: 8px;
+    --s3: 12px;
+    --s4: 16px;
+    --s5: 24px;
+    --s6: 32px;
+    --s7: 48px;
+
+    --r-control: 6px;
+    --r-box: 10px;
+
+    --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}

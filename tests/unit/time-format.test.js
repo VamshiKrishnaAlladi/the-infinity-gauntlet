@@ -5,7 +5,8 @@ const {
     padDatePart,
     getLocalTimestampPrefix,
     sanitizeFilenamePart,
-    getScreenshotFilename
+    getScreenshotFilename,
+    formatClockTime
 } = require( '../../src/utils/time-format' );
 
 describe( 'Time Format Utilities', () => {
@@ -72,6 +73,17 @@ describe( 'Time Format Utilities', () => {
         it( 'should format afternoon times with PM and 12-hour clock', () => {
             expect( getLocalTimestampPrefix( new Date( 2026, 4, 25, 23, 26, 7 ) ) )
                 .toBe( '2026-05-25 11.26.07 PM' );
+        } );
+    } );
+
+    describe( 'formatClockTime', () => {
+        it.each( [
+            [ '19:00', '7 PM' ],
+            [ '07:30', '7:30 AM' ],
+            [ '00:00', '12 AM' ],
+            [ '12:05', '12:05 PM' ]
+        ] )( 'should show %s as %s', ( time, label ) => {
+            expect( formatClockTime( time ) ).toBe( label );
         } );
     } );
 

@@ -29,6 +29,13 @@
         return value.toString().padStart( 2, '0' );
     }
 
+    // Turns a saved "19:30" into "7:30 PM", and "19:00" into "7 PM".
+    function formatClockTime( time ) {
+        const [ hours, minutes ] = time.split( ':' ).map( Number );
+        const minutesPart = minutes === 0 ? '' : `:${padDatePart( minutes )}`;
+        return `${( hours % 12 ) || 12}${minutesPart} ${hours < 12 ? 'AM' : 'PM'}`;
+    }
+
     function getLocalTimestampPrefix( date = new Date() ) {
         const period = date.getHours() < 12 ? 'AM' : 'PM';
         const hours = padDatePart( ( date.getHours() % 12 ) || 12 );
@@ -77,6 +84,7 @@
         formatAbsoluteDate,
         getOrdinalSuffix,
         padDatePart,
+        formatClockTime,
         getLocalTimestampPrefix,
         sanitizeFilenamePart,
         getScreenshotFilename

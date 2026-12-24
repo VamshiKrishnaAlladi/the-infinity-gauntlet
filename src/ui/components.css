@@ -1,0 +1,332 @@
+*,
+*::before,
+*::after {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    font: 14px/20px var(--font);
+    color: var(--text);
+    background: var(--surface);
+}
+
+h1,
+h2,
+p {
+    margin: 0;
+    padding: 0;
+}
+
+h1 {
+    font-size: 16px;
+    line-height: 22px;
+    font-weight: 650;
+}
+
+h2 {
+    font-size: 14px;
+    line-height: 20px;
+    font-weight: 600;
+}
+
+button {
+    font: inherit;
+    color: inherit;
+}
+
+:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+}
+
+[hidden] {
+    display: none !important;
+}
+
+.small {
+    font-size: 13px;
+    line-height: 18px;
+}
+
+.muted {
+    color: var(--text-2);
+}
+
+.num {
+    font-variant-numeric: tabular-nums;
+}
+
+.grow {
+    flex: 1;
+    min-width: 0;
+}
+
+.cut {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+/* ---------- icons and stones ---------- */
+
+.icon {
+    width: 18px;
+    height: 18px;
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+/* A round stone lit from inside, one per tool. Its fill, ring and glow all derive from --tint. */
+.stone {
+    --size: 32px;
+    --glow: 10px;
+    width: var(--size);
+    height: var(--size);
+    flex: none;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    color: color-mix(in srgb, var(--tint) 22%, #fff);
+    background: radial-gradient(circle at 50% 36%,
+            color-mix(in srgb, var(--tint) 50%, var(--bg)),
+            color-mix(in srgb, var(--tint) 28%, var(--bg)) 74%);
+    box-shadow: inset 0 0 0 1.5px var(--tint), 0 0 var(--glow) color-mix(in srgb, var(--tint) 34%, transparent);
+}
+
+.stone svg {
+    display: block;
+    width: 62.5%;
+    height: 62.5%;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.stone .faint {
+    fill: currentColor;
+    fill-opacity: .28;
+}
+
+.stone .solid {
+    fill: currentColor;
+}
+
+.site-mark {
+    width: 32px;
+    height: 32px;
+    flex: none;
+    display: grid;
+    place-items: center;
+    border: 1px solid var(--line);
+    border-radius: var(--r-control);
+    background: var(--sunken);
+    font-weight: 700;
+    font-size: 16px;
+}
+
+/* ---------- controls ---------- */
+
+.btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--s2);
+    min-height: 32px;
+    padding: 0 var(--s3);
+    border: 1px solid var(--control-line);
+    border-radius: var(--r-control);
+    background: var(--surface);
+    color: var(--text);
+    font-weight: 600;
+    white-space: nowrap;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.btn:hover {
+    background: var(--sunken);
+}
+
+.btn:disabled {
+    color: var(--text-2);
+    border-color: var(--line);
+    background: var(--sunken);
+    cursor: default;
+}
+
+.split {
+    display: flex;
+    position: relative;
+}
+
+.split > .btn:first-child {
+    flex: 1;
+    border-radius: var(--r-control) 0 0 var(--r-control);
+}
+
+.split > .btn:nth-child(2) {
+    width: 30px;
+    margin-left: -1px;
+    padding: 0;
+    border-radius: 0 var(--r-control) var(--r-control) 0;
+}
+
+.split > .btn:only-of-type {
+    position: relative;
+    border-radius: var(--r-control);
+}
+
+.split > .btn:only-of-type .icon {
+    position: absolute;
+    right: 5px;
+}
+
+.split > .btn:focus-visible {
+    z-index: 1;
+}
+
+.menu {
+    position: absolute;
+    z-index: 5;
+    right: 0;
+    top: calc(100% + 4px);
+    width: 236px;
+    padding: var(--s1);
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--r-box);
+    box-shadow: var(--menu-shadow);
+}
+
+.menu.up {
+    top: auto;
+    bottom: calc(100% + 4px);
+}
+
+.menu button {
+    display: block;
+    width: 100%;
+    padding: var(--s2) var(--s3);
+    text-align: left;
+    border: 0;
+    border-radius: var(--r-control);
+    background: none;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.menu button:hover,
+.menu button[role="menuitem"]:focus {
+    background: var(--sunken);
+}
+
+.menu button:focus-visible {
+    outline-offset: -2px;
+}
+
+.menu .hint {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    font-weight: 400;
+    font-size: 13px;
+    line-height: 18px;
+    color: var(--text-2);
+}
+
+.menu button[role="menuitemcheckbox"] {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    min-height: 40px;
+}
+
+.menu button[role="menuitemcheckbox"] .icon {
+    color: var(--accent-text);
+    visibility: hidden;
+}
+
+.menu button[aria-checked="true"] .icon {
+    visibility: visible;
+}
+
+.seg {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    gap: 2px;
+    height: 32px;
+    padding: 1px;
+    border: 1px solid var(--control-line);
+    border-radius: 8px;
+    background: var(--sunken);
+}
+
+.seg button {
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    background: none;
+    color: var(--text-2);
+    cursor: pointer;
+}
+
+.seg button[aria-pressed="true"] {
+    background: var(--surface);
+    border-color: var(--control-line);
+    color: var(--text);
+    font-weight: 600;
+}
+
+/* ---------- progress and loading ---------- */
+
+.bar {
+    height: 3px;
+    background: var(--sunken);
+    overflow: hidden;
+}
+
+.bar i {
+    display: block;
+    height: 100%;
+    background: var(--on);
+}
+
+/* Waits a moment before showing, so a quick load doesn't flash. */
+.skeleton {
+    display: block;
+    height: 14px;
+    border-radius: 4px;
+    background: var(--sunken);
+    animation: skeleton-appear 0s .15s backwards;
+}
+
+@keyframes skeleton-appear {
+    from {
+        opacity: 0;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    * {
+        transition: none !important;
+    }
+}

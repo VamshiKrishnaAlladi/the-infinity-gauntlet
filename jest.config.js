@@ -5,6 +5,12 @@ module.exports = {
         '**/*.test.js',
         '**/*.property.test.js'
     ],
+    transform: {
+        '\\.js$': [ 'babel-jest', {
+            sourceType: 'unambiguous',
+            plugins: [ '@babel/plugin-transform-modules-commonjs' ]
+        } ]
+    },
     collectCoverageFrom: [
         'src/**/*.js'
     ],

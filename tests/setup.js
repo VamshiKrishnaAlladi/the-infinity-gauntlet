@@ -4,14 +4,21 @@ global.chrome = {
     storage: {
         sync: {
             get: jest.fn(),
-            set: jest.fn()
+            set: jest.fn(),
+            remove: jest.fn()
+        },
+        session: {
+            get: jest.fn(),
+            set: jest.fn(),
+            remove: jest.fn()
         },
         local: {
             get: jest.fn(),
             set: jest.fn()
         },
         onChanged: {
-            addListener: jest.fn()
+            addListener: jest.fn(),
+            removeListener: jest.fn()
         }
     },
     runtime: {
@@ -50,10 +57,16 @@ global.chrome = {
         },
         onRemoved: {
             addListener: jest.fn()
+        },
+        onUpdated: {
+            addListener: jest.fn()
         }
     },
     scripting: {
         executeScript: jest.fn()
+    },
+    extension: {
+        isAllowedFileSchemeAccess: jest.fn()
     },
     downloads: {
         download: jest.fn()

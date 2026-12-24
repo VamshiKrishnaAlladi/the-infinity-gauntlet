@@ -122,16 +122,15 @@
         return state.lastSavedDraft !== createDraftSnapshot();
     }
 
-    function canvasToBlob( canvas ) {
+    async function canvasToBlob( canvas ) {
         if ( canvas.toBlob ) {
-            return new Promise( resolve => {
-                canvas.toBlob( blob => {
-                    resolve( blob || root.InfinityGauntletScreenshotStore.dataUrlToBlob( canvas.toDataURL( 'image/png' ) ) );
-                }, 'image/png' );
+            const blob = await new Promise( resolve => {
+                canvas.toBlob( resolve, 'image/png' );
             } );
+            if ( blob ) return blob;
         }
 
-        return Promise.resolve( root.InfinityGauntletScreenshotStore.dataUrlToBlob( canvas.toDataURL( 'image/png' ) ) );
+        return root.InfinityGauntletScreenshotStore.dataUrlToBlob( canvas.toDataURL( 'image/png' ) );
     }
 
     async function createThumbnailBlob() {
@@ -851,6 +850,19 @@
         scheduleDraftAutosave();
     }
 
+    async function copyScreenshot() {
+        if ( !state.backingCanvas ) return;
+        if ( !navigator.clipboard?.write || typeof ClipboardItem !== 'function' ) {
+            showToast( 'Image copying is unavailable in this browser.' );
+            return;
+        }
+
+        // Start the clipboard write during the click, while the PNG is encoding.
+        const item = new ClipboardItem( { 'image/png': canvasToBlob( state.backingCanvas ) } );
+        await navigator.clipboard.write( [ item ] );
+        showToast( 'Image copied to clipboard' );
+    }
+
     async function exportScreenshot() {
         await flushDraftAutosave();
         const dataUrl = state.backingCanvas.toDataURL( 'image/png' );
@@ -1056,6 +1068,8 @@
         renderBackingCanvas();
 
         renderVisibleCanvas();
+        const copyButton = document.getElementById( 'copy-image-button' );
+        if ( copyButton ) copyButton.disabled = false;
         setStatus( '' );
         updateHistoryButtons();
         await refreshNavigationButtons();
@@ -1121,6 +1135,10 @@
         document.getElementById( 'include-timestamp-checkbox' )?.addEventListener( 'change', event => {
             saveIncludeTimestampPreference( event.target.checked );
         } );
+        document.getElementById( 'copy-image-button' )?.addEventListener( 'click', () => copyScreenshot().catch( error => {
+            console.error( 'Failed to copy screenshot:', error );
+            showToast( 'Could not copy image. Try again.' );
+        } ) );
         document.getElementById( 'export-button' )?.addEventListener( 'click', () => exportScreenshot().catch( error => {
             console.error( 'Failed to export screenshot:', error );
             setStatus( 'Failed to export screenshot.' );
@@ -1181,6 +1199,7 @@
         handleKeyboardShortcuts,
         scheduleDraftAutosave,
         flushDraftAutosave,
+        copyScreenshot,
         exportScreenshot,
         closeReview,
         createDraftSnapshot,

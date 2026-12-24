@@ -12,6 +12,7 @@ const {
     setActiveTool,
     setRedactMode,
     updateBlurWarning,
+    copyScreenshot,
     createCanvasSnapshot,
     handleKeyboardShortcuts,
     loadIncludeTimestampPreference,
@@ -158,6 +159,35 @@ describe( 'Screenshot Review Module', () => {
 
         expect( createCanvasSnapshot() ).toBe( 'data:image/png;base64,snapshot' );
         expect( toDataURL ).toHaveBeenCalledWith( 'image/png' );
+    } );
+
+    it( 'should copy the full-resolution edited PNG without downloading a file', async () => {
+        const editedPng = new Blob( [ 'edited image' ], { type: 'image/png' } );
+        state.originalBlob = new Blob( [ 'original image' ], { type: 'image/png' } );
+        state.backingCanvas = {
+            toBlob: jest.fn( callback => callback( editedPng ) )
+        };
+        const write = jest.fn().mockResolvedValue( undefined );
+        const clipboardItem = jest.fn();
+        const originalClipboard = Object.getOwnPropertyDescriptor( navigator, 'clipboard' );
+        const originalClipboardItem = Object.getOwnPropertyDescriptor( globalThis, 'ClipboardItem' );
+        Object.defineProperty( navigator, 'clipboard', { configurable: true, value: { write } } );
+        Object.defineProperty( globalThis, 'ClipboardItem', { configurable: true, value: clipboardItem } );
+
+        try {
+            await copyScreenshot();
+
+            expect( state.backingCanvas.toBlob ).toHaveBeenCalledWith( expect.any( Function ), 'image/png' );
+            const [ representations ] = clipboardItem.mock.calls[ 0 ];
+            await expect( representations[ 'image/png' ] ).resolves.toBe( editedPng );
+            expect( write ).toHaveBeenCalledWith( [ clipboardItem.mock.instances[ 0 ] ] );
+            expect( chrome.downloads.download ).not.toHaveBeenCalled();
+        } finally {
+            if ( originalClipboard ) Object.defineProperty( navigator, 'clipboard', originalClipboard );
+            else delete navigator.clipboard;
+            if ( originalClipboardItem ) Object.defineProperty( globalThis, 'ClipboardItem', originalClipboardItem );
+            else delete globalThis.ClipboardItem;
+        }
     } );
 
     it( 'should show Gaussian blur warning only for redact blur mode', () => {

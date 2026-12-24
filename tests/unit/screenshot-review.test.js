@@ -1,3 +1,5 @@
+const fs = require( 'fs' );
+const path = require( 'path' );
 const {
     MAX_HISTORY_STATES,
     getScreenshotFilename,
@@ -15,6 +17,9 @@ const {
     copyScreenshot,
     createCanvasSnapshot,
     handleKeyboardShortcuts,
+    handlePointerDown,
+    handlePointerMove,
+    handlePointerUp,
     loadIncludeTimestampPreference,
     persistTitleChange,
     removeSelectedEdit,
@@ -345,5 +350,131 @@ describe( 'Screenshot Review Module', () => {
 
         expect( event.preventDefault ).toHaveBeenCalled();
         expect( state.edits ).toEqual( [] );
+    } );
+
+    it( 'should default new redactions to solid', () => {
+        jest.isolateModules( () => {
+            const { state: initialState } = require( '../../src/screenshot-review' );
+            expect( initialState.redactMode ).toBe( 'solid' );
+        } );
+
+        const html = fs.readFileSync( path.join( __dirname, '../../src/screenshot-review.html' ), 'utf8' );
+        const page = new DOMParser().parseFromString( html, 'text/html' );
+        const activeModes = [ ...page.querySelectorAll( '[data-redact-mode].active' ) ]
+            .map( item => item.dataset.redactMode );
+        expect( activeModes ).toEqual( [ 'solid' ] );
+    } );
+
+    describe( 'pointer editing', () => {
+        const CANVAS_SIZE = 200;
+        const REDACTION_RECT = { x: 20, y: 20, width: 100, height: 60 };
+
+        function createContextStub() {
+            return new Proxy( {}, {
+                get: ( target, property ) => target[ property ] ?? ( () => { } ),
+                set: ( target, property, value ) => {
+                    target[ property ] = value;
+                    return true;
+                }
+            } );
+        }
+
+        function pointerEvent( x, y, overrides = {} ) {
+            return { button: 0, ctrlKey: false, pointerId: 1, clientX: x, clientY: y, ...overrides };
+        }
+
+        function drag( from, to, overrides ) {
+            handlePointerDown( pointerEvent( from.x, from.y, overrides ) );
+            handlePointerMove( pointerEvent( to.x, to.y, overrides ) );
+            handlePointerUp( pointerEvent( to.x, to.y, overrides ) );
+        }
+
+        beforeEach( () => {
+            const parent = document.createElement( 'main' );
+            Object.defineProperty( parent, 'clientWidth', { value: CANVAS_SIZE } );
+            const canvas = document.createElement( 'canvas' );
+            canvas.id = 'review-canvas';
+            canvas.getBoundingClientRect = () => ( { left: 0, top: 0, width: CANVAS_SIZE, height: CANVAS_SIZE } );
+            parent.appendChild( canvas );
+            document.body.appendChild( parent );
+
+            state.visibleCanvas = canvas;
+            state.visibleContext = createContextStub();
+            state.backingCanvas = { width: CANVAS_SIZE, height: CANVAS_SIZE };
+            state.backingContext = createContextStub();
+            state.image = {};
+            state.redactMode = 'solid';
+            state.edits = [ {
+                id: 'redaction-1',
+                kind: 'rect',
+                tool: 'redact',
+                mode: 'solid',
+                rect: { ...REDACTION_RECT }
+            } ];
+        } );
+
+        afterEach( () => {
+            state.visibleCanvas = null;
+            state.visibleContext = null;
+            state.backingContext = null;
+            state.image = null;
+        } );
+
+        it.each( [
+            [ 'pen', 'pen', undefined ],
+            [ 'highlight', 'rect', 'highlight' ],
+            [ 'redact', 'rect', 'redact' ]
+        ] )( 'should draw a new %s edit over a selected redaction without moving it', ( tool, kind, editTool ) => {
+            const bodyPoint = { x: 60, y: 50 };
+            const resizeHandlePoint = { x: 120, y: 80 };
+
+            for ( const startPoint of [ bodyPoint, resizeHandlePoint ] ) {
+                state.edits = state.edits.slice( 0, 1 );
+                state.selectedEditId = 'redaction-1';
+                setActiveTool( tool );
+
+                drag( startPoint, { x: 160, y: 150 } );
+
+                expect( state.edits ).toHaveLength( 2 );
+                expect( state.edits[ 0 ].rect ).toEqual( REDACTION_RECT );
+                expect( state.edits[ 1 ].kind ).toBe( kind );
+                expect( state.edits[ 1 ].tool ).toBe( editTool );
+            }
+        } );
+
+        it( 'should move and resize a redaction only with the select tool', () => {
+            setActiveTool( 'select' );
+            expect( state.visibleCanvas.classList.contains( 'selecting' ) ).toBe( true );
+
+            drag( { x: 60, y: 50 }, { x: 70, y: 65 } );
+            expect( state.selectedEditId ).toBe( 'redaction-1' );
+            expect( state.edits[ 0 ].rect ).toEqual( { x: 30, y: 35, width: 100, height: 60 } );
+
+            drag( { x: 130, y: 95 }, { x: 150, y: 105 } );
+            expect( state.edits ).toHaveLength( 1 );
+            expect( state.edits[ 0 ].rect ).toEqual( { x: 30, y: 35, width: 120, height: 70 } );
+            expect( state.undoStack ).toHaveLength( 2 );
+        } );
+
+        it( 'should deselect without drawing when the select tool presses empty space', () => {
+            state.selectedEditId = 'redaction-1';
+            setActiveTool( 'select' );
+
+            drag( { x: 160, y: 160 }, { x: 190, y: 190 } );
+
+            expect( state.selectedEditId ).toBeNull();
+            expect( state.edits ).toHaveLength( 1 );
+        } );
+
+        it.each( [ [ 'right-click', { button: 2 } ], [ 'Ctrl+click', { ctrlKey: true } ] ] )(
+            'should not start a stroke on %s', ( name, overrides ) => {
+                setActiveTool( 'pen' );
+                drag( { x: 60, y: 50 }, { x: 90, y: 70 }, overrides );
+
+                expect( state.edits ).toHaveLength( 1 );
+                expect( state.edits[ 0 ].rect ).toEqual( REDACTION_RECT );
+                expect( state.undoStack ).toHaveLength( 0 );
+            }
+        );
     } );
 } );

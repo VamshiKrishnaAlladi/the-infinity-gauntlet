@@ -29,8 +29,13 @@ global.chrome = {
     tabs: {
         update: jest.fn(),
         query: jest.fn(),
+        get: jest.fn(),
         create: jest.fn(),
         captureVisibleTab: jest.fn(),
+        onActivated: {
+            addListener: jest.fn(),
+            removeListener: jest.fn()
+        },
         onRemoved: {
             addListener: jest.fn()
         }

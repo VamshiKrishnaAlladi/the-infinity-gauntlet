@@ -6,6 +6,9 @@ const SCREENSHOT_TILE_OVERLAP_PX = 600;
 const MAX_SCREENSHOT_DIMENSION = 32767;
 const MAX_SCREENSHOT_AREA = 120000000;
 const SCREENSHOT_REVIEW_PAGE = 'src/screenshot-review.html';
+const CAPTURE_NOTICE_ID = 'infinity-gauntlet-capture-notice';
+const TAB_SWITCHED_MESSAGE = 'Capture stopped because you switched tabs. Nothing was saved. To try again, stay on this tab until the screenshot opens.';
+const TAB_CLOSED_MESSAGE = 'Capture stopped because the tab was closed. Nothing was saved.';
 let blockedUrlsCache = [];
 let bypassCache = {};
 let bypassCheckInterval = null;
@@ -775,6 +778,89 @@ async function getActiveCaptureTab() {
     return tab;
 }
 
+class CaptureInterruptedError extends Error { }
+
+function watchCaptureTab( tab ) {
+    let wasSwitched = false;
+    const handleActivated = ( { tabId, windowId } ) => {
+        if ( windowId === tab.windowId && tabId !== tab.id ) wasSwitched = true;
+    };
+    chrome.tabs.onActivated.addListener( handleActivated );
+
+    return {
+        async assertActive() {
+            let currentTab;
+            try {
+                currentTab = await chrome.tabs.get( tab.id );
+            } catch ( error ) {
+                throw new CaptureInterruptedError( TAB_CLOSED_MESSAGE, { cause: error } );
+            }
+
+            if ( wasSwitched || !currentTab.active || currentTab.windowId !== tab.windowId ) {
+                throw new CaptureInterruptedError( TAB_SWITCHED_MESSAGE );
+            }
+        },
+        stop() {
+            chrome.tabs.onActivated.removeListener( handleActivated );
+        }
+    };
+}
+
+async function captureTabTile( tab, captureTabWatcher ) {
+    await captureTabWatcher.assertActive();
+    try {
+        return await chrome.tabs.captureVisibleTab( tab.windowId, { format: 'png' } );
+    } finally {
+        // captureVisibleTab records whichever tab is active, so discard the tile if that changed meanwhile.
+        await captureTabWatcher.assertActive();
+    }
+}
+
+function removeCaptureNotice( noticeId ) {
+    document.getElementById( noticeId )?.remove();
+}
+
+function renderCaptureNotice( noticeId, message ) {
+    const visibleDurationMs = 10000;
+    document.getElementById( noticeId )?.remove();
+
+    const host = document.createElement( 'div' );
+    host.id = noticeId;
+    host.style.cssText = 'all: initial; position: fixed; top: 16px; right: 16px; z-index: 2147483647;';
+
+    const notice = document.createElement( 'div' );
+    notice.setAttribute( 'role', 'alert' );
+    notice.style.cssText = 'display: flex; align-items: flex-start; gap: 12px; max-width: 360px; padding: 12px 14px; color: #f3f4f6; background: #1f2937; border: 1px solid #818cf8; border-radius: 8px; box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35); font: 14px/1.4 system-ui, sans-serif;';
+
+    const text = document.createElement( 'span' );
+    text.textContent = message;
+
+    const dismissButton = document.createElement( 'button' );
+    dismissButton.type = 'button';
+    dismissButton.textContent = 'Dismiss';
+    dismissButton.style.cssText = 'padding: 4px 8px; color: #111827; background: #818cf8; border: 0; border-radius: 6px; font: inherit; cursor: pointer;';
+    dismissButton.addEventListener( 'click', () => host.remove() );
+
+    notice.append( text, dismissButton );
+    host.attachShadow( { mode: 'open' } ).append( notice );
+    document.documentElement.append( host );
+
+    const startDismissTimer = () => setTimeout( () => host.remove(), visibleDurationMs );
+    if ( document.visibilityState === 'visible' ) {
+        startDismissTimer();
+    } else {
+        document.addEventListener( 'visibilitychange', startDismissTimer, { once: true } );
+    }
+}
+
+async function showCaptureNotice( tabId, message ) {
+    try {
+        await executeInTab( tabId, renderCaptureNotice, [ CAPTURE_NOTICE_ID, message ] );
+    } catch ( error ) {
+        console.error( 'Service Worker: Error showing capture notice:', error );
+    }
+}
+
 async function ensureScreenshotOffscreenDocument() {
     const offscreenUrl = chrome.runtime.getURL( SCREENSHOT_OFFSCREEN_URL );
 
@@ -864,6 +950,7 @@ async function downloadCapturedScreenshotFallback( fallbackDownloadId ) {
 
 async function captureFullPageScreenshot() {
     const tab = await getActiveCaptureTab();
+    await executeInTab( tab.id, removeCaptureNotice, [ CAPTURE_NOTICE_ID ] );
     const metrics = await getScreenshotFrameMetrics( tab.id );
     const captureFrameId = metrics.captureFrameId || 0;
     validateScreenshotDimensions( metrics );
@@ -873,6 +960,8 @@ async function captureFullPageScreenshot() {
         metrics.captureViewportHeight || metrics.viewportHeight
     );
     const tiles = [];
+    const captureTabWatcher = watchCaptureTab( tab );
+    let interruption = null;
 
     try {
         await executeInTab( tab.id, scrollPageForScreenshot, [ 0, 0 ], captureFrameId );
@@ -894,7 +983,7 @@ async function captureFullPageScreenshot() {
             await wait( SCREENSHOT_CAPTURE_DELAY_MS );
 
             const captureScrollResult = await executeInTab( tab.id, getScreenshotScrollPosition, [], captureFrameId );
-            const dataUrl = await chrome.tabs.captureVisibleTab( tab.windowId, { format: 'png' } );
+            const dataUrl = await captureTabTile( tab, captureTabWatcher );
             tiles.push( {
                 dataUrl,
                 x: captureScrollResult?.scrollX ?? scrollResult?.scrollX ?? 0,
@@ -902,13 +991,22 @@ async function captureFullPageScreenshot() {
                 mode
             } );
         }
+    } catch ( error ) {
+        if ( !( error instanceof CaptureInterruptedError ) ) throw error;
+        interruption = error;
     } finally {
+        captureTabWatcher.stop();
         try {
             await executeInTab( tab.id, restoreStickyElementsForScreenshot, [], captureFrameId );
             await executeInTab( tab.id, scrollPageForScreenshot, [ metrics.scrollX, metrics.scrollY ], captureFrameId );
         } catch ( error ) {
             console.error( 'Service Worker: Error restoring page after screenshot:', error );
         }
+    }
+
+    if ( interruption ) {
+        await showCaptureNotice( tab.id, interruption.message );
+        return { success: false, error: interruption.message };
     }
 
     const dataUrl = await stitchScreenshotTiles( {
@@ -1076,6 +1174,8 @@ if ( typeof module !== 'undefined' && module.exports ) {
         prepareStickyElementsForScreenshot,
         setStickyElementsForScreenshot,
         restoreStickyElementsForScreenshot,
+        renderCaptureNotice,
+        removeCaptureNotice,
         getBypassCache: () => bypassCache,
         resetBypassCache: () => { bypassCache = {}; },
         getBlockedUrlsCache: () => [ ...blockedUrlsCache ],

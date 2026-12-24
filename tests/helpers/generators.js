@@ -33,6 +33,10 @@ const queryParamArbitrary = stringOf(
     { minLength: 0, maxLength: 20 }
 );
 
+const siteArbitrary = fc.tuple( domainNameArbitrary, tldArbitrary )
+    .map( ( [ domain, tld ] ) => domain + tld )
+    .filter( site => URL.canParse( `http://${site}` ) );
+
 function uniqueBlockedListArbitrary( opts = {} ) {
     return fc.uniqueArray( validUrlPatternArbitrary, {
         minLength: opts.minLength ?? 0,
@@ -55,6 +59,7 @@ module.exports = {
     domainNameArbitrary,
     tldArbitrary,
     urlPathArbitrary,
+    siteArbitrary,
     queryParamArbitrary,
     uniqueBlockedListArbitrary,
     whitespaceOnlyArbitrary,

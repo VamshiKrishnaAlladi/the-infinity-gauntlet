@@ -115,6 +115,19 @@ header h1 {
     box-shadow: 0 0 0 3px rgba(129, 140, 248, 0.2);
 }
 
+.page-only-label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    color: var(--text-secondary);
+    cursor: pointer;
+}
+
+.page-only-label input {
+    accent-color: var(--primary-color);
+}
+
 /* Block button */
 .block-button {
     width: 100%;

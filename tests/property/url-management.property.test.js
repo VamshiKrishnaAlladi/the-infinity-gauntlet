@@ -1,5 +1,5 @@
 const { validateUrl, isDuplicate } = require( '../../src/service-worker' );
-const { fc, validUrlPatternArbitrary, whitespaceOnlyArbitrary, uniqueBlockedListArbitrary, stringOf } = require( '../helpers/generators' );
+const { fc, validUrlPatternArbitrary, whitespaceOnlyArbitrary, uniqueBlockedListArbitrary, siteArbitrary, stringOf } = require( '../helpers/generators' );
 
 describe( 'Feature: url-blocker, Property 4: Invalid URL Rejection', () => {
     const uniqueUrlListArbitrary = uniqueBlockedListArbitrary();
@@ -319,7 +319,7 @@ describe( 'Feature: url-blocker, Property 5: Duplicate URL Rejection', () => {
 } );
 
 
-describe( 'Feature: url-blocker, Property 8: Substring Matching Behavior', () => {
+describe( 'Feature: url-blocker, Property 8: Hostname Matching Behavior', () => {
     const { isUrlBlocked } = require( '../../src/service-worker' );
 
     const urlPrefixArbitrary = fc.constantFrom(
@@ -338,22 +338,22 @@ describe( 'Feature: url-blocker, Property 8: Substring Matching Behavior', () =>
             '/', '-', '_'
         ),
         { minLength: 0, maxLength: 30 }
-    );
+    ).map( path => `/${path}` );
 
     const uniqueUrlListArbitrary = uniqueBlockedListArbitrary( { minLength: 1, maxLength: 20 } );
 
-    it( 'should return true when blocked pattern is a substring of target URL', async () => {
+    it( 'should block a site, its subdomains and every path on it', async () => {
         await fc.assert(
             fc.asyncProperty(
                 urlPrefixArbitrary,
-                validUrlPatternArbitrary,
+                siteArbitrary,
                 urlSuffixArbitrary,
                 async ( prefix, pattern, suffix ) => {
-                    // Construct a target URL that contains the pattern as a substring
+                    // Construct a target URL on the blocked site
                     const targetUrl = prefix + pattern + suffix;
                     const blockedList = [ pattern ];
 
-                    // The pattern should be detected as a substring of the target URL
+                    // Every URL on the site should be blocked
                     const result = isUrlBlocked( targetUrl, blockedList );
                     expect( result ).toBe( true );
                 }
@@ -362,11 +362,11 @@ describe( 'Feature: url-blocker, Property 8: Substring Matching Behavior', () =>
         );
     } );
 
-    it( 'should perform case-insensitive substring matching', async () => {
+    it( 'should match hostnames case-insensitively', async () => {
         await fc.assert(
             fc.asyncProperty(
                 urlPrefixArbitrary,
-                validUrlPatternArbitrary,
+                siteArbitrary,
                 urlSuffixArbitrary,
                 async ( prefix, pattern, suffix ) => {
                     // Construct target URL with the pattern
@@ -393,11 +393,37 @@ describe( 'Feature: url-blocker, Property 8: Substring Matching Behavior', () =>
         );
     } );
 
+    it( 'should not block a site whose name only ends with the blocked site', async () => {
+        await fc.assert(
+            fc.asyncProperty(
+                siteArbitrary,
+                urlSuffixArbitrary,
+                async ( site, suffix ) => {
+                    expect( isUrlBlocked( `https://foo${site}${suffix}`, [ site ] ) ).toBe( false );
+                }
+            ),
+            { numRuns: 100 }
+        );
+    } );
+
+    it( 'should not block other sites that mention the blocked site in their URL', async () => {
+        await fc.assert(
+            fc.asyncProperty(
+                siteArbitrary,
+                async ( site ) => {
+                    expect( isUrlBlocked( `https://search.example/?q=${site}`, [ site ] ) ).toBe( false );
+                    expect( isUrlBlocked( `https://search.example/${site}/page`, [ site ] ) ).toBe( false );
+                }
+            ),
+            { numRuns: 100 }
+        );
+    } );
+
     it( 'should return false when blocked pattern is not a substring of target URL', async () => {
         await fc.assert(
             fc.asyncProperty(
-                validUrlPatternArbitrary,
-                validUrlPatternArbitrary,
+                siteArbitrary,
+                siteArbitrary,
                 async ( targetUrl, blockedPattern ) => {
                     // Normalize both for comparison
                     const normalizedTarget = targetUrl.toLowerCase().trim();
@@ -414,11 +440,11 @@ describe( 'Feature: url-blocker, Property 8: Substring Matching Behavior', () =>
         );
     } );
 
-    it( 'should match when any pattern in the blocked list is a substring', async () => {
+    it( 'should match when any pattern in the blocked list names the site', async () => {
         await fc.assert(
             fc.asyncProperty(
                 urlPrefixArbitrary,
-                validUrlPatternArbitrary,
+                siteArbitrary,
                 urlSuffixArbitrary,
                 uniqueUrlListArbitrary,
                 async ( prefix, matchingPattern, suffix, otherPatterns ) => {
@@ -441,7 +467,7 @@ describe( 'Feature: url-blocker, Property 8: Substring Matching Behavior', () =>
         await fc.assert(
             fc.asyncProperty(
                 urlPrefixArbitrary,
-                validUrlPatternArbitrary,
+                siteArbitrary,
                 urlSuffixArbitrary,
                 async ( prefix, pattern, suffix ) => {
                     // Construct target URL containing the pattern
@@ -515,7 +541,7 @@ describe( 'Feature: url-blocker, Property 8: Substring Matching Behavior', () =>
         await fc.assert(
             fc.asyncProperty(
                 urlPrefixArbitrary,
-                validUrlPatternArbitrary,
+                siteArbitrary,
                 urlSuffixArbitrary,
                 async ( prefix, validPattern, suffix ) => {
                     // Construct target URL containing the valid pattern

@@ -1,6 +1,8 @@
 const { formatDuration, sendMessageWithRetry } = window.URLBlockerUI;
 const darkMode = window.InfinityGauntletDarkMode ||
     ( typeof require !== 'undefined' ? require( './dark-mode' ) : null );
+const siteRules = window.InfinityGauntletSiteRules ||
+    ( typeof require !== 'undefined' ? require( './utils/site-rules' ) : null );
 const {
     ALWAYS_DARK_MODE_KEY,
     DARK_MODE_SCHEDULE_KEY,
@@ -73,7 +75,7 @@ function renderUrlList( urls ) {
 
         const urlText = document.createElement( 'span' );
         urlText.className = 'url-text';
-        urlText.textContent = url;
+        urlText.textContent = siteRules.getEntryLabel( url );
 
         const removeButton = document.createElement( 'button' );
         removeButton.className = 'remove-button';

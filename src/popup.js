@@ -264,7 +264,7 @@ async function captureFullPageScreenshot() {
         disabled: true,
         text: 'Capturing...'
     } );
-    setScreenshotStatus( 'Scrolling page and preparing screenshot...' );
+    setScreenshotStatus( 'Capturing the page. Stay on this tab until the screenshot opens.' );
     setFallbackDownload( null );
     clearError();
 

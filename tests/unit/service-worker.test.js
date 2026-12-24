@@ -8,7 +8,9 @@ const {
     isExpectedPermissionError,
     prepareStickyElementsForScreenshot,
     setStickyElementsForScreenshot,
-    restoreStickyElementsForScreenshot
+    restoreStickyElementsForScreenshot,
+    renderCaptureNotice,
+    removeCaptureNotice
 } = require( '../../src/service-worker' );
 const {
     getTemporaryScreenshot
@@ -271,6 +273,7 @@ describe( 'Service Worker Module', () => {
                     }
                     return [ { result: {} } ];
                 } );
+                chrome.tabs.get.mockResolvedValue( { id: 123, windowId: 456, active: true } );
                 chrome.tabs.captureVisibleTab.mockResolvedValue( 'data:image/png;base64,tile' );
                 chrome.runtime.getContexts.mockResolvedValue( [] );
                 chrome.offscreen.createDocument.mockResolvedValue( undefined );
@@ -409,6 +412,7 @@ describe( 'Service Worker Module', () => {
                     }
                     return [ { result: {} } ];
                 } );
+                chrome.tabs.get.mockResolvedValue( { id: 123, windowId: 456, active: true } );
                 chrome.tabs.captureVisibleTab.mockResolvedValue( 'data:image/png;base64,tile' );
                 chrome.runtime.getContexts.mockResolvedValue( [] );
                 chrome.offscreen.createDocument.mockResolvedValue( undefined );
@@ -435,6 +439,117 @@ describe( 'Service Worker Module', () => {
                         } )
                     } )
                 } );
+            } );
+
+            function getExecutedFunctionNames() {
+                return chrome.scripting.executeScript.mock.calls.map( ( [ { func } ] ) => func.name );
+            }
+
+            function expectStoppedCapture( response, reason ) {
+                expect( response ).toEqual( {
+                    success: false,
+                    error: expect.stringContaining( reason )
+                } );
+                expect( chrome.runtime.sendMessage ).not.toHaveBeenCalled();
+                expect( chrome.tabs.create ).not.toHaveBeenCalled();
+                expect( chrome.tabs.onActivated.removeListener )
+                    .toHaveBeenCalledWith( chrome.tabs.onActivated.addListener.mock.calls[ 0 ][ 0 ] );
+            }
+
+            it( 'should stop without capturing when another tab is active before a tile', async () => {
+                mockScreenshotExecution( { scrollX: 3, scrollY: 120 } );
+                chrome.tabs.get
+                    .mockResolvedValueOnce( { id: 123, windowId: 456, active: true } )
+                    .mockResolvedValueOnce( { id: 123, windowId: 456, active: true } )
+                    .mockResolvedValue( { id: 123, windowId: 456, active: false } );
+
+                const response = await handleMessage( { type: 'captureFullPageScreenshot' } );
+
+                expectStoppedCapture( response, 'you switched tabs' );
+                expect( chrome.tabs.captureVisibleTab ).toHaveBeenCalledTimes( 1 );
+                expect( getExecutedFunctionNames().slice( -3 ) ).toEqual( [
+                    'restoreStickyElementsForScreenshot',
+                    'scrollPageForScreenshot',
+                    'renderCaptureNotice'
+                ] );
+                expect( chrome.scripting.executeScript ).toHaveBeenCalledWith( expect.objectContaining( {
+                    target: { tabId: 123, frameIds: [ 0 ] },
+                    args: [ 3, 120 ]
+                } ) );
+                expect( chrome.scripting.executeScript ).toHaveBeenLastCalledWith( expect.objectContaining( {
+                    target: { tabId: 123, frameIds: [ 0 ] },
+                    args: [ expect.any( String ), response.error ]
+                } ) );
+            } );
+
+            it( 'should discard a tile when the user switches away and back while it is recorded', async () => {
+                mockScreenshotExecution();
+                chrome.tabs.captureVisibleTab.mockImplementation( async () => {
+                    const [ handleActivated ] = chrome.tabs.onActivated.addListener.mock.calls[ 0 ];
+                    handleActivated( { tabId: 999, windowId: 456 } );
+                    handleActivated( { tabId: 123, windowId: 456 } );
+                    return 'data:image/png;base64,other-tab';
+                } );
+
+                const response = await handleMessage( { type: 'captureFullPageScreenshot' } );
+
+                expectStoppedCapture( response, 'you switched tabs' );
+                expect( chrome.tabs.captureVisibleTab ).toHaveBeenCalledTimes( 1 );
+            } );
+
+            it( 'should explain a tab switch even when the browser refuses to capture the new tab', async () => {
+                mockScreenshotExecution();
+                chrome.tabs.get
+                    .mockResolvedValueOnce( { id: 123, windowId: 456, active: true } )
+                    .mockResolvedValue( { id: 123, windowId: 456, active: false } );
+                chrome.tabs.captureVisibleTab.mockRejectedValue( new Error( 'Cannot access contents of url' ) );
+
+                const response = await handleMessage( { type: 'captureFullPageScreenshot' } );
+
+                expectStoppedCapture( response, 'you switched tabs' );
+            } );
+
+            it( 'should stop when the captured tab moves to another window', async () => {
+                mockScreenshotExecution();
+                chrome.tabs.get.mockResolvedValue( { id: 123, windowId: 789, active: true } );
+
+                const response = await handleMessage( { type: 'captureFullPageScreenshot' } );
+
+                expectStoppedCapture( response, 'you switched tabs' );
+                expect( chrome.tabs.captureVisibleTab ).not.toHaveBeenCalled();
+            } );
+
+            it( 'should stop when the captured tab is closed', async () => {
+                mockScreenshotExecution();
+                chrome.tabs.get.mockRejectedValue( new Error( 'No tab with id: 123.' ) );
+
+                const response = await handleMessage( { type: 'captureFullPageScreenshot' } );
+
+                expectStoppedCapture( response, 'the tab was closed' );
+                expect( chrome.tabs.captureVisibleTab ).not.toHaveBeenCalled();
+            } );
+
+            it( 'should keep capturing when a tab changes in a different window', async () => {
+                mockScreenshotExecution();
+                chrome.tabs.captureVisibleTab.mockImplementation( async () => {
+                    const [ handleActivated ] = chrome.tabs.onActivated.addListener.mock.calls[ 0 ];
+                    handleActivated( { tabId: 999, windowId: 457 } );
+                    return 'data:image/png;base64,tile';
+                } );
+
+                const response = await handleMessage( { type: 'captureFullPageScreenshot' } );
+
+                expect( response ).toEqual( expect.objectContaining( { success: true, tileCount: 3 } ) );
+            } );
+
+            it( 'should surface other capture failures and still restore the page', async () => {
+                mockScreenshotExecution();
+                chrome.tabs.captureVisibleTab.mockRejectedValue( new Error( 'Image readback failed' ) );
+
+                await expect( handleMessage( { type: 'captureFullPageScreenshot' } ) )
+                    .rejects.toThrow( 'Image readback failed' );
+                expect( getExecutedFunctionNames() ).toContain( 'restoreStickyElementsForScreenshot' );
+                expect( getExecutedFunctionNames() ).not.toContain( 'renderCaptureNotice' );
             } );
 
             it( 'should reject browser pages before capture', async () => {
@@ -613,6 +728,54 @@ describe( 'Service Worker Module', () => {
             expect( restoreStickyElementsForScreenshot() ).toEqual( { restoredCount: 1 } );
             expect( header.style.position ).toBe( 'fixed' );
             expect( header.style.visibility ).toBe( '' );
+        } );
+    } );
+
+    describe( 'Capture Notice', () => {
+        const noticeId = 'capture-notice';
+
+        function setVisibility( value ) {
+            Object.defineProperty( document, 'visibilityState', { configurable: true, value } );
+        }
+
+        beforeEach( () => {
+            jest.useFakeTimers();
+        } );
+
+        afterEach( () => {
+            removeCaptureNotice( noticeId );
+            delete document.visibilityState;
+            jest.useRealTimers();
+        } );
+
+        it( 'should keep the notice until the user has returned to the page', () => {
+            setVisibility( 'hidden' );
+            renderCaptureNotice( noticeId, 'Capture stopped' );
+            jest.advanceTimersByTime( 60000 );
+            const notice = document.getElementById( noticeId );
+            expect( notice.shadowRoot.textContent ).toContain( 'Capture stopped' );
+
+            setVisibility( 'visible' );
+            document.dispatchEvent( new Event( 'visibilitychange' ) );
+            jest.advanceTimersByTime( 9999 );
+            expect( document.getElementById( noticeId ) ).toBe( notice );
+            jest.advanceTimersByTime( 1 );
+            expect( document.getElementById( noticeId ) ).toBeNull();
+        } );
+
+        it( 'should replace an earlier notice and close when dismissed', () => {
+            renderCaptureNotice( noticeId, 'First' );
+            renderCaptureNotice( noticeId, 'Second' );
+
+            expect( document.querySelectorAll( `#${noticeId}` ) ).toHaveLength( 1 );
+            document.getElementById( noticeId ).shadowRoot.querySelector( 'button' ).click();
+            expect( document.getElementById( noticeId ) ).toBeNull();
+        } );
+
+        it( 'should remove an existing notice', () => {
+            renderCaptureNotice( noticeId, 'Capture stopped' );
+            removeCaptureNotice( noticeId );
+            expect( document.getElementById( noticeId ) ).toBeNull();
         } );
     } );
 

@@ -1,55 +1,37 @@
 ( () => {
     'use strict';
 
+    const { HIDE_SHORTS_KEY, watchFeature } = globalThis.InfinityGauntletYouTube;
+    const STYLE_ID = 'infinity-gauntlet-hide-shorts-style';
     const homeFeed = 'ytd-browse[page-subtype="home"] ytd-rich-grid-renderer';
     const shortsRenderer = [
         'ytm-shorts-lockup-view-model',
         'ytm-shorts-lockup-view-model-v2',
         'ytd-reel-item-renderer'
     ].join( ', ' );
-    const shortsShelf = [
-        'ytd-reel-shelf-renderer',
-        'ytd-rich-shelf-renderer[is-shorts]',
-        `ytd-rich-shelf-renderer:has(${shortsRenderer}, [aria-label="Shorts - More actions"])`
-    ].join( ', ' );
+    const shortsShelfContent = `${shortsRenderer}, [aria-label="Shorts - More actions"]`;
     const shortsCard = [
         shortsRenderer,
         'a[href^="/shorts/"]',
         'a[href^="https://www.youtube.com/shorts/"]'
     ].join( ', ' );
-    let removalScheduled = false;
+    // CSS cannot nest :has(), so sections repeat the shelf conditions.
+    const hiddenItems = [
+        'ytd-reel-shelf-renderer',
+        'ytd-rich-shelf-renderer[is-shorts]',
+        `ytd-rich-shelf-renderer:has(${shortsShelfContent})`,
+        'ytd-rich-section-renderer:has(ytd-reel-shelf-renderer, ytd-rich-shelf-renderer[is-shorts])',
+        `ytd-rich-section-renderer:has(ytd-rich-shelf-renderer :is(${shortsShelfContent}))`,
+        `ytd-rich-item-renderer:has(${shortsCard})`
+    ].map( selector => `${homeFeed} ${selector}` ).join( ', ' );
 
-    function removeShorts() {
-        if ( location.pathname !== '/' ) return;
-        const feed = document.querySelector( homeFeed );
-        if ( !feed ) return;
+    // Hiding with CSS, rather than removing nodes, lets the switch bring Shorts back without a reload.
+    const style = document.createElement( 'style' );
+    style.id = STYLE_ID;
+    style.textContent = `${hiddenItems} { display: none !important; }`;
 
-        for ( const shelf of feed.querySelectorAll( shortsShelf ) ) {
-            ( shelf.closest( 'ytd-rich-section-renderer' ) ?? shelf ).remove();
-        }
-        for ( const card of feed.querySelectorAll( shortsCard ) ) {
-            const item = card.closest( 'ytd-rich-item-renderer' );
-            if ( item ) item.remove();
-        }
-    }
-
-    function scheduleRemoval() {
-        if ( removalScheduled || location.pathname !== '/' ) return;
-        removalScheduled = true;
-        requestAnimationFrame( () => {
-            removalScheduled = false;
-            removeShorts();
-        } );
-    }
-
-    // YouTube can populate the feed after load and reuse it on in-page navigation.
-    new MutationObserver( scheduleRemoval ).observe( document, {
-        childList: true,
-        subtree: true,
-        attributes: true,
-        attributeFilter: [ 'href', 'is-shorts', 'aria-label', 'page-subtype' ]
+    watchFeature( HIDE_SHORTS_KEY, enabled => {
+        if ( enabled ) ( document.head || document.documentElement ).append( style );
+        else style.remove();
     } );
-    document.addEventListener( 'yt-navigate-finish', scheduleRemoval );
-    window.addEventListener( 'popstate', scheduleRemoval );
-    removeShorts();
 } )();

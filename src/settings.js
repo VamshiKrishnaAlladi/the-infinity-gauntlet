@@ -12,6 +12,13 @@ const {
     DEFAULT_DARK_MODE_END_TIME
 } = darkMode;
 
+const youtube = window.InfinityGauntletYouTube ||
+    ( typeof require !== 'undefined' ? require( './youtube-settings' ) : null );
+const YOUTUBE_FEATURES = [
+    { toggleId: 'youtube-hide-shorts', key: youtube.HIDE_SHORTS_KEY, name: 'Hide Shorts' },
+    { toggleId: 'youtube-mini-player', key: youtube.MINI_PLAYER_KEY, name: 'Mini player' }
+];
+
 const DEFAULT_BYPASS_DURATION = 600;
 let blockedUrls = [];
 
@@ -155,7 +162,8 @@ async function loadSettings() {
             ALWAYS_DARK_MODE_KEY,
             DARK_MODE_SCHEDULE_KEY,
             DARK_MODE_START_TIME_KEY,
-            DARK_MODE_END_TIME_KEY
+            DARK_MODE_END_TIME_KEY,
+            ...YOUTUBE_FEATURES.map( feature => feature.key )
         ] );
         const duration = result.bypassDuration || DEFAULT_BYPASS_DURATION;
 
@@ -190,6 +198,10 @@ async function loadSettings() {
             );
         }
         updateScheduleControls();
+        for ( const { toggleId, key } of YOUTUBE_FEATURES ) {
+            const toggle = document.getElementById( toggleId );
+            if ( toggle ) toggle.checked = youtube.isFeatureEnabled( result, key );
+        }
         updateDurationHint( duration );
     } catch ( error ) {
         console.error( 'Failed to load settings:', error );
@@ -314,6 +326,21 @@ async function saveDarkModeSchedule() {
     }
 }
 
+async function saveYouTubeFeature( { toggleId, key, name } ) {
+    const toggle = document.getElementById( toggleId );
+    if ( !toggle ) return;
+    const enabled = toggle.checked;
+
+    try {
+        await chrome.storage.sync.set( { [ key ]: enabled } );
+        showStatus( `${name} turned ${enabled ? 'on' : 'off'}.`, 'success' );
+    } catch ( error ) {
+        console.error( 'Failed to save YouTube setting:', error );
+        toggle.checked = !enabled;
+        showStatus( 'Failed to save YouTube setting', 'error' );
+    }
+}
+
 function openLibrary() {
     chrome.tabs.create( { url: chrome.runtime.getURL( 'src/screenshot-library.html' ) } );
 }
@@ -337,6 +364,10 @@ function setupEventListeners() {
     if ( scheduleToggle ) scheduleToggle.addEventListener( 'change', saveDarkModeSchedule );
     if ( startTimeInput ) startTimeInput.addEventListener( 'change', saveDarkModeSchedule );
     if ( endTimeInput ) endTimeInput.addEventListener( 'change', saveDarkModeSchedule );
+    for ( const feature of YOUTUBE_FEATURES ) {
+        document.getElementById( feature.toggleId )
+            ?.addEventListener( 'change', () => saveYouTubeFeature( feature ) );
+    }
 
     if ( addUrlButton ) addUrlButton.addEventListener( 'click', addUrl );
 
@@ -369,12 +400,14 @@ if ( typeof module !== 'undefined' && module.exports ) {
         saveSettings,
         saveAlwaysDarkMode,
         saveDarkModeSchedule,
+        saveYouTubeFeature,
         updateScheduleControls,
         loadBlockedUrls,
         addUrl,
         removeUrl,
         renderUrlList,
         openLibrary,
+        YOUTUBE_FEATURES,
         DEFAULT_BYPASS_DURATION,
         ALWAYS_DARK_MODE_KEY,
         DARK_MODE_SCHEDULE_KEY,

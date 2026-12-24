@@ -18,6 +18,9 @@ within YouTube closes the mini player before the source player is replaced.
 YouTube Music browsing keeps the popout open, with artwork refreshed as tracks
 change. If Music replaces its media element, the popout closes safely; reopen it
 from the playback bar.
+
+The mini player is on by default. Turn it off under Settings > YouTube: open tabs
+lose the icon without a reload, and an open mini player closes and returns its video.
 Browsers without Document Picture-in-Picture use native video picture-in-picture
 with browser-provided controls instead. The browser owns the popout title bar.
 

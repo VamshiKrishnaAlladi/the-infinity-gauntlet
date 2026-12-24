@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+require('../../src/youtube-settings');
 const source = fs.readFileSync(path.join(__dirname, '../../src/youtube-player.js'), 'utf8');
 
 describe.each(['YouTube', 'YouTube Music'])('%s mini player', service => {
@@ -9,9 +10,15 @@ describe.each(['YouTube', 'YouTube Music'])('%s mini player', service => {
     let launcher;
     let observe;
     let refresh;
+    let disconnect;
     const flush = async () => { await Promise.resolve(); await Promise.resolve(); };
+    const setMiniPlayer = newValue => {
+        for (const [listener] of chrome.storage.onChanged.addListener.mock.calls) {
+            listener({ youtubeMiniPlayer: { newValue } }, 'sync');
+        }
+    };
 
-    beforeEach(() => {
+    beforeEach(async () => {
         jest.useFakeTimers();
         document.body.innerHTML = '<div id="movie_player"><video style="width: 640px" controls></video><div class="ytp-right-controls"></div></div>';
         if (isMusic) {
@@ -34,11 +41,14 @@ describe.each(['YouTube', 'YouTube Music'])('%s mini player', service => {
             pip.dispatchEvent(new Event('pagehide'));
         });
         window.documentPictureInPicture = { requestWindow: jest.fn().mockResolvedValue(pip) };
+        disconnect = jest.fn();
+        chrome.storage.sync.get.mockResolvedValue({});
         observe = jest.spyOn(window, 'MutationObserver').mockImplementation(callback => {
             refresh = callback;
-            return { observe: jest.fn(), disconnect: jest.fn() };
+            return { observe: jest.fn(), disconnect };
         });
         window.eval(source);
+        await flush();
         launcher = document.getElementById('infinity-youtube-popout');
     });
 
@@ -57,6 +67,41 @@ describe.each(['YouTube', 'YouTube Music'])('%s mini player', service => {
         document.querySelector('.ytp-right-controls').innerHTML = '';
         refresh();
         expect(document.querySelectorAll('#infinity-youtube-popout')).toHaveLength(1);
+    });
+
+    it('removes the launcher when switched off and adds it back when switched on', () => {
+        setMiniPlayer(false);
+        expect(document.getElementById('infinity-youtube-popout')).toBeNull();
+        expect(disconnect).toHaveBeenCalledTimes(1);
+        setMiniPlayer(true);
+        expect(document.querySelectorAll('#infinity-youtube-popout')).toHaveLength(1);
+    });
+
+    it('stays off on load when it was switched off', async () => {
+        launcher.remove();
+        chrome.storage.sync.get.mockResolvedValue({ youtubeMiniPlayer: false });
+        window.eval(source);
+        await flush();
+        expect(document.getElementById('infinity-youtube-popout')).toBeNull();
+    });
+
+    it('returns the video when switched off with the mini player open', async () => {
+        const parent = video.parentNode;
+        launcher.click();
+        await flush();
+        setMiniPlayer(false);
+        expect(pip.close).toHaveBeenCalledTimes(1);
+        expect(video.parentNode).toBe(parent);
+        expect(video.paused).toBe(false);
+    });
+
+    it('discards an opening popout when switched off', async () => {
+        launcher.click();
+        setMiniPlayer(false);
+        await flush();
+        expect(pip.close).toHaveBeenCalledTimes(1);
+        expect(pip.document.querySelector('video')).toBeNull();
+        expect(document.querySelector('#movie_player video')).toBe(video);
     });
 
     it('moves the same video and restores its placement, styles, controls and playback', async () => {

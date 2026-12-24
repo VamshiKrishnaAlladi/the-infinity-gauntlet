@@ -331,7 +331,7 @@ header h1 {
     outline-offset: 3px;
 }
 
-.schedule-toggle-row {
+.toggle-row + .toggle-row {
     margin-top: 12px;
 }
 

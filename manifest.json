@@ -17,6 +17,11 @@
     ],
     "content_scripts": [
         {
+            "matches": ["https://www.youtube.com/*"],
+            "js": ["src/youtube-shorts.js"],
+            "run_at": "document_start"
+        },
+        {
             "matches": [
                 "<all_urls>"
             ],

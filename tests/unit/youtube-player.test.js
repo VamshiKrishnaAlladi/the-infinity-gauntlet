@@ -1,0 +1,302 @@
+const fs = require('fs');
+const path = require('path');
+const source = fs.readFileSync(path.join(__dirname, '../../src/youtube-player.js'), 'utf8');
+
+describe.each(['YouTube', 'YouTube Music'])('%s mini player', service => {
+    const isMusic = service === 'YouTube Music';
+    let video;
+    let pip;
+    let launcher;
+    let observe;
+    let refresh;
+    const flush = async () => { await Promise.resolve(); await Promise.resolve(); };
+
+    beforeEach(() => {
+        jest.useFakeTimers();
+        document.body.innerHTML = '<div id="movie_player"><video style="width: 640px" controls></video><div class="ytp-right-controls"></div></div>';
+        if (isMusic) {
+            const musicPlayer = document.createElement('ytmusic-player');
+            document.querySelector('#movie_player').replaceWith(musicPlayer);
+            musicPlayer.innerHTML = '<div id="song-image"><img src="https://example.com/cover.jpg"></div><div id="movie_player"><video style="width: 640px" controls></video></div>';
+            document.body.insertAdjacentHTML('beforeend', '<ytmusic-player-bar><div id="right-controls"><div class="right-controls-buttons ytp-right-controls"></div></div></ytmusic-player-bar>');
+        }
+        video = document.querySelector('video');
+        Object.defineProperty(video, 'paused', { configurable: true, writable: true, value: false });
+        Object.defineProperty(video, 'duration', { configurable: true, writable: true, value: 120 });
+        video.play = jest.fn(async () => { video.paused = false; video.dispatchEvent(new Event('play')); });
+        video.pause = jest.fn(() => { video.paused = true; video.dispatchEvent(new Event('pause')); });
+        pip = new EventTarget();
+        pip.document = document.implementation.createHTMLDocument();
+        pip.closed = false;
+        pip.focus = jest.fn();
+        pip.close = jest.fn(() => {
+            pip.closed = true;
+            pip.dispatchEvent(new Event('pagehide'));
+        });
+        window.documentPictureInPicture = { requestWindow: jest.fn().mockResolvedValue(pip) };
+        observe = jest.spyOn(window, 'MutationObserver').mockImplementation(callback => {
+            refresh = callback;
+            return { observe: jest.fn(), disconnect: jest.fn() };
+        });
+        window.eval(source);
+        launcher = document.getElementById('infinity-youtube-popout');
+    });
+
+    afterEach(() => {
+        if (!pip.closed) pip.close();
+        observe.mockRestore();
+        jest.useRealTimers();
+        delete window.documentPictureInPicture;
+        delete document.pictureInPictureEnabled;
+        document.body.innerHTML = '';
+    });
+
+    it('adds one launcher and reattaches when YouTube replaces its controls', () => {
+        refresh();
+        expect(document.querySelectorAll('#infinity-youtube-popout')).toHaveLength(1);
+        document.querySelector('.ytp-right-controls').innerHTML = '';
+        refresh();
+        expect(document.querySelectorAll('#infinity-youtube-popout')).toHaveLength(1);
+    });
+
+    it('moves the same video and restores its placement, styles, controls and playback', async () => {
+        const parent = video.parentNode;
+        launcher.click();
+        await flush();
+        expect(pip.document.querySelector('video')).toBe(video);
+        expect(video.controls).toBe(false);
+        expect(video.play).toHaveBeenCalledTimes(1);
+        expect(launcher.getAttribute('aria-label')).toBe('Focus mini player');
+        pip.close();
+        expect(video.parentNode).toBe(parent);
+        expect(video.getAttribute('style')).toBe('width: 640px');
+        expect(video.controls).toBe(true);
+        expect(video.play).toHaveBeenCalledTimes(2);
+        expect(launcher.getAttribute('aria-label')).toBe('Open mini player');
+    });
+
+    it('does not start a paused video', async () => {
+        video.paused = true;
+        launcher.click();
+        await flush();
+        pip.close();
+        expect(video.play).not.toHaveBeenCalled();
+    });
+
+    it('supports pause, play, mute and seeking', async () => {
+        launcher.click();
+        await flush();
+        const control = name => pip.document.querySelector(`[aria-label="${name}"]`);
+        control('Pause').click();
+        expect(video.pause).toHaveBeenCalled();
+        control('Play').click();
+        await flush();
+        expect(video.paused).toBe(false);
+        control('Mute').click();
+        expect(video.muted).toBe(true);
+        const seek = control('Seek video');
+        seek.value = '65';
+        seek.dispatchEvent(new Event('input'));
+        expect(video.currentTime).toBe(65);
+        video.dispatchEvent(new Event('timeupdate'));
+        expect(pip.document.querySelector('.time').textContent).toBe('1:05 / 2:00');
+    });
+
+    it('seeks by ten seconds with arrow keys, including focused controls, and clamps bounds', async () => {
+        launcher.click();
+        await flush();
+        const press = (target, key) => {
+            target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+            target.dispatchEvent(new KeyboardEvent('keyup', { key, bubbles: true }));
+        };
+        video.currentTime = 30;
+        press(pip.document.body, 'ArrowLeft');
+        expect(video.currentTime).toBe(20);
+        press(pip.document.querySelector('button'), 'ArrowRight');
+        expect(video.currentTime).toBe(30);
+        video.currentTime = 118;
+        press(pip.document.querySelector('input'), 'ArrowRight');
+        expect(video.currentTime).toBe(120);
+        video.currentTime = 2;
+        press(pip.document.body, 'ArrowLeft');
+        expect(video.currentTime).toBe(0);
+    });
+
+    it('increases held arrow seeking through the total offsets and resets on release', async () => {
+        video.duration = 1000;
+        video.currentTime = 200;
+        launcher.click();
+        await flush();
+        const key = (type, value, repeat = false) => pip.document.body.dispatchEvent(
+            new KeyboardEvent(type, { key: value, repeat, bubbles: true })
+        );
+        key('keydown', 'ArrowRight');
+        expect(video.currentTime).toBe(210);
+        for (const target of [220, 230, 260, 380]) {
+            key('keydown', 'ArrowRight', true);
+            jest.advanceTimersByTime(750);
+            expect(video.currentTime).toBe(target);
+        }
+        jest.advanceTimersByTime(5000);
+        expect(video.currentTime).toBe(380);
+        key('keyup', 'ArrowRight');
+        key('keydown', 'ArrowLeft');
+        expect(video.currentTime).toBe(370);
+        key('keyup', 'ArrowLeft');
+        jest.advanceTimersByTime(1000);
+        expect(video.currentTime).toBe(370);
+    });
+
+    it('supports pointer holds without an extra seek from the release click', async () => {
+        video.duration = 1000;
+        video.currentTime = 400;
+        launcher.click();
+        await flush();
+        const rewind = pip.document.querySelector('[aria-label^="Rewind"]');
+        rewind.dispatchEvent(new MouseEvent('pointerdown', { button: 0, bubbles: true }));
+        expect(video.currentTime).toBe(390);
+        jest.advanceTimersByTime(2250);
+        expect(video.currentTime).toBe(340);
+        rewind.dispatchEvent(new MouseEvent('pointerup', { bubbles: true }));
+        rewind.dispatchEvent(new MouseEvent('click', { detail: 1, bubbles: true }));
+        jest.advanceTimersByTime(2000);
+        expect(video.currentTime).toBe(340);
+        pip.document.querySelector('[aria-label^="Forward"]').click();
+        expect(video.currentTime).toBe(350);
+    });
+
+    it('stops held seeking when the window loses focus or closes', async () => {
+        launcher.click();
+        await flush();
+        const key = () => pip.document.body.dispatchEvent(new KeyboardEvent('keydown', {
+            key: 'ArrowRight', bubbles: true
+        }));
+        key();
+        pip.dispatchEvent(new Event('blur'));
+        jest.advanceTimersByTime(3000);
+        expect(video.currentTime).toBe(10);
+        key();
+        pip.close();
+        jest.advanceTimersByTime(3000);
+        expect(video.currentTime).toBe(20);
+    });
+
+    it('toggles playback once per Space press even when a different control has focus', async () => {
+        launcher.click();
+        await flush();
+        const mute = pip.document.querySelector('[aria-label="Mute"]');
+        const press = repeat => mute.dispatchEvent(new KeyboardEvent('keydown', {
+            key: ' ', code: 'Space', repeat, bubbles: true, cancelable: true
+        }));
+        press(false);
+        expect(video.paused).toBe(true);
+        press(true);
+        expect(video.paused).toBe(true);
+        press(false);
+        await flush();
+        expect(video.paused).toBe(false);
+        expect(video.muted).toBe(false);
+    });
+
+    it('does not seek live streams or intercept modified arrow shortcuts', async () => {
+        launcher.click();
+        await flush();
+        video.currentTime = 30;
+        pip.document.body.dispatchEvent(new KeyboardEvent('keydown', {
+            key: 'ArrowRight', altKey: true, bubbles: true
+        }));
+        expect(video.currentTime).toBe(30);
+        video.duration = Infinity;
+        pip.document.body.dispatchEvent(new KeyboardEvent('keydown', {
+            key: 'ArrowLeft', bubbles: true
+        }));
+        expect(video.currentTime).toBe(30);
+    });
+
+    it('disables seeking for live streams', async () => {
+        video.duration = Infinity;
+        launcher.click();
+        await flush();
+        expect(pip.document.querySelector('input').disabled).toBe(true);
+        expect(pip.document.querySelector('.time').textContent).toBe('Live');
+    });
+
+    it('focuses the existing window instead of opening a duplicate', async () => {
+        launcher.click();
+        launcher.click();
+        await flush();
+        launcher.click();
+        expect(window.documentPictureInPicture.requestWindow).toHaveBeenCalledTimes(1);
+        expect(pip.focus).toHaveBeenCalledTimes(1);
+    });
+
+    it('restores YouTube on navigation but keeps Music playing across browsing routes', async () => {
+        launcher.click();
+        await flush();
+        document.dispatchEvent(new Event('yt-navigate-start'));
+        if (isMusic) {
+            expect(pip.close).not.toHaveBeenCalled();
+            expect(pip.document.querySelector('video')).toBe(video);
+        } else {
+            expect(pip.close).toHaveBeenCalled();
+            expect(document.querySelector('#movie_player video')).toBe(video);
+        }
+    });
+
+    it('leaves the source intact when opening is rejected and allows retry', async () => {
+        window.documentPictureInPicture.requestWindow.mockRejectedValueOnce(new Error('Denied'));
+        launcher.click();
+        await flush();
+        expect(document.querySelector('#movie_player video')).toBe(video);
+        expect(launcher.title).toContain('Denied');
+        launcher.click();
+        await flush();
+        expect(pip.document.querySelector('video')).toBe(video);
+    });
+
+    it('falls back to native video picture-in-picture on older browsers', async () => {
+        delete window.documentPictureInPicture;
+        document.pictureInPictureEnabled = true;
+        video.requestPictureInPicture = jest.fn().mockResolvedValue({});
+        launcher.click();
+        await flush();
+        expect(video.requestPictureInPicture).toHaveBeenCalledTimes(1);
+        expect(document.querySelector('#movie_player video')).toBe(video);
+    });
+
+    if (isMusic) {
+        it('uses the Music playback bar and updates artwork as songs change', async () => {
+            expect(launcher.closest('ytmusic-player-bar')).not.toBeNull();
+            launcher.click();
+            await flush();
+            expect(pip.document.title).toBe('YouTube Music · Mini player');
+            const art = pip.document.querySelector('.artwork');
+            expect(art.hidden).toBe(false);
+            expect(art.src).toBe('https://example.com/cover.jpg');
+            document.querySelector('#song-image img').src = 'https://example.com/next.jpg';
+            video.dispatchEvent(new Event('loadedmetadata'));
+            expect(art.src).toBe('https://example.com/next.jpg');
+            document.querySelector('ytmusic-player').setAttribute('video-mode', '');
+            Object.defineProperty(video, 'videoWidth', { configurable: true, value: 640 });
+            video.dispatchEvent(new Event('loadedmetadata'));
+            expect(art.hidden).toBe(true);
+        });
+
+        it('closes safely when Music replaces its media element', async () => {
+            launcher.click();
+            await flush();
+            document.querySelector('#movie_player').append(document.createElement('video'));
+            refresh();
+            expect(pip.close).toHaveBeenCalledTimes(1);
+            expect(video.ownerDocument).toBe(document);
+        });
+    }
+
+    it('discards an opening popout if navigation removed the source video', async () => {
+        launcher.click();
+        video.remove();
+        await flush();
+        expect(pip.close).toHaveBeenCalledTimes(1);
+        expect(pip.document.querySelector('video')).toBeNull();
+    });
+});

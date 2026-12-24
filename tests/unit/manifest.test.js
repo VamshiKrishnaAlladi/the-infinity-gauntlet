@@ -23,4 +23,14 @@ describe( 'Extension Manifest', () => {
             } )
         ] ) );
     } );
+    it( 'should load the mini player only on YouTube and YouTube Music', () => {
+        const entry = manifest.content_scripts.find( script =>
+            script.js.includes( 'src/youtube-player.js' )
+        );
+        expect( entry ).toEqual( {
+            matches: [ 'https://www.youtube.com/*', 'https://music.youtube.com/*' ],
+            js: [ 'src/youtube-player.js' ],
+            run_at: 'document_idle'
+        } );
+    } );
 } );

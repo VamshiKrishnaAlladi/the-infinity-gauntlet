@@ -151,6 +151,19 @@ describe( 'Settings UI Module', () => {
         } );
     } );
 
+    it( 'should label single-page entries and remove them by their stored value', async () => {
+        chrome.runtime.sendMessage.mockResolvedValue( { success: true, urls: [] } );
+        renderUrlList( [ 'page:https://site.example/post' ] );
+
+        expect( urlList.querySelector( '.url-text' ).textContent ).toBe( 'https://site.example/post (only this page)' );
+        urlList.querySelector( '.remove-button' ).click();
+
+        expect( chrome.runtime.sendMessage ).toHaveBeenCalledWith( {
+            type: 'removeUrl',
+            url: 'page:https://site.example/post'
+        } );
+    } );
+
     describe( 'Error and Status Messages', () => {
         it( 'should display error message', () => {
             showError( 'Test error' );

@@ -7,6 +7,7 @@ const {
     domainNameArbitrary,
     tldArbitrary,
     urlPathArbitrary,
+    siteArbitrary,
     uniqueBlockedListArbitrary,
     stringOf
 } = require( '../helpers/generators' );
@@ -24,10 +25,10 @@ describe( 'Feature: url-blocker, Property 9: Blocked URL Navigation Interception
             fc.asyncProperty(
                 protocolArbitrary,
                 domainPrefixSimpleArbitrary,
-                validUrlPatternArbitrary,
+                siteArbitrary,
                 urlPathArbitrary,
                 async ( protocol, domainPrefix, blockedPattern, path ) => {
-                    const targetUrl = protocol + domainPrefix + blockedPattern + path;
+                    const targetUrl = protocol + domainPrefix + blockedPattern + '/' + path;
                     const result = simulateNavigationInterception( targetUrl, [ blockedPattern ] );
                     expect( result.blocked ).toBe( true );
                     expect( result.reason ).toBe( 'matched-blocked-pattern' );
@@ -42,10 +43,10 @@ describe( 'Feature: url-blocker, Property 9: Blocked URL Navigation Interception
             fc.asyncProperty(
                 protocolArbitrary,
                 domainPrefixSimpleArbitrary,
-                validUrlPatternArbitrary,
+                siteArbitrary,
                 urlPathArbitrary,
                 async ( protocol, domainPrefix, blockedPattern, path ) => {
-                    const targetUrl = protocol + domainPrefix + blockedPattern + path;
+                    const targetUrl = protocol + domainPrefix + blockedPattern + '/' + path;
                     const result = simulateNavigationInterception( targetUrl, [ blockedPattern ] );
                     expect( result.redirectUrl ).not.toBeNull();
                     expect( result.redirectUrl ).toContain( 'blocked.html' );
@@ -61,11 +62,11 @@ describe( 'Feature: url-blocker, Property 9: Blocked URL Navigation Interception
             fc.asyncProperty(
                 protocolArbitrary,
                 domainPrefixSimpleArbitrary,
-                validUrlPatternArbitrary,
+                siteArbitrary,
                 urlPathArbitrary,
                 uniqueBlockedList,
                 async ( protocol, domainPrefix, matchingPattern, path, otherPatterns ) => {
-                    const targetUrl = protocol + domainPrefix + matchingPattern + path;
+                    const targetUrl = protocol + domainPrefix + matchingPattern + '/' + path;
                     const blockedUrls = [ ...otherPatterns, matchingPattern ];
                     const result = simulateNavigationInterception( targetUrl, blockedUrls );
                     expect( result.blocked ).toBe( true );
@@ -81,10 +82,10 @@ describe( 'Feature: url-blocker, Property 9: Blocked URL Navigation Interception
             fc.asyncProperty(
                 protocolArbitrary,
                 domainPrefixSimpleArbitrary,
-                validUrlPatternArbitrary,
+                siteArbitrary,
                 urlPathArbitrary,
                 async ( protocol, domainPrefix, blockedPattern, path ) => {
-                    const targetUrl = protocol + domainPrefix + blockedPattern + path;
+                    const targetUrl = protocol + domainPrefix + blockedPattern + '/' + path;
                     const upper = blockedPattern.toUpperCase();
                     const lower = blockedPattern.toLowerCase();
                     const mixed = blockedPattern.split( '' ).map( ( c, i ) =>
@@ -154,11 +155,11 @@ describe( 'Feature: url-blocker, Property 9: Blocked URL Navigation Interception
             fc.asyncProperty(
                 protocolArbitrary,
                 domainPrefixSimpleArbitrary,
-                validUrlPatternArbitrary,
+                siteArbitrary,
                 urlPathArbitrary,
                 fc.integer( { min: 1, max: 100 } ),
                 async ( protocol, domainPrefix, blockedPattern, path, tabId ) => {
-                    const targetUrl = protocol + domainPrefix + blockedPattern + path;
+                    const targetUrl = protocol + domainPrefix + blockedPattern + '/' + path;
                     const event = createNavigationEvent( targetUrl, tabId, 0 );
                     const result = simulateNavigationInterception( event.url, [ blockedPattern ] );
                     expect( result.blocked ).toBe( true );
@@ -206,16 +207,15 @@ describe( 'Feature: url-blocker, Property 9: Blocked URL Navigation Interception
         } );
     } );
 
-    it( 'should handle multiple blocked patterns with partial matches', async () => {
+    it( 'should handle multiple blocked patterns when one names the site', async () => {
         await fc.assert(
             fc.asyncProperty(
                 protocolArbitrary,
-                domainNameArbitrary,
-                tldArbitrary,
+                siteArbitrary,
                 urlPathArbitrary,
-                async ( protocol, domain, tld, path ) => {
-                    const targetUrl = protocol + 'www.' + domain + tld + path;
-                    const blockedUrls = [ 'nonexistent.com', 'another-site.org', domain + tld, 'different-domain.net' ];
+                async ( protocol, site, path ) => {
+                    const targetUrl = protocol + 'www.' + site + '/' + path;
+                    const blockedUrls = [ 'nonexistent.com', 'another-site.org', site, 'different-domain.net' ];
                     const result = simulateNavigationInterception( targetUrl, blockedUrls );
                     expect( result.blocked ).toBe( true );
                     expect( result.reason ).toBe( 'matched-blocked-pattern' );
@@ -249,10 +249,10 @@ describe( 'Feature: url-blocker, Property 9: Blocked URL Navigation Interception
             fc.asyncProperty(
                 protocolArbitrary,
                 domainPrefixSimpleArbitrary,
-                validUrlPatternArbitrary,
+                siteArbitrary,
                 urlPathArbitrary,
                 async ( protocol, domainPrefix, blockedPattern, path ) => {
-                    const targetUrl = protocol + domainPrefix + blockedPattern + path;
+                    const targetUrl = protocol + domainPrefix + blockedPattern + '/' + path;
                     const patterns = [ '  ' + blockedPattern, blockedPattern + '  ', '  ' + blockedPattern + '  ' ];
                     patterns.forEach( p => {
                         expect( simulateNavigationInterception( targetUrl, [ p ] ).blocked ).toBe( true );

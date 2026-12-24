@@ -24,6 +24,15 @@ global.chrome = {
         getAllFrames: jest.fn(),
         onBeforeNavigate: {
             addListener: jest.fn()
+        },
+        onCommitted: {
+            addListener: jest.fn()
+        },
+        onHistoryStateUpdated: {
+            addListener: jest.fn()
+        },
+        onReferenceFragmentUpdated: {
+            addListener: jest.fn()
         }
     },
     tabs: {

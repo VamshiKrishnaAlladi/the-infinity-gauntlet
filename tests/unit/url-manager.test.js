@@ -138,8 +138,8 @@ describe( 'URL Manager (service-worker)', () => {
     } );
 
     describe( 'isUrlBlocked', () => {
-        describe( 'substring matching', () => {
-            it( 'should return true when blocked pattern is substring of target', () => {
+        describe( 'site and path matching', () => {
+            it( 'should block pages under a blocked path', () => {
                 const blockedList = [ 'youtube.com/shorts' ];
                 expect( isUrlBlocked( 'https://www.youtube.com/shorts/abc123', blockedList ) ).toBe( true );
             } );
@@ -187,7 +187,7 @@ describe( 'URL Manager (service-worker)', () => {
 
             it( 'should return false for partial domain match', () => {
                 const blockedList = [ 'tube.com' ];
-                expect( isUrlBlocked( 'https://youtube.com', blockedList ) ).toBe( true ); // 'tube.com' IS in 'youtube.com'
+                expect( isUrlBlocked( 'https://youtube.com', blockedList ) ).toBe( false );
             } );
         } );
 

@@ -2,6 +2,7 @@ const {
     showError,
     clearError,
     blockUrl,
+    updateBlockScope,
     captureFullPageScreenshot,
     getCurrentUrl,
     initializeDarkModeToggle,
@@ -16,6 +17,7 @@ const {
 describe( 'Popup UI Module', () => {
     let urlInput;
     let blockButton;
+    let pageOnlyToggle;
     let screenshotButton;
     let screenshotStatus;
     let errorMessage;
@@ -32,6 +34,10 @@ describe( 'Popup UI Module', () => {
         blockButton = document.createElement( 'button' );
         blockButton.id = 'block-button';
         blockButton.textContent = 'Block Site';
+
+        pageOnlyToggle = document.createElement( 'input' );
+        pageOnlyToggle.id = 'page-only-toggle';
+        pageOnlyToggle.type = 'checkbox';
 
         screenshotButton = document.createElement( 'button' );
         screenshotButton.id = 'screenshot-button';
@@ -61,6 +67,7 @@ describe( 'Popup UI Module', () => {
         darkModeStatus.id = 'dark-mode-status';
 
         document.body.appendChild( urlInput );
+        document.body.appendChild( pageOnlyToggle );
         document.body.appendChild( blockButton );
         document.body.appendChild( screenshotButton );
         document.body.appendChild( screenshotStatus );
@@ -138,6 +145,76 @@ describe( 'Popup UI Module', () => {
             } );
         } );
 
+        it( 'should block the whole site when a full address is entered', async () => {
+            urlInput.value = 'https://www.youtube.com/watch?v=123';
+            chrome.runtime.sendMessage.mockResolvedValue( { success: true } );
+
+            await blockUrl();
+
+            expect( chrome.runtime.sendMessage ).toHaveBeenCalledWith( { type: 'addUrl', url: 'youtube.com' } );
+        } );
+
+        it( 'should keep a section typed without a scheme', async () => {
+            urlInput.value = 'youtube.com/shorts';
+            chrome.runtime.sendMessage.mockResolvedValue( { success: true } );
+
+            await blockUrl();
+
+            expect( chrome.runtime.sendMessage ).toHaveBeenCalledWith( { type: 'addUrl', url: 'youtube.com/shorts' } );
+        } );
+
+        it( 'should block only the current page when that option is on', async () => {
+            chrome.tabs.query.mockResolvedValue( [ { url: 'https://www.youtube.com/watch?v=123#comments' } ] );
+            chrome.runtime.sendMessage.mockResolvedValue( { success: true } );
+            await getCurrentUrl();
+
+            pageOnlyToggle.checked = true;
+            updateBlockScope();
+            expect( urlInput.value ).toBe( 'https://www.youtube.com/watch?v=123' );
+            expect( blockButton.textContent ).toBe( 'Block Page' );
+
+            await blockUrl();
+            expect( chrome.runtime.sendMessage ).toHaveBeenCalledWith( {
+                type: 'addUrl',
+                url: 'page:https://www.youtube.com/watch?v=123'
+            } );
+            expect( blockButton.textContent ).toBe( '✓ Page Blocked!' );
+        } );
+
+        it( 'should return to the whole site when the page option is turned off', async () => {
+            chrome.tabs.query.mockResolvedValue( [ { url: 'https://www.youtube.com/watch?v=123' } ] );
+            await getCurrentUrl();
+
+            pageOnlyToggle.checked = true;
+            updateBlockScope();
+            pageOnlyToggle.checked = false;
+            updateBlockScope();
+
+            expect( urlInput.value ).toBe( 'youtube.com' );
+            expect( blockButton.textContent ).toBe( 'Block Site' );
+        } );
+
+        it( 'should not overwrite an edited address when the page option changes', async () => {
+            chrome.tabs.query.mockResolvedValue( [ { url: 'https://www.youtube.com/watch?v=123' } ] );
+            await getCurrentUrl();
+
+            urlInput.value = 'example.com/news';
+            pageOnlyToggle.checked = true;
+            updateBlockScope();
+
+            expect( urlInput.value ).toBe( 'example.com/news' );
+        } );
+
+        it( 'should reject a page address that cannot be parsed', async () => {
+            urlInput.value = 'not a url';
+            pageOnlyToggle.checked = true;
+
+            await blockUrl();
+
+            expect( errorMessage.textContent ).toBe( 'Please enter a valid URL' );
+            expect( chrome.runtime.sendMessage ).not.toHaveBeenCalled();
+        } );
+
         it( 'should handle successful URL blocking', async () => {
             urlInput.value = 'youtube.com';
             blockButton.textContent = 'Block Site';
@@ -170,14 +247,14 @@ describe( 'Popup UI Module', () => {
     } );
 
     describe( 'Get Current URL Functionality', () => {
-        it( 'should populate input with current tab URL', async () => {
+        it( 'should populate input with the site of the current tab', async () => {
             chrome.tabs.query.mockResolvedValue( [
                 { url: 'https://youtube.com/watch?v=123' }
             ] );
 
             await getCurrentUrl();
 
-            expect( urlInput.value ).toBe( 'https://youtube.com/watch?v=123' );
+            expect( urlInput.value ).toBe( 'youtube.com' );
         } );
 
         it( 'should show error for chrome:// URLs', async () => {

@@ -25,8 +25,12 @@
             </header>
 
             <div class="quick-block-section">
-                <label for="url-input" class="input-label">Block this URL:</label>
-                <input type="text" id="url-input" placeholder="Enter URL to block">
+                <label for="url-input" class="input-label">Address to block:</label>
+                <input type="text" id="url-input" placeholder="Enter site to block">
+                <label for="page-only-toggle" class="page-only-label">
+                    <input type="checkbox" id="page-only-toggle">
+                    Only this page
+                </label>
                 <button id="block-button" class="block-button">
                     <svg class="button-icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
                         <path
@@ -35,7 +39,7 @@
                         <path d="M4.93 4.93L19.07 19.07" stroke="currentColor" stroke-width="2"
                             stroke-linecap="round" />
                     </svg>
-                    Block Site
+                    <span id="block-button-label">Block Site</span>
                 </button>
             </div>
 
@@ -87,6 +91,7 @@
 
         <script src="dark-mode.js"></script>
         <script src="utils/ui-helpers.js"></script>
+        <script src="utils/site-rules.js"></script>
         <script src="popup.js"></script>
     </body>
 

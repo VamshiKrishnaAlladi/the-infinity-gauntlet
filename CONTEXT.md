@@ -50,6 +50,18 @@ A Gaussian visual-obscuring redaction mode. It is available for user convenience
 
 A pixelated rectangle redaction mode. It is the recommended mode for sensitive text because it destroys more visual detail than Gaussian blur.
 
+### Blocked Entry
+
+One line of the block list, stored as a string in Chrome sync storage under `blockedUrls`. Entries are interpreted when a page opens and are never rewritten.
+
+### Site Rule
+
+A Blocked Entry such as `example.com` that covers a hostname, its subdomains, and every page on them. Adding a path, as in `example.com/news`, narrows it to that section. This is what "Block Site" saves.
+
+### Page Rule
+
+A Blocked Entry prefixed with `page:` that covers one exact address. In-page anchors and extra query parameters do not get past it. This is what "Only this page" saves.
+
 ## Flagged Ambiguities
 
 None.

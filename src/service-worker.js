@@ -34,6 +34,17 @@ if ( !timeFormat && typeof require !== 'undefined' ) {
     timeFormat = require( './utils/time-format' );
 }
 
+let siteRules = typeof globalThis !== 'undefined' ? globalThis.InfinityGauntletSiteRules : undefined;
+
+if ( !siteRules && typeof importScripts === 'function' ) {
+    importScripts( 'utils/site-rules.js' );
+    siteRules = globalThis.InfinityGauntletSiteRules;
+}
+
+if ( !siteRules && typeof require !== 'undefined' ) {
+    siteRules = require( './utils/site-rules' );
+}
+
 function isInternalUrl( url ) {
     return typeof url === 'string' && INTERNAL_URL_PREFIXES.some( prefix => url.startsWith( prefix ) );
 }
@@ -80,19 +91,25 @@ function isDuplicate( url, list ) {
 
 function isUrlBlocked( targetUrl, blockedList ) {
     if ( typeof targetUrl !== 'string' || !Array.isArray( blockedList ) ) return false;
-    const normalizedTarget = targetUrl.toLowerCase().trim();
-    if ( normalizedTarget.length === 0 ) return false;
+    const trimmedTarget = targetUrl.trim();
+    if ( trimmedTarget.length === 0 ) return false;
 
-    return blockedList.some( blockedPattern => {
-        if ( typeof blockedPattern !== 'string' ) return false;
-        const normalizedPattern = blockedPattern.toLowerCase().trim();
-        return normalizedPattern.length > 0 && normalizedTarget.includes( normalizedPattern );
-    } );
+    return blockedList.some(
+        entry => validateUrl( entry ) && siteRules.matchesEntry( trimmedTarget, entry.trim() )
+    );
+}
+
+function getBypassKey( url ) {
+    try {
+        return new URL( url ).hostname;
+    } catch {
+        return url.toLowerCase().trim();
+    }
 }
 
 function hasActiveBypass( url ) {
     if ( typeof url !== 'string' ) return false;
-    const normalizedUrl = url.toLowerCase().trim();
+    const bypassKey = getBypassKey( url );
     const now = Date.now();
 
     for ( const [ pattern, expiration ] of Object.entries( bypassCache ) ) {
@@ -100,7 +117,7 @@ function hasActiveBypass( url ) {
             delete bypassCache[ pattern ];
             continue;
         }
-        if ( normalizedUrl.includes( pattern.toLowerCase() ) ) return true;
+        if ( siteRules.matchesHostname( bypassKey, pattern ) ) return true;
     }
     return false;
 }
@@ -108,14 +125,8 @@ function hasActiveBypass( url ) {
 function addBypass( url, duration ) {
     if ( typeof url !== 'string' || !url.trim() ) return false;
 
-    let pattern;
-    try {
-        pattern = new URL( url ).hostname;
-    } catch {
-        pattern = url.toLowerCase().trim();
-    }
     const expiration = Date.now() + duration;
-    bypassCache[ pattern ] = expiration;
+    bypassCache[ getBypassKey( url ) ] = expiration;
     startBypassExpirationChecker();
     startBadgeUpdate();
     return true;
@@ -1005,7 +1016,7 @@ async function handleMessage( message ) {
     }
 }
 
-chrome.webNavigation.onBeforeNavigate.addListener( async ( details ) => {
+async function handleNavigation( details ) {
     if ( details.frameId !== 0 ) return;
 
     try {
@@ -1023,7 +1034,13 @@ chrome.webNavigation.onBeforeNavigate.addListener( async ( details ) => {
     } catch ( error ) {
         console.error( 'Service Worker: Navigation handler error:', error );
     }
-} );
+}
+
+chrome.webNavigation.onBeforeNavigate.addListener( handleNavigation );
+// Server redirects only reveal their final address once the navigation commits.
+chrome.webNavigation.onCommitted.addListener( handleNavigation );
+chrome.webNavigation.onHistoryStateUpdated.addListener( handleNavigation );
+chrome.webNavigation.onReferenceFragmentUpdated.addListener( handleNavigation );
 
 if ( chrome.tabs?.onRemoved ) {
     chrome.tabs.onRemoved.addListener( tabId => {
@@ -1049,6 +1066,7 @@ if ( typeof module !== 'undefined' && module.exports ) {
         isUrlBlocked,
         isExpectedPermissionError,
         handleMessage,
+        handleNavigation,
         initialize,
         hasActiveBypass,
         addBypass,

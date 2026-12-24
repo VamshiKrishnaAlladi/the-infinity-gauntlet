@@ -1,6 +1,8 @@
 const { sendMessageWithRetry } = window.URLBlockerUI;
 const darkMode = window.InfinityGauntletDarkMode ||
     ( typeof require !== 'undefined' ? require( './dark-mode' ) : null );
+const siteRules = window.InfinityGauntletSiteRules ||
+    ( typeof require !== 'undefined' ? require( './utils/site-rules' ) : null );
 const {
     DARK_MODE_STYLE_ID,
     DARK_MODE_ATTRIBUTE,
@@ -17,9 +19,11 @@ const INTERNAL_URL_PREFIXES = [
     'devtools://',
     'about:'
 ];
-const DEFAULT_BUTTON_TEXT = 'Block Site';
+const BLOCK_SITE_TEXT = 'Block Site';
+const BLOCK_PAGE_TEXT = 'Block Page';
 const DEFAULT_SCREENSHOT_BUTTON_TEXT = 'Capture Full Page';
 let fallbackDownloadId = null;
+let currentTabUrl = '';
 
 function showError( message ) {
     const errorDiv = document.getElementById( 'error-message' );
@@ -41,8 +45,36 @@ function isInternalUrl( url ) {
 function setBlockButtonState( blockButton, { disabled, text, color = '' } ) {
     if ( !blockButton ) return;
     blockButton.disabled = disabled;
-    blockButton.textContent = text;
+    const label = document.getElementById( 'block-button-label' ) || blockButton;
+    label.textContent = text;
     blockButton.style.backgroundColor = color;
+}
+
+function isPageOnly() {
+    return document.getElementById( 'page-only-toggle' )?.checked === true;
+}
+
+function getDefaultButtonText() {
+    return isPageOnly() ? BLOCK_PAGE_TEXT : BLOCK_SITE_TEXT;
+}
+
+function getBlockEntry( value ) {
+    if ( isPageOnly() ) return siteRules.toPageEntry( value );
+    return siteRules.hasScheme( value ) ? siteRules.toSiteEntry( value ) : value;
+}
+
+function updateBlockScope() {
+    const urlInput = document.getElementById( 'url-input' );
+    const blockButton = document.getElementById( 'block-button' );
+    if ( !blockButton?.disabled ) {
+        setBlockButtonState( blockButton, { disabled: false, text: getDefaultButtonText() } );
+    }
+    if ( !urlInput || !currentTabUrl ) return;
+
+    const site = siteRules.toSiteEntry( currentTabUrl );
+    const page = siteRules.toPageUrl( currentTabUrl );
+    const isUnedited = [ site, page ].includes( urlInput.value.trim() );
+    if ( isUnedited ) urlInput.value = isPageOnly() ? page : site;
 }
 
 function setScreenshotStatus( message ) {
@@ -171,7 +203,8 @@ async function getCurrentUrl() {
 
         const urlInput = document.getElementById( 'url-input' );
         if ( !urlInput ) return;
-        urlInput.value = tab.url;
+        currentTabUrl = tab.url;
+        urlInput.value = isPageOnly() ? siteRules.toPageUrl( tab.url ) : siteRules.toSiteEntry( tab.url );
         clearError();
     } catch ( error ) {
         console.error( 'Failed to get current tab:', error );
@@ -192,18 +225,24 @@ async function blockUrl() {
         return;
     }
 
+    const entry = getBlockEntry( url );
+    if ( !entry ) {
+        showError( 'Please enter a valid URL' );
+        return;
+    }
+
     setBlockButtonState( blockButton, { disabled: true, text: 'Blocking...' } );
 
     try {
         const response = await sendMessageWithRetry( {
             type: 'addUrl',
-            url
+            url: entry
         } );
 
         if ( response?.success ) {
             setBlockButtonState( blockButton, {
                 disabled: true,
-                text: '✓ Site Blocked!',
+                text: isPageOnly() ? '✓ Page Blocked!' : '✓ Site Blocked!',
                 color: '#10b981'
             } );
             setTimeout( () => window.close(), 800 );
@@ -211,11 +250,11 @@ async function blockUrl() {
         }
 
         showError( response?.error || 'Failed to block site' );
-        setBlockButtonState( blockButton, { disabled: false, text: DEFAULT_BUTTON_TEXT } );
+        setBlockButtonState( blockButton, { disabled: false, text: getDefaultButtonText() } );
     } catch ( error ) {
         console.error( 'Failed to block URL:', error );
         showError( 'Failed to block site' );
-        setBlockButtonState( blockButton, { disabled: false, text: DEFAULT_BUTTON_TEXT } );
+        setBlockButtonState( blockButton, { disabled: false, text: getDefaultButtonText() } );
     }
 }
 
@@ -300,6 +339,9 @@ function setupEventListeners() {
     const blockButton = document.getElementById( 'block-button' );
     if ( blockButton ) blockButton.addEventListener( 'click', blockUrl );
 
+    const pageOnlyToggle = document.getElementById( 'page-only-toggle' );
+    if ( pageOnlyToggle ) pageOnlyToggle.addEventListener( 'change', updateBlockScope );
+
     const screenshotButton = document.getElementById( 'screenshot-button' );
     if ( screenshotButton ) screenshotButton.addEventListener( 'click', captureFullPageScreenshot );
 
@@ -338,6 +380,7 @@ document.addEventListener( 'DOMContentLoaded', () => {
 if ( typeof module !== 'undefined' && module.exports ) {
     module.exports = {
         blockUrl,
+        updateBlockScope,
         captureFullPageScreenshot,
         downloadCapturedScreenshotFallback,
         getCurrentUrl,

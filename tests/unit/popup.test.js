@@ -31,13 +31,17 @@ describe( 'Popup', () => {
         chrome.storage.sync.get.mockImplementation( read( synced ) );
         chrome.storage.session.get.mockImplementation( read( session ) );
         chrome.storage.sync.set.mockImplementation( async changes => { Object.assign( synced, changes ); } );
-        chrome.storage.sync.remove.mockImplementation( async key => { delete synced[ key ]; } );
+        chrome.storage.sync.remove.mockImplementation( async keys => { for ( const key of keys ) delete synced[ key ]; } );
     }
 
-    async function openPopup( activeTab ) {
+    async function openPopup( activeTab, extraTools = [] ) {
         tab = activeTab;
         document.body.innerHTML = POPUP_BODY;
         jest.isolateModules( () => {
+            const { TOOLS } = require( '../../src/tools/registry' );
+            for ( const number of extraTools ) {
+                TOOLS.push( { ...TOOLS[ 3 ], id: `extra-${number}`, name: `Extra ${number}` } );
+            }
             popup = require( '../../src/popup' );
         } );
         await settle();
@@ -151,6 +155,54 @@ describe( 'Popup', () => {
             await settle();
             expect( document.querySelector( 'header p' ).textContent ).toBe( 'New title' );
             expect( getRow( 'Blocking' ).querySelector( '.menu' ).hidden ).toBe( false );
+        } );
+    } );
+
+    describe( 'chosen tools', () => {
+        const BROWSER_PAGE = { id: 7, url: 'chrome://extensions/' };
+
+        it( 'should follow the chosen order, with new tools last', async () => {
+            synced.toolOrder = [ 'youtube', 'gone', 'screenshots', 'blocking' ];
+            await openPopup( BROWSER_PAGE );
+            expect( getRowNames() ).toEqual( [ 'YouTube', 'Screenshots', 'Blocking', 'Appearance' ] );
+        } );
+
+        it( 'should leave out a tool that is switched off', async () => {
+            synced[ 'toolEnabled:appearance' ] = false;
+            await openPopup( ARTICLE );
+            expect( getRowNames() ).toEqual( [ 'Blocking', 'Screenshots' ] );
+        } );
+
+        it( 'should say so when no tool is on for the page', async () => {
+            for ( const id of [ 'blocking', 'appearance', 'screenshots' ] ) synced[ `toolEnabled:${id}` ] = false;
+            await openPopup( ARTICLE );
+            expect( document.querySelector( '.no-tools' ).textContent ).toContain( 'No tool is on for this page.' );
+        } );
+
+        it( 'should show every tool when the choices cannot be read', async () => {
+            const read = chrome.storage.sync.get.getMockImplementation();
+            chrome.storage.sync.get.mockImplementation( async keys => {
+                if ( keys.includes( 'toolOrder' ) ) throw new Error( 'Storage unavailable' );
+                return read( keys );
+            } );
+            await openPopup( BROWSER_PAGE );
+            expect( getRowNames() ).toHaveLength( 4 );
+        } );
+
+        it( 'should put everything after the sixth row under More tools', async () => {
+            const moreButton = () => document.getElementById( 'more-tools' );
+            await openPopup( BROWSER_PAGE );
+            expect( moreButton().hidden ).toBe( true );
+
+            await openPopup( BROWSER_PAGE, [ 1, 2, 3, 4 ] );
+            expect( document.querySelectorAll( '#tool-rows .trow' ) ).toHaveLength( 6 );
+            expect( moreButton().textContent ).toBe( 'More tools (2)' );
+            expect( document.getElementById( 'more-tool-rows' ).hidden ).toBe( true );
+
+            await click( moreButton() );
+            expect( moreButton().getAttribute( 'aria-expanded' ) ).toBe( 'true' );
+            expect( document.getElementById( 'more-tool-rows' ).hidden ).toBe( false );
+            expect( document.querySelectorAll( '#more-tool-rows .trow' ) ).toHaveLength( 2 );
         } );
     } );
 

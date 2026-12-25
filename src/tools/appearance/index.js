@@ -2,6 +2,7 @@ import '../../dark-mode.js';
 import '../../utils/time-format.js';
 import '../../utils/tool-state.js';
 import { createChoice, createOpenLink } from '../../ui/controls.js';
+import { readSettings, saveSettings } from '../../utils/settings-store.js';
 
 const darkMode = globalThis.InfinityGauntletDarkMode;
 const { formatClockTime } = globalThis.InfinityGauntletTimeFormat;
@@ -11,6 +12,13 @@ const PREFERENCE_OPTIONS = [
     { value: 'on', label: 'On' },
     { value: 'off', label: 'Off' }
 ];
+
+const DEFAULT_SETTINGS = {
+    [ darkMode.ALWAYS_DARK_MODE_KEY ]: false,
+    [ darkMode.DARK_MODE_SCHEDULE_KEY ]: false,
+    [ darkMode.DARK_MODE_START_TIME_KEY ]: darkMode.DEFAULT_DARK_MODE_START_TIME,
+    [ darkMode.DARK_MODE_END_TIME_KEY ]: darkMode.DEFAULT_DARK_MODE_END_TIME
+};
 
 function getSchedule( settings ) {
     if ( settings[ darkMode.ALWAYS_DARK_MODE_KEY ] === true ) return { isAlways: true };
@@ -58,20 +66,17 @@ async function ensureContentScript( tabId ) {
     await chrome.scripting.executeScript( { target, injectImmediately: true, files: CONTENT_SCRIPTS } );
 }
 
-async function savePreference( key, preference ) {
-    if ( preference === 'auto' ) {
-        await chrome.storage.sync.remove( key );
-    } else {
-        await chrome.storage.sync.set( { [ key ]: preference } );
-    }
+function savePreference( key, preference ) {
+    return saveSettings( { [ key ]: preference === 'auto' ? undefined : preference } );
 }
 
 async function mountPopupRow( view, context ) {
     const isBrowserPage = context.kind === 'browser';
     const preferenceKey = isBrowserPage ? null : darkMode.getSitePreferenceKey( context.url );
-    const settings = await chrome.storage.sync.get(
-        [ ...darkMode.AUTOMATIC_DARK_MODE_KEYS, preferenceKey ].filter( Boolean )
-    );
+    const settings = await readSettings( {
+        ...DEFAULT_SETTINGS,
+        ...( preferenceKey && { [ preferenceKey ]: 'auto' } )
+    } );
 
     if ( isBrowserPage ) {
         view.render( { status: describeAllSites( settings ), control: createOpenLink( appearance ), progress: null } );

@@ -74,6 +74,29 @@ header {
     bottom: -1px;
 }
 
+.no-tools {
+    padding: var(--s4);
+    border-bottom: 1px solid var(--line);
+}
+
+.more {
+    width: 100%;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    background: none;
+    cursor: pointer;
+}
+
+.more .grow {
+    padding-left: 44px;
+    text-align: left;
+}
+
+.more[aria-expanded="true"] .icon {
+    transform: rotate(180deg);
+}
+
+.more,
 footer a {
     display: flex;
     align-items: center;
@@ -85,10 +108,12 @@ footer a {
     text-decoration: none;
 }
 
+.more:hover,
 footer a:hover {
     background: var(--sunken);
 }
 
+.more:focus-visible,
 footer a:focus-visible {
     outline-offset: -2px;
 }

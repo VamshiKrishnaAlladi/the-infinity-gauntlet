@@ -1,6 +1,7 @@
 import '../../utils/tool-state.js';
 import '../../youtube-settings.js';
 import { createCheckMenu, createOpenLink } from '../../ui/controls.js';
+import { readSettings, saveSettings } from '../../utils/settings-store.js';
 
 const { HIDE_SHORTS_KEY, MINI_PLAYER_KEY, isFeatureEnabled } = globalThis.InfinityGauntletYouTube;
 const YOUTUBE_HOSTNAMES = [ 'www.youtube.com', 'youtube.com', 'music.youtube.com' ];
@@ -8,6 +9,7 @@ const FEATURES = [
     { key: HIDE_SHORTS_KEY, label: 'Hide Shorts' },
     { key: MINI_PLAYER_KEY, label: 'Mini player button' }
 ];
+const DEFAULT_SETTINGS = { [ HIDE_SHORTS_KEY ]: true, [ MINI_PLAYER_KEY ]: true };
 
 export function describeFeatures( settings ) {
     const hidesShorts = isFeatureEnabled( settings, HIDE_SHORTS_KEY );
@@ -18,7 +20,7 @@ export function describeFeatures( settings ) {
 }
 
 async function mountPopupRow( view, context ) {
-    const settings = await chrome.storage.sync.get( FEATURES.map( feature => feature.key ) );
+    const settings = await readSettings( DEFAULT_SETTINGS );
     const status = describeFeatures( settings );
     if ( context.kind === 'browser' ) {
         view.render( { status, control: createOpenLink( youtube ), progress: null } );
@@ -27,7 +29,7 @@ async function mountPopupRow( view, context ) {
 
     async function toggleFeature( key, enabled ) {
         const isSaved = await view.run(
-            () => chrome.storage.sync.set( { [ key ]: enabled } ),
+            () => saveSettings( { [ key ]: enabled } ),
             'Couldn\u2019t save it'
         );
         if ( !isSaved ) return false;

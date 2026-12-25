@@ -13,7 +13,12 @@
 
     <body>
         <header id="page-header"></header>
-        <main id="tool-rows"></main>
+        <main>
+            <div id="tool-rows"></div>
+            <button id="more-tools" class="more" type="button" aria-expanded="false" aria-controls="more-tool-rows"
+                hidden></button>
+            <div id="more-tool-rows" hidden></div>
+        </main>
         <footer>
             <a id="all-tools-link" href="settings.html" target="_blank">
                 <img src="../assets/icons/gauntlet-48.png" alt="">

@@ -169,6 +169,13 @@ describe( 'Screenshot editor', () => {
             expect( ( await saved() ).edits ).toEqual( [ { id: expect.any( String ), kind: 'rect', tool: 'redact', mode: 'mosaic', rect: RECT } ] );
         } );
 
+        it.each( [ [ 'left', -97, 139, '105px' ], [ 'right', 300, 536, '-44px' ], [ 'neither', 100, 336, '' ] ] )( 'should keep a menu on the page when it passes the edge on the %s', async ( _side, left, right, moved ) => {
+            await openEditor();
+            jest.spyOn( HTMLElement.prototype, 'getBoundingClientRect' ).mockReturnValue( { left, right, top: 0, bottom: 100 } );
+            await click( byLabel( 'More export options' ) );
+            expect( document.querySelector( '.menu:not([hidden])' ).style.translate ?? '' ).toBe( moved );
+        } );
+
         it( 'should start with Solid, and use another style once chosen', async () => {
             await openEditor();
             expect( byLabel( 'Redaction style: Solid' ) ).not.toBeNull();

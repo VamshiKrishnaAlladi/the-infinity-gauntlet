@@ -84,6 +84,7 @@ function createShortcutsSection() {
     } );
     const text = 'Set shortcuts for opening the popup and capturing a page in Chrome.';
     const row = createElement( 'div', {
+        className: 'stacks',
         children: [ createElement( 'span', { className: 'grow', children: [ text ] } ), openShortcuts ]
     } );
     return createSection( {

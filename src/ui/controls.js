@@ -1,5 +1,7 @@
 import { createElement, createIcon } from './elements.js';
 
+const MENU_EDGE_GAP = 8;
+
 export function createButton( { label, ariaLabel, onClick, variant = '', children = [ label ] } ) {
     const className = variant ? `btn ${variant}` : 'btn';
     const button = createElement( 'button', { className, attributes: { type: 'button' }, children } );
@@ -24,12 +26,21 @@ function getMenuItems( menu ) {
     return [ ...menu.querySelectorAll( 'button' ) ];
 }
 
+function keepWithinSides( menu ) {
+    menu.style.translate = '';
+    const { left, right } = menu.getBoundingClientRect();
+    const leftOverflow = Math.max( 0, MENU_EDGE_GAP - left );
+    const rightOverflow = Math.max( 0, right + MENU_EDGE_GAP - document.documentElement.clientWidth );
+    if ( leftOverflow || rightOverflow ) menu.style.translate = `${leftOverflow || -rightOverflow}px`;
+}
+
 function openMenu( trigger, menu ) {
     menu.classList.remove( 'up' );
     menu.hidden = false;
     trigger.setAttribute( 'aria-expanded', 'true' );
     const isPastEdge = menu.getBoundingClientRect().bottom > document.body.getBoundingClientRect().bottom;
     menu.classList.toggle( 'up', isPastEdge );
+    keepWithinSides( menu );
     const chosen = menu.querySelector( '[role="menuitemradio"][aria-checked="true"]' );
     ( chosen || getMenuItems( menu )[ 0 ] ).focus();
 }

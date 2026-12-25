@@ -207,6 +207,7 @@ main {
 }
 
 .rows > .joined {
+    flex-wrap: wrap;
     padding: 0 var(--s4) var(--s4) 46px;
     border-top: 0;
 }
@@ -514,6 +515,11 @@ main {
     .formline,
     .rows > .stacks {
         flex-wrap: wrap;
+    }
+
+    .formline > .grow,
+    .rows > .stacks > .grow {
+        flex-basis: 148px;
     }
 
     .finder p {

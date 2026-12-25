@@ -4,7 +4,7 @@
 
 ### Screenshot Review Tab
 
-An extension-owned browser tab opened after a screenshot is captured into the Screenshot Library. It loads the persistent Screenshot Library Item, keeps edits active, and opens as an active tab next to the captured source tab.
+The screenshot editor: a browser tab at `src/screenshot-review.html?id=<screenshot ID>`, opened next to the captured tab after a capture, or in the same tab from the Screenshot Library and Overview. Its parts live in `src/editor/`.
 
 ### Temporary Screenshot
 
@@ -32,31 +32,27 @@ A capture the user stopped from the popup. It saves nothing, restores the page, 
 
 ### Screenshot Library
 
-A persistent extension-owned IndexedDB library of captured screenshots. Items are retained until the user explicitly confirms deletion.
+Every captured screenshot, kept in IndexedDB until the user confirms deletion. It is shown on the Library tab of the Screenshots page (`src/main.html#/screenshots`). The Options tab next to it holds the capture area, the default redaction style, and whether file names include the capture time.
 
 ### Screenshot Library Item
 
-A persisted screenshot draft addressed by an opaque screenshot ID. It stores the original PNG Blob, editable Screenshot Edit objects, title, created/updated timestamps, thumbnail Blob, and approximate byte counts.
+A saved screenshot addressed by an opaque screenshot ID. It stores the original PNG Blob, editable Screenshot Edit objects, title, created/updated timestamps, thumbnail Blob, and approximate byte counts. Newer items also store the site's hostname, never the full address. `isThumbnailCurrent` is missing or false when the thumbnail doesn't show the latest edits, and the library then draws it again.
 
 ### Screenshot Edit
 
-A change applied in the Screenshot Review Tab and autosaved with the Screenshot Library Item. The first version supports redaction, highlighting, freehand pen marks, undo, redo, and reset.
+A redaction (Solid, Mosaic or Blur), highlight or pen mark made in the Screenshot Review Tab and saved with the Screenshot Library Item. The original image is never changed. Edits are drawn only by `src/tools/screenshots/drawing.js`, so the editor, thumbnails and exported files look the same. A redaction without a saved style is drawn as Mosaic.
 
 ### Autosave
 
-The Screenshot Review Tab saves title and editable object changes after 2 seconds of idle time. Thumbnail refresh runs after autosave with a separate 5-second debounce.
+The Screenshot Review Tab saves the title, edits and thumbnail together 0.8 seconds after the last change. Leaving through its own links saves first; closing the tab with unsaved changes makes the browser ask.
 
 ### Export Edited
 
-Downloads a flattened PNG rendered from the original screenshot and current editable objects. Export flushes pending autosave before downloading and does not delete the library item.
+Downloads a flattened PNG of the original screenshot with its edits, from the editor or the library. Both use `src/tools/screenshots/export.js`, so the image and file name are the same.
 
 ### Export Original
 
-Downloads the unedited original PNG from a Screenshot Library Item. The library page requires confirmation because the original may contain sensitive content.
-
-### Close Review
-
-Closes the Screenshot Review Tab while keeping the Screenshot Library Item. Pending autosave is flushed before close.
+Downloads the original PNG without edits, from the editor or the library. It asks for confirmation when the item has edits, because the original shows everything that was covered, and the file name ends in "original".
 
 ### Redact
 

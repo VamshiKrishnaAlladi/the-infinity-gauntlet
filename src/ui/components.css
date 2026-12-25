@@ -375,6 +375,10 @@ button {
     text-align: center;
 }
 
+.empty p {
+    max-width: 44ch;
+}
+
 .field {
     width: 100%;
     min-height: 36px;

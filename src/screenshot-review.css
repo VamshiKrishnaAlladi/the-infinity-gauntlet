@@ -119,7 +119,6 @@ body {
 .picture {
     display: block;
     cursor: crosshair;
-    touch-action: none;
 }
 
 .picture.selecting {

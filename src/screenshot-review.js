@@ -619,11 +619,16 @@
         ) );
     }
 
+    function getContentWidth( element ) {
+        const { paddingLeft, paddingRight } = window.getComputedStyle( element );
+        return element.clientWidth - ( parseFloat( paddingLeft ) || 0 ) - ( parseFloat( paddingRight ) || 0 );
+    }
+
     function renderVisibleCanvas() {
         if ( !state.visibleCanvas || !state.backingCanvas ) return;
 
         const devicePixelRatio = window.devicePixelRatio || 1;
-        const availableCssWidth = Math.max( 320, state.visibleCanvas.parentElement.clientWidth );
+        const availableCssWidth = Math.max( 1, getContentWidth( state.visibleCanvas.parentElement ) );
         const maxCrispCssWidth = state.backingCanvas.width / devicePixelRatio;
         const cssWidth = Math.min( availableCssWidth, Math.max( 320, maxCrispCssWidth ) );
         const cssHeight = Math.round( state.backingCanvas.height * ( cssWidth / state.backingCanvas.width ) );
@@ -1204,6 +1209,7 @@
         trimHistory,
         createCanvasSnapshot,
         updateBlurWarning,
+        renderVisibleCanvas,
         setActiveTool,
         setRedactMode,
         setRedactMenuOpen,

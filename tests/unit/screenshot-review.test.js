@@ -22,6 +22,7 @@ const {
     handlePointerUp,
     loadIncludeTimestampPreference,
     persistTitleChange,
+    renderVisibleCanvas,
     removeSelectedEdit,
     saveIncludeTimestampPreference,
     createDraftSnapshot,
@@ -419,6 +420,24 @@ describe( 'Screenshot Review Module', () => {
             state.backingContext = null;
             state.image = null;
         } );
+
+        it.each( [ [ 1024, 16 ], [ 640, 16 ], [ 280, 16 ], [ 1024, 0 ] ] )(
+            'should keep the proportions of an image wider than a %i px window with %i px of padding',
+            ( clientWidth, padding ) => {
+                const parent = document.createElement( 'main' );
+                parent.style.padding = `0 ${padding}px`;
+                Object.defineProperty( parent, 'clientWidth', { value: clientWidth } );
+                document.body.append( parent );
+                parent.append( state.visibleCanvas );
+                state.backingCanvas = { width: 2000, height: 1000 };
+
+                renderVisibleCanvas();
+
+                const width = clientWidth - padding * 2;
+                expect( state.visibleCanvas.style.width ).toBe( `${width}px` );
+                expect( state.visibleCanvas.style.height ).toBe( `${width / 2}px` );
+            }
+        );
 
         it.each( [
             [ 'pen', 'pen', undefined ],

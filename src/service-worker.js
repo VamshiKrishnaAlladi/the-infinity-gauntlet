@@ -1539,18 +1539,15 @@ async function leaveTab( tabId ) {
     else await chrome.tabs.update( tabId, { url: NEW_TAB_PAGE } );
 }
 
-async function stepBack( tabId, skippedUrl = null ) {
+// Pages visited while a site was allowed are blocked again now. handleNavigationStart calls this again for each,
+// so they are passed without loading.
+async function goBack( tabId, skippedUrl = null ) {
     tabsGoingBack.set( tabId, { skippedUrl, endsAt: performance.now() + GOING_BACK_LIMIT_MS } );
     try {
         await chrome.tabs.goBack( tabId );
     } catch {
         await leaveTab( tabId );
     }
-}
-
-// Pages visited while a site was allowed are blocked again now, so this goes past them without loading them.
-async function goBack( tabId ) {
-    await stepBack( tabId );
 }
 
 function getGoingBack( tabId ) {
@@ -1566,7 +1563,7 @@ async function handleNavigationStart( { frameId, tabId, url } ) {
     try {
         await bypassesReady;
         if ( getGoingBack( tabId ) ) {
-            if ( await isStillBlocked( url ) ) await stepBack( tabId, url );
+            if ( await isStillBlocked( url ) ) await goBack( tabId, url );
             return;
         }
         if ( isInternalUrl( url ) || !await isStillBlocked( url ) ) return;

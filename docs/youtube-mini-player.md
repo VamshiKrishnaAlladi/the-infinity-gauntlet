@@ -1,8 +1,7 @@
 # YouTube and YouTube Music mini player
 
-Reload the unpacked extension and refresh your YouTube tab. Click the popout icon
-in the video's right-hand controls to open a 400 × 225, resizable, always-on-top
-player. On YouTube Music, the popout icon appears in the bottom playback bar.
+Click the popout icon in the video's right-hand controls to open a 400 × 225,
+resizable, always-on-top player. On YouTube Music, the popout icon appears in the bottom playback bar.
 Keep the source tab open. Songs show their current artwork; music videos retain
 the video view. Both use the same hover controls and keyboard shortcuts.
 
@@ -19,14 +18,14 @@ YouTube Music browsing keeps the popout open, with artwork refreshed as tracks
 change. If Music replaces its media element, the popout closes safely; reopen it
 from the playback bar.
 
-The mini player is on by default. Turn it off under Settings > YouTube: open tabs
-lose the icon without a reload, and an open mini player closes and returns its video.
+The button is on by default. Turn it off on the extension's YouTube page, or under
+Options in the popup on YouTube: open tabs lose the icon without a reload, and an
+open mini player closes and returns its video.
 
 Browsers without Document Picture-in-Picture use native video picture-in-picture
 with browser-provided controls instead. The browser owns the popout title bar.
 
-Validation: unit tests cover mounting, playback controls, restoration, navigation,
-retries, and fallback. A local animated-video fixture was used to inspect hidden
-and hover states and exercise the native popout. The live YouTube Music DOM was inspected to verify its playback bar and artwork
-selectors. End-to-end playback on YouTube and Music still
-requires checking after the extension is reloaded.
+Unit tests in `tests/unit/youtube-player.test.js` cover opening, playback controls,
+returning the video, navigation, retries and the fallback. Check it on the real site
+after YouTube changes its player, because the button and the video are found by
+YouTube's own class names.

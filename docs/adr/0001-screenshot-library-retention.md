@@ -12,7 +12,7 @@ The screenshot workflow now stores every capture as a persistent draft. These dr
 
 Screenshot Library Items are retained until the user explicitly confirms deletion. The application will not auto-delete items by age, count, or storage usage in this version.
 
-The library shows approximate tracked bytes and browser quota information when available so users can make informed deletion decisions.
+The library shows how many screenshots there are and roughly how much space they take, so users can make informed deletion decisions.
 
 ## Consequences
 

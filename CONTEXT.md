@@ -8,7 +8,7 @@ The screenshot editor: a browser tab at `src/screenshot-review.html?id=<screensh
 
 ### Temporary Screenshot
 
-Legacy name for the pre-library review handoff. Temporary screenshots are no longer the normal capture flow; captured PNGs are now stored as Screenshot Library Items.
+A capture made before the Screenshot Library existed. Nothing reads or writes these any more, but the `temporaryScreenshots` store in IndexedDB can still hold some, so it is kept and never emptied.
 
 ### Full Page Capture
 
@@ -25,6 +25,10 @@ The progress or failure of the latest capture, kept in Chrome session storage un
 ### Interrupted Capture
 
 A capture records only the tab it started on. If that tab stops being the active tab, the capture stops, saves nothing, restores the page, and leaves a notice on it.
+
+### Lost Capture
+
+A capture that ended because the browser stopped the extension's service worker. The captured page asks about its capture every two seconds, which normally keeps the worker running and otherwise starts it again. The new worker finds the saved Capture Status, restores the page, and says on the page and in the popup that the capture stopped. Reloading or updating the extension during a capture cuts that link, so the page then stays as it was until it is reloaded.
 
 ### Cancelled Capture
 
@@ -61,6 +65,10 @@ A rectangle-based edit intended to obscure information before saving. The Redact
 ### Select
 
 The only tool that moves or resizes existing edits. Redact, Highlight, and Pen always add a new edit, so drawing over a redaction never uncovers what it hides.
+
+### Editing by Keyboard
+
+What the picture in the Screenshot Review Tab does while it has the focus, in `src/editor/keyboard.js`. Enter adds a box with Redact or Highlight and switches to Select, or picks the next box with Select. Arrow keys move the selected box and Shift with arrow keys resizes it; Alt makes the steps small. S, R, H and P choose a tool. All presses of one move or resize are one undo step. Pen needs a mouse or trackpad.
 
 ### Solid
 
@@ -121,6 +129,14 @@ A tool with `toolEnabled:<id>` set to false in Chrome sync storage. It leaves th
 ### Site Dark Mode Choice
 
 Auto, On, or Off for one hostname, set from the popup or the Appearance page. On and Off are stored in Chrome sync storage under `darkModeSite:<hostname>` and win over the all-sites settings. Auto stores nothing.
+
+### Hiding Shorts
+
+Two separate switches, both done with CSS in `src/youtube-shorts.js`. `youtubeHideShorts` covers the Home page and is on when missing. `youtubeHideShortsElsewhere` covers search, channels, hashtags, the list beside a video and the left menu, and is off when missing. A Shorts tab that someone has opened, and a Short opened by its link, still work.
+
+### Mini Player
+
+A button in YouTube's player that moves the video to a small window on top. The `youtubeMiniPlayer` switch is on when missing. See `docs/youtube-mini-player.md`.
 
 ## Flagged Ambiguities
 

@@ -449,10 +449,6 @@ function wait( ms ) {
     return new Promise( resolve => setTimeout( resolve, ms ) );
 }
 
-function getScreenshotFilename( title, date = new Date() ) {
-    return timeFormat.getScreenshotFilename( title, { date } );
-}
-
 function buildScrollPositions( scrollHeight, viewportHeight ) {
     if ( scrollHeight <= viewportHeight ) return [ 0 ];
 
@@ -1141,10 +1137,13 @@ async function stitchScreenshotTiles( payload ) {
     return response.dataUrl;
 }
 
-async function downloadScreenshot( dataUrl, title ) {
+async function downloadScreenshot( { dataUrl, title, createdAt } ) {
     return chrome.downloads.download( {
         url: dataUrl,
-        filename: getScreenshotFilename( title ),
+        filename: timeFormat.getScreenshotFilename( title, {
+            date: new Date( createdAt ),
+            includeTimestamp: await screenshotStore.shouldIncludeCaptureTime()
+        } ),
         saveAs: false
     } );
 }
@@ -1167,10 +1166,11 @@ async function openScreenshotReviewTab( sourceTab, screenshotId ) {
     return reviewTab;
 }
 
-async function storeScreenshotForReview( dataUrl, title ) {
+async function storeScreenshotForReview( { dataUrl, title, pageUrl } ) {
     const record = await screenshotStore.createScreenshotLibraryItem( {
         dataUrl,
         title,
+        hostname: new URL( pageUrl ).hostname,
         edits: []
     } );
     return record.id;
@@ -1186,7 +1186,7 @@ async function downloadCapturedScreenshotFallback( fallbackDownloadId ) {
         return { success: false, error: 'Captured screenshot is no longer available for download.' };
     }
 
-    await downloadScreenshot( fallback.dataUrl, fallback.title );
+    await downloadScreenshot( fallback );
     delete fallbackCapturedScreenshots[ fallbackDownloadId ];
     await saveCaptureStatus( null );
     return { success: true };
@@ -1281,7 +1281,7 @@ async function saveCapture( capture, { dataUrl, title, tileCount } ) {
     throwIfCancelled( capture );
     let screenshotId;
     try {
-        screenshotId = await storeScreenshotForReview( dataUrl, title );
+        screenshotId = await storeScreenshotForReview( { dataUrl, title, pageUrl: capture.tab.url } );
     } catch ( error ) {
         console.error( 'Service Worker: Error saving screenshot to library:', error );
         const fallbackDownloadId = createFallbackDownloadId();
@@ -1537,7 +1537,6 @@ if ( typeof module !== 'undefined' && module.exports ) {
         startBadgeUpdate,
         stopBadgeUpdate,
         buildScrollPositions,
-        getScreenshotFilename,
         captureScreenshot,
         storeScreenshotForReview,
         openScreenshotReviewTab,

@@ -176,7 +176,49 @@ button {
     cursor: default;
 }
 
-.split {
+.btn.primary {
+    min-height: 36px;
+    padding: 0 14px;
+    border-color: var(--accent);
+    background: var(--accent);
+    color: var(--on-accent);
+}
+
+.btn.primary:hover {
+    filter: brightness(1.06);
+}
+
+.btn.quiet {
+    border-color: transparent;
+    background: transparent;
+}
+
+.btn.quiet:hover:enabled {
+    background: var(--sunken);
+}
+
+.btn.quiet:disabled {
+    opacity: .55;
+}
+
+.btn.icon-only {
+    width: 32px;
+    padding: 0;
+}
+
+.btn.primary:disabled {
+    border-color: var(--line);
+    background: var(--sunken);
+    color: var(--text-2);
+    filter: none;
+}
+
+.split > .btn.primary + .btn.primary {
+    border-left-color: color-mix(in srgb, var(--on-accent) 30%, var(--accent));
+}
+
+.split,
+.anchor {
     display: flex;
     position: relative;
 }
@@ -238,12 +280,27 @@ button {
 }
 
 .menu button:hover,
-.menu button[role="menuitem"]:focus {
+.menu button[role="menuitem"]:focus,
+.menu button[role="menuitemradio"]:focus {
     background: var(--sunken);
 }
 
 .menu button:focus-visible {
     outline-offset: -2px;
+}
+
+.menu .danger {
+    color: var(--danger);
+}
+
+.menu-note {
+    margin-top: var(--s1);
+    padding: var(--s2) var(--s3);
+    border-top: 1px solid var(--line);
+}
+
+.menu button[aria-checked="true"][role="menuitemradio"] {
+    background: var(--accent-soft);
 }
 
 .menu .hint {
@@ -300,6 +357,55 @@ button {
     border-color: var(--control-line);
     color: var(--text);
     font-weight: 600;
+}
+
+/* ---------- boxes, fields and problems ---------- */
+
+.box {
+    border: 1px solid var(--line);
+    border-radius: var(--r-box);
+    background: var(--surface);
+}
+
+.empty {
+    display: grid;
+    justify-items: center;
+    gap: var(--s3);
+    padding: var(--s7) var(--s5);
+    text-align: center;
+}
+
+.field {
+    width: 100%;
+    min-height: 36px;
+    padding: 0 12px;
+    border: 1px solid var(--control-line);
+    border-radius: var(--r-control);
+    background: var(--surface);
+}
+
+.field::placeholder {
+    color: var(--text-2);
+    opacity: 1;
+}
+
+.field[aria-invalid="true"] {
+    border-color: var(--danger);
+    box-shadow: inset 0 0 0 1px var(--danger);
+}
+
+.error {
+    display: flex;
+    gap: var(--s2);
+    font-size: 13px;
+    line-height: 18px;
+    color: var(--danger);
+}
+
+.error .icon {
+    width: 16px;
+    height: 16px;
+    margin-top: 1px;
 }
 
 /* ---------- progress and loading ---------- */

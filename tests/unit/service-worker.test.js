@@ -4,7 +4,6 @@ const {
     handleMessage,
     initialize,
     buildScrollPositions,
-    getScreenshotFilename,
     isExpectedPermissionError,
     prepareStickyElementsForScreenshot,
     setStickyElementsForScreenshot,
@@ -12,9 +11,8 @@ const {
     renderCaptureNotice,
     removeCaptureNotice
 } = require( '../../src/service-worker' );
-const {
-    getTemporaryScreenshot
-} = require( '../../src/screenshot-store' );
+const screenshotStore = require( '../../src/screenshot-store' );
+const { getTemporaryScreenshot } = screenshotStore;
 
 describe( 'Service Worker Module', () => {
     beforeEach( () => {
@@ -319,6 +317,31 @@ describe( 'Service Worker Module', () => {
                         dataUrl: 'data:image/png;base64,stitched',
                         title: 'Test Page'
                     } ) );
+            } );
+
+            it( 'should remember which site was captured, but not the page address', async () => {
+                mockScreenshotExecution();
+
+                const { screenshotId } = await handleMessage( { type: 'captureScreenshot', mode: 'full-page' } );
+
+                const item = await screenshotStore.getScreenshotLibraryItem( screenshotId );
+                expect( item.hostname ).toBe( 'example.com' );
+                expect( JSON.stringify( item ) ).not.toContain( 'example.com/page' );
+            } );
+
+            it.each( [
+                [ 'with the capture time', {}, '[2026-05-25 11.26.07 AM] Test Page.png' ],
+                [ 'without it when switched off', { screenshotIncludeTimestamp: false }, 'Test Page.png' ]
+            ] )( 'should name a screenshot that could not be saved %s', async ( name, settings, filename ) => {
+                mockScreenshotExecution();
+                jest.spyOn( Date, 'now' ).mockReturnValue( new Date( 2026, 4, 25, 11, 26, 7 ).getTime() );
+                jest.spyOn( screenshotStore, 'createScreenshotLibraryItem' ).mockRejectedValueOnce( new Error( 'Disk full' ) );
+                chrome.storage.local.get.mockResolvedValue( settings );
+
+                const { fallbackDownloadId } = await handleMessage( { type: 'captureScreenshot', mode: 'full-page' } );
+                await handleMessage( { type: 'downloadCapturedScreenshotFallback', fallbackDownloadId } );
+
+                expect( chrome.downloads.download ).toHaveBeenCalledWith( expect.objectContaining( { filename } ) );
             } );
 
             it( 'should store scroll positions observed at capture time', async () => {
@@ -683,15 +706,6 @@ describe( 'Service Worker Module', () => {
 
             it( 'should build overlapping scroll positions for tall pages', () => {
                 expect( buildScrollPositions( 1000, 500 ) ).toEqual( [ 0, 250, 500 ] );
-            } );
-
-            it( 'should build screenshot filenames with local timestamp prefix and sanitized title', () => {
-                const filename = getScreenshotFilename(
-                    'Backup: Cluster/Prod?*',
-                    new Date( 2026, 4, 25, 11, 26, 7 )
-                );
-
-                expect( filename ).toBe( '[2026-05-25 11.26.07 AM] Backup Cluster Prod.png' );
             } );
 
         } );

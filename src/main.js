@@ -17,6 +17,8 @@ const PAGES = new Map( [ ...PLAIN_PAGES, ...TOOLS ].map( page => [ page.id, page
 const menuLinks = new Map();
 let tools = TOOLS.map( tool => ( { tool, isOn: true } ) );
 let currentPage = null;
+let currentTab;
+let pageBody = null;
 let headerSwitch = null;
 let closePage = () => { };
 
@@ -120,9 +122,36 @@ function createToolHeader( tool ) {
     } );
 }
 
+function getTab( page, tabId ) {
+    return page.tabs?.find( tab => tab.id === tabId ) || page.tabs?.[ 0 ];
+}
+
+// The first tab has the tool's own address, so links to the tool don't need to know about tabs.
+function getAddress( page, tab ) {
+    return !tab || tab === page.tabs[ 0 ] ? `#/${page.id}` : `#/${page.id}/${tab.id}`;
+}
+
+function createTabs( page ) {
+    return createElement( 'nav', {
+        className: 'tabs',
+        attributes: { 'aria-label': page.name },
+        children: page.tabs.map( tab => createElement( 'a', {
+            attributes: { href: getAddress( page, tab ) },
+            children: [ tab.name ]
+        } ) )
+    } );
+}
+
+function renderTabState() {
+    for ( const link of document.querySelectorAll( '.tabs a' ) ) {
+        if ( link.getAttribute( 'href' ) === getAddress( PAGES.get( currentPage ), currentTab ) ) link.setAttribute( 'aria-current', 'page' );
+        else link.removeAttribute( 'aria-current' );
+    }
+}
+
 async function mountPage( page, body, signal ) {
     try {
-        await page.mountPage( body, { signal, announce } );
+        await ( currentTab || page ).mountPage( body, { signal, announce, tool: page } );
     } catch ( error ) {
         console.error( `Main page: ${page.name} failed to load:`, error );
         if ( signal.aborted ) return;
@@ -130,40 +159,57 @@ async function mountPage( page, body, signal ) {
         problem.show( `Couldn\u2019t load this page. ${error.message}` );
         body.replaceChildren(
             problem.element,
-            createElement( 'div', { children: [ createButton( { label: 'Try again', onClick: () => openPage( page.id ) } ) ] } )
+            createElement( 'div', { children: [ createButton( { label: 'Try again', onClick: () => openPage( page.id, currentTab?.id ) } ) ] } )
         );
     }
 }
 
-async function openPage( id ) {
-    const page = PAGES.get( id );
+function showPage( page ) {
     const isFirstPage = currentPage === null;
-    closePage();
-    const controller = new AbortController();
-    closePage = () => controller.abort();
-    currentPage = id;
+    currentPage = page.id;
     headerSwitch = null;
-
-    const body = createElement( 'div', { className: 'col' } );
-    const header = page.icon ? createHeading( page ) : createToolHeader( page );
-    document.getElementById( 'page' ).replaceChildren( createElement( 'div', { className: 'col', children: [ header, body ] } ) );
+    pageBody = createElement( 'div' );
+    document.getElementById( 'page' ).replaceChildren( createElement( 'div', {
+        className: page.isWide ? 'col wide' : 'col',
+        children: [
+            page.icon ? createHeading( page ) : createToolHeader( page ),
+            ...( page.tabs ? [ createTabs( page ) ] : [] ),
+            pageBody
+        ]
+    } ) );
     document.title = `${page.name} - Infinity Gauntlet`;
     renderMenuState();
     revealCurrentLink();
-    if ( !isFirstPage ) {
-        window.scrollTo( 0, 0 );
-        header.parentElement.querySelector( 'h1' ).focus( { preventScroll: true } );
-    }
-
-    chrome.storage.local.set( { [ LAST_PAGE_KEY ]: id } )
+    if ( !isFirstPage ) window.scrollTo( 0, 0 );
+    chrome.storage.local.set( { [ LAST_PAGE_KEY ]: page.id } )
         .catch( error => console.error( 'Main page: Error saving the last page:', error ) );
+    return isFirstPage;
+}
+
+async function openPage( id, tabId ) {
+    const page = PAGES.get( id );
+    const isNewPage = id !== currentPage;
+    closePage();
+    const controller = new AbortController();
+    closePage = () => controller.abort();
+
+    const isFirstPage = isNewPage && showPage( page );
+    currentTab = getTab( page, tabId );
+    renderTabState();
+    const body = createElement( 'div', { className: page.isWide ? 'col wide' : 'col' } );
+    pageBody.replaceWith( body );
+    pageBody = body;
+    const isFocusLost = document.activeElement === document.body;
+    if ( !isFirstPage && ( isNewPage || isFocusLost ) ) {
+        document.querySelector( '#page h1' ).focus( { preventScroll: true } );
+    }
     await mountPage( page, body, controller.signal );
 }
 
 // ---------- which page to open ----------
 
 function getLinkedPage() {
-    return location.hash.replace( /^#\/?/, '' );
+    return location.hash.replace( /^#\/?/, '' ).split( '/' );
 }
 
 async function getLastPage() {
@@ -176,10 +222,13 @@ async function getLastPage() {
 }
 
 async function followAddress() {
-    const wanted = getLinkedPage() || await getLastPage();
-    const id = PAGES.has( wanted ) ? wanted : HOME;
-    if ( location.hash !== `#/${id}` ) history.replaceState( null, '', `#/${id}` );
-    if ( id !== currentPage ) await openPage( id );
+    const [ linkedId, tabId ] = getLinkedPage();
+    const wanted = linkedId || await getLastPage();
+    const page = PAGES.get( PAGES.has( wanted ) ? wanted : HOME );
+    const tab = getTab( page, tabId );
+    const address = getAddress( page, tab );
+    if ( location.hash !== address ) history.replaceState( null, '', address );
+    if ( page.id !== currentPage || tab !== currentTab ) await openPage( page.id, tab?.id );
 }
 
 const refreshTools = createRefresher( async () => {

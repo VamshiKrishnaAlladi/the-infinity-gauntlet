@@ -105,7 +105,7 @@ describe( 'Popup', () => {
             expect( [ ...document.querySelectorAll( '.ctl a' ) ].map( link => link.getAttribute( 'href' ) ) ).toEqual( [
                 'chrome-extension://test/src/main.html#/blocking',
                 'chrome-extension://test/src/main.html#/appearance',
-                'chrome-extension://test/src/screenshot-library.html',
+                'chrome-extension://test/src/main.html#/screenshots',
                 'chrome-extension://test/src/main.html#/youtube'
             ] );
             expect( document.querySelectorAll( '.trow button' ) ).toHaveLength( 0 );
@@ -383,6 +383,15 @@ describe( 'Popup', () => {
                 { type: 'captureScreenshot', mode: 'full-page' },
                 { type: 'captureScreenshot', mode: 'visible-area' }
             ] );
+        } );
+
+        it( 'should capture what Options says when the button itself is clicked', async () => {
+            synced.screenshotCaptureMode = 'visible-area';
+            await openPopup( REDDIT );
+            await click( getButton( 'Screenshots', 'Capture' ) );
+            await click( getButton( 'Screenshots', 'Full page' ) );
+            expect( getSentMessages().filter( message => message.type === 'captureScreenshot' ).map( message => message.mode ) )
+                .toEqual( [ 'visible-area', 'full-page' ] );
         } );
 
         it( 'should show a capture that was already running, follow it, and cancel it', async () => {

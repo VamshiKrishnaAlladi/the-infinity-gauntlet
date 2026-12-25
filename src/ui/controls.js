@@ -1,7 +1,8 @@
 import { createElement, createIcon } from './elements.js';
 
-export function createButton( { label, ariaLabel, onClick, children = [ label ] } ) {
-    const button = createElement( 'button', { className: 'btn', attributes: { type: 'button' }, children } );
+export function createButton( { label, ariaLabel, onClick, variant = '', children = [ label ] } ) {
+    const className = variant ? `btn ${variant}` : 'btn';
+    const button = createElement( 'button', { className, attributes: { type: 'button' }, children } );
     if ( ariaLabel ) button.setAttribute( 'aria-label', ariaLabel );
     if ( onClick ) button.addEventListener( 'click', onClick );
     return button;
@@ -29,7 +30,8 @@ function openMenu( trigger, menu ) {
     trigger.setAttribute( 'aria-expanded', 'true' );
     const isPastEdge = menu.getBoundingClientRect().bottom > document.body.getBoundingClientRect().bottom;
     menu.classList.toggle( 'up', isPastEdge );
-    getMenuItems( menu )[ 0 ].focus();
+    const chosen = menu.querySelector( '[role="menuitemradio"][aria-checked="true"]' );
+    ( chosen || getMenuItems( menu )[ 0 ] ).focus();
 }
 
 function closeMenu( trigger, menu ) {
@@ -75,11 +77,18 @@ function attachMenu( container, trigger, menu ) {
     } );
 }
 
-function createActionItem( { label, hint, onSelect }, close ) {
+// An item with isChosen set is one of several styles or modes, of which one is always on.
+function createActionItem( { label, hint, isDanger, isChosen, onSelect }, close ) {
+    const isOption = isChosen !== undefined;
     const item = createElement( 'button', {
-        attributes: { type: 'button', role: 'menuitem', tabindex: '-1' },
-        children: [ label, createElement( 'span', { className: 'hint', attributes: { title: hint }, children: [ hint ] } ) ]
+        className: isDanger ? 'danger' : '',
+        attributes: {
+            type: 'button', role: isOption ? 'menuitemradio' : 'menuitem', tabindex: '-1',
+            ...( isOption && { 'aria-checked': String( isChosen ) } )
+        },
+        children: [ label ]
     } );
+    if ( hint ) item.append( createElement( 'span', { className: 'hint', attributes: { title: hint }, children: [ hint ] } ) );
     item.addEventListener( 'click', () => {
         close();
         onSelect();
@@ -99,22 +108,35 @@ function createCheckItem( { label, checked, onToggle } ) {
     return item;
 }
 
-export function createSplitButton( { label, onClick, menuLabel, items } ) {
-    const trigger = createButton( { ariaLabel: menuLabel, children: [ createIcon( 'down' ) ] } );
-    const menu = createElement( 'div', { className: 'menu', attributes: { role: 'menu', 'aria-label': menuLabel } } );
+// Items can be a function, for a menu that shows what is chosen at the moment it opens.
+export function createMenuButton( { trigger, label, items, note, before = [], className = 'anchor' } ) {
+    const list = createElement( 'div', { attributes: { role: 'menu', 'aria-label': label } } );
+    const menu = createElement( 'div', { className: 'menu', children: note ? [ list, createElement( 'p', {
+        className: 'small muted menu-note', children: [ note ]
+    } ) ] : [ list ] } );
     menu.hidden = true;
     const close = () => {
         closeMenu( trigger, menu );
         trigger.focus();
     };
-    menu.append( ...items.map( item => createActionItem( item, close ) ) );
+    const fill = () => list.replaceChildren( ...( typeof items === 'function' ? items() : items )
+        .map( item => createActionItem( item, close ) ) );
+    fill();
+    trigger.addEventListener( 'click', fill );
 
-    const split = createElement( 'div', {
-        className: 'split',
-        children: [ createButton( { label, onClick } ), trigger, menu ]
+    const container = createElement( 'div', { className, children: [ ...before, trigger, menu ] } );
+    attachMenu( container, trigger, menu );
+    return container;
+}
+
+export function createSplitButton( { label, onClick, menuLabel, items, variant, children } ) {
+    return createMenuButton( {
+        trigger: createButton( { ariaLabel: menuLabel, variant, children: [ createIcon( 'down' ) ] } ),
+        label: menuLabel,
+        items,
+        before: [ createButton( { label, onClick, variant, children } ) ],
+        className: 'split'
     } );
-    attachMenu( split, trigger, menu );
-    return split;
 }
 
 // Each onToggle resolves to whether the change was saved, so a tick never claims more than what was stored.

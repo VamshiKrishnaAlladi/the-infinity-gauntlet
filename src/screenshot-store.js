@@ -3,6 +3,8 @@
     const DB_VERSION = 2;
     const LIBRARY_STORE_NAME = 'screenshotLibraryItems';
     const TEMPORARY_STORE_NAME = 'temporaryScreenshots';
+    const SCREENSHOT_MISSING = 'screenshot-missing';
+    const INCLUDE_CAPTURE_TIME_KEY = 'screenshotIncludeTimestamp';
     const STALE_SCREENSHOT_AGE_MS = 24 * 60 * 60 * 1000;
     const memoryLibraryStore = new Map();
 
@@ -106,6 +108,7 @@
         return JSON.stringify( {
             id: item.id,
             title: item.title,
+            hostname: item.hostname,
             createdAt: item.createdAt,
             updatedAt: item.updatedAt,
             edits: item.edits || []
@@ -200,6 +203,7 @@
     async function createScreenshotLibraryItem( {
         id = createScreenshotId(),
         title,
+        hostname,
         originalBlob,
         dataUrl,
         thumbnailBlob,
@@ -211,14 +215,16 @@
         const original = coerceBlob( { blob: originalBlob, dataUrl } );
         if ( !original ) throw new Error( 'Screenshot image is required' );
 
-        const thumbnail = coerceBlob( { blob: thumbnailBlob, dataUrl: thumbnailDataUrl } ) || original;
+        const thumbnail = coerceBlob( { blob: thumbnailBlob, dataUrl: thumbnailDataUrl } );
         const record = updateItemByteCounts( {
             id,
             title: normalizeTitle( title ),
+            ...( hostname && { hostname } ),
             createdAt,
             updatedAt,
             originalBlob: original,
-            thumbnailBlob: thumbnail,
+            thumbnailBlob: thumbnail || original,
+            isThumbnailCurrent: Boolean( thumbnail ),
             edits: cloneEdits( edits )
         } );
 
@@ -278,6 +284,7 @@
             }
             if ( Object.prototype.hasOwnProperty.call( updates, 'edits' ) ) {
                 next.edits = cloneEdits( updates.edits );
+                next.isThumbnailCurrent = false;
             }
             if ( updates.originalBlob || updates.dataUrl ) {
                 next.originalBlob = coerceBlob( { blob: updates.originalBlob, dataUrl: updates.dataUrl } );
@@ -287,6 +294,7 @@
                     blob: updates.thumbnailBlob,
                     dataUrl: updates.thumbnailDataUrl
                 } );
+                next.isThumbnailCurrent = true;
             }
 
             if ( typeof updates.updatedAt === 'number' ) {
@@ -305,8 +313,33 @@
             return cloneLibraryItem( next );
         } );
 
-        if ( !updatedItem ) throw new Error( 'Screenshot library item not found' );
+        if ( !updatedItem ) {
+            throw Object.assign( new Error( 'Screenshot library item not found' ), { code: SCREENSHOT_MISSING } );
+        }
         return updatedItem;
+    }
+
+    // Skips a picture drawn from an older version of the screenshot, which might not show a new redaction.
+    async function saveScreenshotThumbnail( id, { thumbnailBlob, updatedAt } ) {
+        await withStore( LIBRARY_STORE_NAME, 'readwrite', async store => {
+            const current = store ? await requestToPromise( store.get( id ) ) : memoryLibraryStore.get( id );
+            if ( !current || current.updatedAt !== updatedAt ) return;
+
+            const next = updateItemByteCounts( { ...current, thumbnailBlob, isThumbnailCurrent: true } );
+            if ( store ) store.put( next );
+            else memoryLibraryStore.set( id, next );
+        } );
+    }
+
+    // Used for every saved file. A missing setting means yes.
+    async function shouldIncludeCaptureTime() {
+        try {
+            const stored = await chrome.storage.local.get( [ INCLUDE_CAPTURE_TIME_KEY ] );
+            return stored?.[ INCLUDE_CAPTURE_TIME_KEY ] !== false;
+        } catch ( error ) {
+            console.error( 'Screenshots: Error reading the file name setting:', error );
+            return true;
+        }
     }
 
     async function deleteScreenshotLibraryItem( id ) {
@@ -381,6 +414,8 @@
         countScreenshotLibraryItems,
         listScreenshotLibraryItems,
         updateScreenshotLibraryItem,
+        saveScreenshotThumbnail,
+        shouldIncludeCaptureTime,
         deleteScreenshotLibraryItem,
         getScreenshotLibraryUsage,
         putTemporaryScreenshot,
@@ -392,6 +427,8 @@
         blobToDataUrl,
         estimateBlobBytes,
         STALE_SCREENSHOT_AGE_MS,
+        INCLUDE_CAPTURE_TIME_KEY,
+        SCREENSHOT_MISSING,
         __clearMemoryScreenshotLibrary
     };
 

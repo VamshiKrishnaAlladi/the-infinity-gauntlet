@@ -1,6 +1,8 @@
 import '../screenshot-store.js';
 import '../utils/time-format.js';
 import { createClock, createEndButton, getAllowances, getAllowedSite } from '../tools/blocking/allowances.js';
+import { createPictures } from '../tools/screenshots/pictures.js';
+import { getEditorAddress } from '../tools/screenshots/addresses.js';
 import { getToolList, setToolOn } from '../tools/tool-list.js';
 import { createElement, createStone } from '../ui/elements.js';
 import {
@@ -99,24 +101,16 @@ function createRecentSection( signal ) {
         'No screenshots yet. Open the page you want to keep, then choose Capture in the popup.'
     ] } );
     let shownKey = null;
-    let imageUrls = [];
+    const createPicture = createPictures( signal );
 
-    function releaseImages() {
-        for ( const url of imageUrls ) URL.revokeObjectURL( url );
-        imageUrls = [];
-    }
-    signal.addEventListener( 'abort', releaseImages, { once: true } );
-
-    function createShot( { id, title, createdAt, thumbnailBlob, originalBlob } ) {
-        const href = chrome.runtime.getURL( `src/screenshot-review.html?id=${encodeURIComponent( id )}` );
-        const imageUrl = URL.createObjectURL( thumbnailBlob || originalBlob );
-        imageUrls.push( imageUrl );
+    function createShot( item ) {
+        const { id, title, createdAt } = item;
         return createElement( 'li', {
             children: [ createElement( 'a', {
                 className: 'shot',
-                attributes: { href, target: '_blank' },
+                attributes: { href: getEditorAddress( id ) },
                 children: [
-                    createElement( 'img', { attributes: { src: imageUrl, alt: '' } } ),
+                    createPicture( item ),
                     createElement( 'b', { className: 'cut', attributes: { title }, children: [ title ] } ),
                     createElement( 'span', { className: 'small muted', children: [ formatCaptureDate( createdAt ) ] } )
                 ]
@@ -130,17 +124,16 @@ function createRecentSection( signal ) {
             .slice( 0, RECENT_COUNT );
         if ( signal.aborted ) return;
 
-        const key = JSON.stringify( items.map( item => [ item.id, item.title, item.updatedAt, item.thumbnailBytes ] ) );
+        const key = JSON.stringify( items.map( item => [ item.id, item.title, item.updatedAt ] ) );
         if ( key === shownKey ) return;
         shownKey = key;
-        releaseImages();
         list.replaceChildren( ...items.map( createShot ) );
         list.hidden = items.length === 0;
         empty.hidden = items.length > 0;
     }
 
     const openLibrary = createElement( 'a', {
-        attributes: { href: chrome.runtime.getURL( 'src/screenshot-library.html' ), target: '_blank' },
+        attributes: { href: '#/screenshots' },
         children: [ 'Open library' ]
     } );
     const element = createSection( { title: 'Recent screenshots', action: openLibrary, children: [ list, empty ] } );

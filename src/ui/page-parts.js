@@ -101,7 +101,11 @@ export function replaceRows( list, rows ) {
     const focusedKey = focused?.closest( '[data-key]' )?.dataset.key;
     const focusedName = focused && getControlName( focused );
     list.replaceChildren( ...rows );
-    if ( !focused || focused.isConnected ) return;
+    if ( !focused ) return;
+    if ( focused.isConnected ) {
+        focused.focus();
+        return;
+    }
 
     const row = rows.find( candidate => focusedKey !== undefined && candidate.dataset.key === focusedKey );
     const controls = row ? [ ...row.querySelectorAll( 'button, a, input' ) ] : [];

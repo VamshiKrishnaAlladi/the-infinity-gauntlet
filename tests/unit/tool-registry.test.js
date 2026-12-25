@@ -6,7 +6,7 @@ const { describeBlockList } = require( '../../src/tools/blocking/entries' );
 const { describeSitePreference } = require( '../../src/tools/appearance' );
 const { describeAllSites } = require( '../../src/tools/appearance/settings' );
 const { describeLibrary } = require( '../../src/tools/screenshots' );
-const { formatSize } = require( '../../src/tools/screenshots/page' );
+const { formatSize } = require( '../../src/tools/screenshots/usage' );
 const { describeFeatures } = require( '../../src/tools/youtube' );
 
 const ROOT = path.join( __dirname, '../..' );
@@ -34,7 +34,8 @@ describe( 'Tool registry', () => {
     it( 'should give every tool a description, a status and a page', () => {
         for ( const tool of TOOLS ) {
             expect( tool.description ).toMatch( /\.$/ );
-            expect( [ typeof tool.describeStatus, typeof tool.mountPage ] ).toEqual( [ 'function', 'function' ] );
+            expect( typeof tool.describeStatus ).toBe( 'function' );
+            for ( const page of tool.tabs || [ tool ] ) expect( typeof page.mountPage ).toBe( 'function' );
         }
     } );
 

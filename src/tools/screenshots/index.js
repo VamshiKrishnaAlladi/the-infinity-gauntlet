@@ -3,7 +3,10 @@ import '../../utils/ui-helpers.js';
 import { createButton, createOpenLink, createSplitButton } from '../../ui/controls.js';
 import { createElement } from '../../ui/elements.js';
 import { requestFromWorker } from '../worker-request.js';
-import { describeStatus, mountPage } from './page.js';
+import { mountLibrary } from './library.js';
+import { mountOptions } from './options.js';
+import { CAPTURE_MODES, readScreenshotSettings } from './settings.js';
+import { describeStatus } from './usage.js';
 
 const screenshotStore = globalThis.InfinityGauntletScreenshotStore;
 const { sendMessageWithRetry } = window.URLBlockerUI;
@@ -30,18 +33,14 @@ function isAboutThisPage( captureStatus, context ) {
     return captureStatus.tabId === context.tabId && captureStatus.url === context.url;
 }
 
-function showCaptureButton( view, libraryStatus, startCapture ) {
-    const captureFullPage = () => startCapture( 'full-page' );
+function showCaptureButton( view, { libraryStatus, captureMode, startCapture } ) {
     view.render( {
         status: libraryStatus,
         control: createSplitButton( {
             label: 'Capture',
-            onClick: captureFullPage,
+            onClick: () => startCapture( captureMode ),
             menuLabel: 'More ways to capture',
-            items: [
-                { label: 'Full page', hint: 'Scrolls and joins the whole page', onSelect: captureFullPage },
-                { label: 'Visible area', hint: 'Only what you see now', onSelect: () => startCapture( 'visible-area' ) }
-            ]
+            items: CAPTURE_MODES.map( ( { value, label, hint } ) => ( { label, hint, onSelect: () => startCapture( value ) } ) )
         } ),
         progress: null
     } );
@@ -81,6 +80,7 @@ async function mountPopupRow( view, context ) {
         return;
     }
 
+    const { captureMode } = await readScreenshotSettings();
     let cancelButton = null;
 
     // The outcome arrives as a stored status, so the row is the same if the popup is closed and opened again.
@@ -116,7 +116,7 @@ async function mountPopupRow( view, context ) {
         if ( captureStatus && isAboutThisPage( captureStatus, context ) ) {
             showFailure( view, captureStatus, startCapture );
         } else {
-            showCaptureButton( view, libraryStatus, startCapture );
+            showCaptureButton( view, { libraryStatus, captureMode, startCapture } );
         }
     }
 
@@ -136,10 +136,14 @@ export const screenshots = {
     name: 'Screenshots',
     stone: 'turquoise',
     shapes: '<path class="faint" d="M8.500 4.500h7L17.300 7H20a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h2.700z"/><circle class="solid" cx="12" cy="13" r="3" stroke="none"/>',
-    page: 'src/screenshot-library.html',
+    page: 'src/main.html#/screenshots',
     description: 'Capture pages, hide private details and keep them on this computer.',
     isAvailable: () => true,
     mountPopupRow,
     describeStatus,
-    mountPage
+    isWide: true,
+    tabs: [
+        { id: 'library', name: 'Library', mountPage: mountLibrary },
+        { id: 'options', name: 'Options', mountPage: mountOptions }
+    ]
 };

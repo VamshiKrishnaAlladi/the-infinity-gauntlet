@@ -1,4 +1,5 @@
 const {
+    SCREENSHOT_MISSING,
     __clearMemoryScreenshotLibrary,
     countScreenshotLibraryItems,
     createScreenshotLibraryItem,
@@ -6,6 +7,7 @@ const {
     getScreenshotLibraryItem,
     getScreenshotLibraryUsage,
     listScreenshotLibraryItems,
+    saveScreenshotThumbnail,
     updateScreenshotLibraryItem
 } = require( '../../src/screenshot-store' );
 
@@ -109,6 +111,28 @@ describe( 'Screenshot Store Library', () => {
 
         await deleteScreenshotLibraryItem( 'shot-1' );
         await expect( getScreenshotLibraryItem( 'shot-1' ) ).resolves.toBeNull();
+    } );
+
+    it( 'should know whether the small picture shows the saved edits', async () => {
+        const picture = new Blob( [ 'thumb' ], { type: 'image/png' } );
+        const isCurrent = async () => ( await getScreenshotLibraryItem( 'shot-1' ) ).isThumbnailCurrent;
+        await createScreenshotLibraryItem( { id: 'shot-1', title: 'One', dataUrl: 'data:image/png;base64,test', createdAt: 1000 } );
+        expect( await isCurrent() ).toBe( false );
+
+        await saveScreenshotThumbnail( 'shot-1', { thumbnailBlob: picture, updatedAt: 1000 } );
+        expect( await isCurrent() ).toBe( true );
+        await updateScreenshotLibraryItem( 'shot-1', { edits: [], updatedAt: 2000 } );
+        expect( await isCurrent() ).toBe( false );
+
+        await saveScreenshotThumbnail( 'shot-1', { thumbnailBlob: picture, updatedAt: 1000 } );
+        expect( await isCurrent() ).toBe( false );
+        await updateScreenshotLibraryItem( 'shot-1', { edits: [], thumbnailBlob: picture } );
+        expect( await isCurrent() ).toBe( true );
+    } );
+
+    it( 'should say when an updated screenshot is no longer there', async () => {
+        await expect( updateScreenshotLibraryItem( 'gone', { title: 'New' } ) ).rejects.toMatchObject( { code: SCREENSHOT_MISSING } );
+        await expect( saveScreenshotThumbnail( 'gone', { updatedAt: 1 } ) ).resolves.toBeUndefined();
     } );
 
     it( 'should estimate library usage', async () => {

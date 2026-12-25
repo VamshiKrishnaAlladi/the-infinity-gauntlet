@@ -1,4 +1,5 @@
 const { BODY, createExtension, settle } = require( '../helpers/main-page' );
+const { installCanvas } = require( '../helpers/canvas' );
 
 const minutes = count => count * 60000;
 
@@ -60,6 +61,7 @@ describe( 'Main page', () => {
             } );
         }
         jest.spyOn( console, 'error' ).mockImplementation( () => { } );
+        installCanvas();
         window.scrollTo = jest.fn();
         URL.createObjectURL = jest.fn( () => 'blob:picture' );
         URL.revokeObjectURL = jest.fn();
@@ -209,6 +211,7 @@ describe( 'Main page', () => {
             const shots = [ ...document.querySelectorAll( '.shot' ) ];
             expect( shots.map( shot => shot.querySelector( 'b' ).textContent ) ).toEqual( [ '<b>Day 4</b>', '<b>Day 3</b>', '<b>Day 2</b>' ] );
             expect( shots[ 0 ].getAttribute( 'href' ) ).toBe( 'chrome-extension://test/src/screenshot-review.html?id=shot-4' );
+            expect( byText( 'main a', 'Open library' ).getAttribute( 'href' ) ).toBe( '#/screenshots' );
         } );
     } );
 
@@ -394,14 +397,6 @@ describe( 'Main page', () => {
             await openMainPage( { hash: '#/youtube' } );
             extension.write( extension.state.synced, 'sync', { youtubeHideShorts: false } );
             expect( named( 'Hide Shorts on the Home page' ).checked ).toBe( false );
-        } );
-    } );
-
-    describe( 'Screenshots', () => {
-        it( 'should lead to the library', async () => {
-            await openMainPage( { hash: '#/screenshots' } );
-            expect( byText( 'main a', 'Open library' ).getAttribute( 'href' ) )
-                .toBe( 'chrome-extension://test/src/screenshot-library.html' );
         } );
     } );
 

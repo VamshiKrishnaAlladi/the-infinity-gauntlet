@@ -1,401 +1,415 @@
-const {
-    showError,
-    clearError,
-    blockUrl,
-    updateBlockScope,
-    captureFullPageScreenshot,
-    getCurrentUrl,
-    initializeDarkModeToggle,
-    toggleActivePageDarkMode,
-    applyInjectedDarkMode,
-    getInjectedDarkModeState,
-    DARK_MODE_STYLE_ID,
-    DARK_MODE_ATTRIBUTE,
-    openSettings
-} = require( '../../src/popup' );
+const fs = require( 'fs' );
+const path = require( 'path' );
 
-describe( 'Popup UI Module', () => {
-    let urlInput;
-    let blockButton;
-    let pageOnlyToggle;
-    let screenshotButton;
-    let screenshotStatus;
-    let errorMessage;
-    let settingsLink;
-    let darkModeToggle;
-    let darkModeLabel;
-    let darkModeStatus;
+const POPUP_BODY = fs.readFileSync( path.join( __dirname, '../../src/popup.html' ), 'utf8' )
+    .match( /<body>([\s\S]*)<\/body>/ )[ 1 ]
+    .replace( /<script[\s\S]*<\/script>/, '' );
+const ARTICLE = { id: 7, url: 'https://en.wikipedia.org/wiki/Gauntlet#History', title: 'Gauntlet (glove)' };
+const REDDIT = { id: 7, url: 'https://www.reddit.com/r/all', title: 'All' };
+const YOUTUBE = { id: 7, url: 'https://www.youtube.com/', title: 'Home' };
+const BLOCKED_REDDIT = {
+    id: 7,
+    url: `chrome-extension://test/src/blocked.html?url=${encodeURIComponent( REDDIT.url )}`,
+    title: 'URL Blocked'
+};
+const FREE = { success: true, matches: [], bypass: null, undo: null };
 
-    function setupDOM() {
-        urlInput = document.createElement( 'input' );
-        urlInput.id = 'url-input';
-        urlInput.type = 'text';
+describe( 'Popup', () => {
+    let popup;
+    let tab;
+    let synced;
+    let session;
+    let answers;
 
-        blockButton = document.createElement( 'button' );
-        blockButton.id = 'block-button';
-        blockButton.textContent = 'Block Site';
+    // Lets every pending promise settle, including the retry-free message round trips.
+    const settle = async () => { for ( let turn = 0; turn < 30; turn++ ) await Promise.resolve(); };
 
-        pageOnlyToggle = document.createElement( 'input' );
-        pageOnlyToggle.id = 'page-only-toggle';
-        pageOnlyToggle.type = 'checkbox';
-
-        screenshotButton = document.createElement( 'button' );
-        screenshotButton.id = 'screenshot-button';
-        screenshotButton.textContent = 'Capture Full Page';
-
-        screenshotStatus = document.createElement( 'p' );
-        screenshotStatus.id = 'screenshot-status';
-
-        errorMessage = document.createElement( 'div' );
-        errorMessage.id = 'error-message';
-        errorMessage.className = 'error-message';
-
-        settingsLink = document.createElement( 'a' );
-        settingsLink.id = 'settings-link';
-        settingsLink.href = '#';
-
-        darkModeToggle = document.createElement( 'button' );
-        darkModeToggle.id = 'dark-mode-toggle';
-        darkModeToggle.setAttribute( 'aria-pressed', 'false' );
-
-        darkModeLabel = document.createElement( 'span' );
-        darkModeLabel.id = 'dark-mode-label';
-        darkModeLabel.textContent = 'Darken Page';
-        darkModeToggle.appendChild( darkModeLabel );
-
-        darkModeStatus = document.createElement( 'p' );
-        darkModeStatus.id = 'dark-mode-status';
-
-        document.body.appendChild( urlInput );
-        document.body.appendChild( pageOnlyToggle );
-        document.body.appendChild( blockButton );
-        document.body.appendChild( screenshotButton );
-        document.body.appendChild( screenshotStatus );
-        document.body.appendChild( errorMessage );
-        document.body.appendChild( settingsLink );
-        document.body.appendChild( darkModeToggle );
-        document.body.appendChild( darkModeStatus );
+    function mockStorage() {
+        const read = store => async keys => Object.fromEntries(
+            keys.filter( key => key in store ).map( key => [ key, store[ key ] ] )
+        );
+        chrome.storage.sync.get.mockImplementation( read( synced ) );
+        chrome.storage.session.get.mockImplementation( read( session ) );
+        chrome.storage.sync.set.mockImplementation( async changes => { Object.assign( synced, changes ); } );
+        chrome.storage.sync.remove.mockImplementation( async key => { delete synced[ key ]; } );
     }
 
-    function cleanupDOM() {
-        document.body.innerHTML = '';
+    async function openPopup( activeTab ) {
+        tab = activeTab;
+        document.body.innerHTML = POPUP_BODY;
+        jest.isolateModules( () => {
+            popup = require( '../../src/popup' );
+        } );
+        await settle();
+    }
+
+    const getRow = name => document.querySelector( `.trow[aria-label="${name}"]` );
+    const getRowNames = () => [ ...document.querySelectorAll( '.trow' ) ].map( row => row.getAttribute( 'aria-label' ) );
+    const getStatus = name => getRow( name ).querySelector( '.status' ).textContent;
+    const getButton = ( name, label ) => [ ...getRow( name ).querySelectorAll( 'button' ) ]
+        .find( button => button.textContent.startsWith( label ) );
+    const getSentMessages = () => chrome.runtime.sendMessage.mock.calls.map( ( [ message ] ) => message );
+
+    async function click( element ) {
+        element.focus();
+        element.click();
+        await settle();
+    }
+
+    async function changeCaptureStatus( captureStatus ) {
+        const calls = chrome.storage.onChanged.addListener.mock.calls;
+        calls.at( -1 )[ 0 ]( { captureStatus: { newValue: captureStatus } }, 'session' );
+        await settle();
     }
 
     beforeEach( () => {
-        setupDOM();
-        jest.clearAllMocks();
+        jest.useFakeTimers( { doNotFake: [ 'queueMicrotask' ] } );
+        jest.setSystemTime( new Date( 2026, 0, 1, 12, 0 ) );
+        jest.spyOn( console, 'error' ).mockImplementation( () => { } );
+        synced = { darkModeScheduleEnabled: true, darkModeStartTime: '19:00', darkModeEndTime: '07:00' };
+        session = {};
+        mockStorage();
+        answers = { getBlockingStatus: FREE, getBlockedUrls: { success: true, urls: [ 'a.com', 'page:https://b.com/x' ] } };
+        chrome.runtime.sendMessage.mockImplementation( async ( { type } ) => answers[ type ] ?? { success: true } );
+        chrome.tabs.query.mockImplementation( async () => [ tab ] );
+        chrome.scripting.executeScript.mockResolvedValue( [ { result: true } ] );
     } );
 
     afterEach( () => {
-        cleanupDOM();
+        jest.useRealTimers();
+        jest.restoreAllMocks();
+        document.body.innerHTML = '';
     } );
 
-    describe( 'Error Message Display', () => {
-        it( 'should display error message text', () => {
-            showError( 'Please enter a URL to block' );
+    describe( 'on each kind of page', () => {
+        it( 'should show one row per tool that works on a website', async () => {
+            await openPopup( ARTICLE );
 
-            expect( errorMessage.textContent ).toBe( 'Please enter a URL to block' );
+            expect( document.querySelector( 'h1' ).textContent ).toBe( 'en.wikipedia.org' );
+            expect( document.querySelector( 'header p' ).textContent ).toBe( 'Gauntlet (glove)' );
+            expect( getRowNames() ).toEqual( [ 'Blocking', 'Appearance', 'Screenshots' ] );
+            expect( getRowNames().map( getStatus ) ).toEqual( [ 'Not blocked', 'Dark from 7 PM', 'No screenshots yet' ] );
         } );
 
-        it( 'should add visible class to error message', () => {
-            showError( 'Test error' );
+        it( 'should show every tool with an Open link on a browser page', async () => {
+            await openPopup( { id: 7, url: 'chrome://extensions/' } );
 
-            expect( errorMessage.classList.contains( 'visible' ) ).toBe( true );
+            expect( document.querySelector( 'h1' ).textContent ).toBe( 'Browser page' );
+            expect( getRowNames().map( getStatus ) ).toEqual( [
+                '1 site, 1 page blocked', 'Dark from 7 PM to 7 AM', 'No screenshots yet', 'No Shorts, mini player on'
+            ] );
+            expect( [ ...document.querySelectorAll( '.ctl a' ) ].map( link => link.getAttribute( 'href' ) ) ).toEqual( [
+                'chrome-extension://test/src/settings.html#blocking',
+                'chrome-extension://test/src/settings.html#appearance',
+                'chrome-extension://test/src/screenshot-library.html',
+                'chrome-extension://test/src/settings.html#youtube'
+            ] );
+            expect( document.querySelectorAll( '.trow button' ) ).toHaveLength( 0 );
         } );
 
-        it( 'should clear error message', () => {
-            showError( 'Some error' );
-            clearError();
+        it( 'should show the page and placeholder rows before the details arrive', async () => {
+            answers.getBlockingStatus = new Promise( () => { } );
+            await openPopup( ARTICLE );
 
-            expect( errorMessage.classList.contains( 'visible' ) ).toBe( false );
-        } );
-    } );
-
-    describe( 'Block URL Functionality', () => {
-        it( 'should show error for empty URL input', async () => {
-            urlInput.value = '';
-
-            await blockUrl();
-
-            expect( errorMessage.textContent ).toBe( 'Please enter a URL to block' );
-            expect( errorMessage.classList.contains( 'visible' ) ).toBe( true );
+            expect( document.querySelector( 'h1' ).textContent ).toBe( 'en.wikipedia.org' );
+            expect( getRow( 'Blocking' ).querySelectorAll( '.skeleton' ) ).toHaveLength( 2 );
         } );
 
-        it( 'should show error for whitespace-only URL input', async () => {
-            urlInput.value = '   ';
+        it( 'should keep the other tools working when one cannot load', async () => {
+            answers.getBlockingStatus = { success: false, error: 'Worker is gone' };
+            await openPopup( ARTICLE );
 
-            await blockUrl();
+            expect( getRow( 'Blocking' ).querySelector( '[role="alert"]' ).title ).toBe( 'Worker is gone' );
+            expect( getStatus( 'Appearance' ) ).toBe( 'Dark from 7 PM' );
 
-            expect( errorMessage.textContent ).toBe( 'Please enter a URL to block' );
-            expect( errorMessage.classList.contains( 'visible' ) ).toBe( true );
+            answers.getBlockingStatus = FREE;
+            await click( getButton( 'Blocking', 'Try again' ) );
+            expect( getStatus( 'Blocking' ) ).toBe( 'Not blocked' );
         } );
 
-        it( 'should send message to service worker with URL', async () => {
-            urlInput.value = 'youtube.com';
-
-            chrome.runtime.sendMessage.mockResolvedValue( {
-                success: true
-            } );
-
-            await blockUrl();
-
-            expect( chrome.runtime.sendMessage ).toHaveBeenCalledWith( {
-                type: 'addUrl',
-                url: 'youtube.com'
-            } );
+        it( 'should never treat a page title as markup', async () => {
+            await openPopup( { ...ARTICLE, title: '<img src=x onerror=alert(1)>' } );
+            expect( document.querySelector( 'header img' ) ).toBeNull();
         } );
 
-        it( 'should block the whole site when a full address is entered', async () => {
-            urlInput.value = 'https://www.youtube.com/watch?v=123';
-            chrome.runtime.sendMessage.mockResolvedValue( { success: true } );
+        it( 'should follow the tab when it goes to another page', async () => {
+            await openPopup( ARTICLE );
+            tab = YOUTUBE;
+            popup.handleTabUpdated( 99, { url: YOUTUBE.url } );
+            await settle();
+            expect( getRowNames() ).not.toContain( 'YouTube' );
 
-            await blockUrl();
-
-            expect( chrome.runtime.sendMessage ).toHaveBeenCalledWith( { type: 'addUrl', url: 'youtube.com' } );
+            popup.handleTabUpdated( 7, { url: YOUTUBE.url } );
+            await settle();
+            expect( getRowNames() ).toContain( 'YouTube' );
         } );
 
-        it( 'should keep a section typed without a scheme', async () => {
-            urlInput.value = 'youtube.com/shorts';
-            chrome.runtime.sendMessage.mockResolvedValue( { success: true } );
-
-            await blockUrl();
-
-            expect( chrome.runtime.sendMessage ).toHaveBeenCalledWith( { type: 'addUrl', url: 'youtube.com/shorts' } );
-        } );
-
-        it( 'should block only the current page when that option is on', async () => {
-            chrome.tabs.query.mockResolvedValue( [ { url: 'https://www.youtube.com/watch?v=123#comments' } ] );
-            chrome.runtime.sendMessage.mockResolvedValue( { success: true } );
-            await getCurrentUrl();
-
-            pageOnlyToggle.checked = true;
-            updateBlockScope();
-            expect( urlInput.value ).toBe( 'https://www.youtube.com/watch?v=123' );
-            expect( blockButton.textContent ).toBe( 'Block Page' );
-
-            await blockUrl();
-            expect( chrome.runtime.sendMessage ).toHaveBeenCalledWith( {
-                type: 'addUrl',
-                url: 'page:https://www.youtube.com/watch?v=123'
-            } );
-            expect( blockButton.textContent ).toBe( '✓ Page Blocked!' );
-        } );
-
-        it( 'should return to the whole site when the page option is turned off', async () => {
-            chrome.tabs.query.mockResolvedValue( [ { url: 'https://www.youtube.com/watch?v=123' } ] );
-            await getCurrentUrl();
-
-            pageOnlyToggle.checked = true;
-            updateBlockScope();
-            pageOnlyToggle.checked = false;
-            updateBlockScope();
-
-            expect( urlInput.value ).toBe( 'youtube.com' );
-            expect( blockButton.textContent ).toBe( 'Block Site' );
-        } );
-
-        it( 'should not overwrite an edited address when the page option changes', async () => {
-            chrome.tabs.query.mockResolvedValue( [ { url: 'https://www.youtube.com/watch?v=123' } ] );
-            await getCurrentUrl();
-
-            urlInput.value = 'example.com/news';
-            pageOnlyToggle.checked = true;
-            updateBlockScope();
-
-            expect( urlInput.value ).toBe( 'example.com/news' );
-        } );
-
-        it( 'should reject a page address that cannot be parsed', async () => {
-            urlInput.value = 'not a url';
-            pageOnlyToggle.checked = true;
-
-            await blockUrl();
-
-            expect( errorMessage.textContent ).toBe( 'Please enter a valid URL' );
-            expect( chrome.runtime.sendMessage ).not.toHaveBeenCalled();
-        } );
-
-        it( 'should handle successful URL blocking', async () => {
-            urlInput.value = 'youtube.com';
-            blockButton.textContent = 'Block Site';
-
-            chrome.runtime.sendMessage.mockResolvedValue( {
-                success: true
-            } );
-
-            // Mock window.close
-            global.window.close = jest.fn();
-
-            await blockUrl();
-
-            expect( blockButton.textContent ).toBe( '✓ Site Blocked!' );
-        } );
-
-        it( 'should handle blocking failure', async () => {
-            urlInput.value = 'youtube.com';
-
-            chrome.runtime.sendMessage.mockResolvedValue( {
-                success: false,
-                error: 'Storage error'
-            } );
-
-            await blockUrl();
-
-            expect( errorMessage.textContent ).toBe( 'Storage error' );
-            expect( errorMessage.classList.contains( 'visible' ) ).toBe( true );
+        it( 'should update the title without disturbing an open menu', async () => {
+            await openPopup( ARTICLE );
+            await click( getRow( 'Blocking' ).querySelector( '[aria-haspopup]' ) );
+            popup.handleTabUpdated( 7, { title: 'New title' } );
+            await settle();
+            expect( document.querySelector( 'header p' ).textContent ).toBe( 'New title' );
+            expect( getRow( 'Blocking' ).querySelector( '.menu' ).hidden ).toBe( false );
         } );
     } );
 
-    describe( 'Get Current URL Functionality', () => {
-        it( 'should populate input with the site of the current tab', async () => {
-            chrome.tabs.query.mockResolvedValue( [
-                { url: 'https://youtube.com/watch?v=123' }
-            ] );
-
-            await getCurrentUrl();
-
-            expect( urlInput.value ).toBe( 'youtube.com' );
+    describe( 'Blocking', () => {
+        it( 'should block the whole site with the main button', async () => {
+            await openPopup( REDDIT );
+            await click( getButton( 'Blocking', 'Block site' ) );
+            expect( getSentMessages() ).toContainEqual( { type: 'blockFromTab', url: 'reddit.com', tabUrl: REDDIT.url } );
         } );
 
-        it( 'should show error for chrome:// URLs', async () => {
-            chrome.tabs.query.mockResolvedValue( [
-                { url: 'chrome://extensions' }
-            ] );
+        it( 'should block only this page from the menu', async () => {
+            await openPopup( ARTICLE );
+            await click( getRow( 'Blocking' ).querySelector( '[aria-haspopup]' ) );
+            expect( getButton( 'Blocking', 'Whole site' ).textContent ).toContain( 'en.wikipedia.org and its subdomains' );
+            expect( getButton( 'Blocking', 'Only this page' ).textContent ).toContain( 'en.wikipedia.org/wiki/Gauntlet' );
 
-            await getCurrentUrl();
-
-            expect( errorMessage.textContent ).toBe( 'Cannot block browser pages' );
+            await click( getButton( 'Blocking', 'Only this page' ) );
+            expect( getSentMessages() ).toContainEqual( {
+                type: 'blockFromTab', url: 'page:https://en.wikipedia.org/wiki/Gauntlet', tabUrl: ARTICLE.url
+            } );
         } );
 
-        it( 'should show error for extension URLs', async () => {
-            chrome.tabs.query.mockResolvedValue( [
-                { url: 'chrome-extension://abc123/popup.html' }
-            ] );
-
-            await getCurrentUrl();
-
-            expect( errorMessage.textContent ).toBe( 'Cannot block browser pages' );
+        it( 'should explain a failed block and allow another try', async () => {
+            await openPopup( REDDIT );
+            answers.blockFromTab = { success: false, error: 'Storage full' };
+            await click( getButton( 'Blocking', 'Block site' ) );
+            expect( getRow( 'Blocking' ).querySelector( '[role="alert"]' ).title ).toBe( 'Storage full' );
+            expect( getButton( 'Blocking', 'Block site' ).disabled ).toBe( false );
         } );
 
-        it( 'should show error when no tab URL available', async () => {
-            chrome.tabs.query.mockResolvedValue( [ {} ] );
+        it( 'should count down the undo, then show the site as blocked', async () => {
+            const undo = { entry: 'reddit.com', expiresAt: Date.now() + 10000 };
+            answers.getBlockingStatus = { ...FREE, matches: [ 'reddit.com' ], undo };
+            await openPopup( BLOCKED_REDDIT );
+            expect( getStatus( 'Blocking' ) ).toBe( 'Blocked just now' );
+            expect( getButton( 'Blocking', 'Undo' ).textContent ).toBe( 'Undo10' );
 
-            await getCurrentUrl();
+            jest.advanceTimersByTime( 1000 );
+            expect( getButton( 'Blocking', 'Undo' ).textContent ).toBe( 'Undo9' );
 
-            expect( errorMessage.textContent ).toBe( 'Could not get current tab URL' );
+            answers.getBlockingStatus = { ...FREE, matches: [ 'reddit.com' ] };
+            jest.advanceTimersByTime( 9000 );
+            await settle();
+            expect( getStatus( 'Blocking' ) ).toBe( 'Whole site blocked' );
+        } );
+
+        it( 'should undo the entry that was just added', async () => {
+            answers.getBlockingStatus = {
+                ...FREE,
+                matches: [ 'reddit.com' ],
+                undo: { entry: 'reddit.com', expiresAt: Date.now() + 10000 }
+            };
+            await openPopup( BLOCKED_REDDIT );
+            await click( getButton( 'Blocking', 'Undo' ) );
+            expect( getSentMessages() ).toContainEqual( { type: 'undoBlock', url: 'reddit.com' } );
+        } );
+
+        it( 'should offer no way past a block, and no capture, on a blocked site', async () => {
+            answers.getBlockingStatus = { ...FREE, matches: [ 'reddit.com' ] };
+            await openPopup( BLOCKED_REDDIT );
+
+            expect( document.querySelector( 'h1' ).textContent ).toBe( 'reddit.com' );
+            expect( document.querySelector( 'header p' ).textContent ).toBe( 'Blocked page' );
+            expect( getRow( 'Blocking' ).querySelector( '.ctl' ).textContent ).toBe( 'Open' );
+            expect( getRow( 'Screenshots' ).querySelector( '.ctl' ).textContent ).toBe( 'Open' );
+        } );
+
+        it( 'should show the time left while a site is allowed, and end it', async () => {
+            answers.getBlockingStatus = {
+                ...FREE,
+                matches: [ 'reddit.com' ],
+                bypass: { expiresAt: Date.now() + 522000, durationMs: 900000 }
+            };
+            await openPopup( REDDIT );
+            expect( getStatus( 'Blocking' ) ).toBe( 'Allowed for 8:42 more' );
+            expect( getRow( 'Blocking' ).querySelector( '[role="progressbar"] i' ).style.width ).toBe( '58%' );
+
+            jest.advanceTimersByTime( 1000 );
+            expect( getStatus( 'Blocking' ) ).toBe( 'Allowed for 8:41 more' );
+
+            await click( getButton( 'Blocking', 'End now' ) );
+            expect( getSentMessages() ).toContainEqual( { type: 'endBypass', url: REDDIT.url } );
+        } );
+
+        it( 'should end access when the time runs out while the popup is open', async () => {
+            answers.getBlockingStatus = {
+                ...FREE,
+                matches: [ 'reddit.com' ],
+                bypass: { expiresAt: Date.now() + 1000, durationMs: 300000 }
+            };
+            await openPopup( REDDIT );
+            answers.getBlockingStatus = { ...FREE, matches: [ 'reddit.com' ] };
+            jest.advanceTimersByTime( 1000 );
+            await settle();
+
+            expect( getSentMessages() ).toContainEqual( { type: 'endBypass', url: REDDIT.url } );
+            expect( getStatus( 'Blocking' ) ).toBe( 'Whole site blocked' );
+            expect( getRow( 'Blocking' ).querySelector( '.bar' ) ).toBeNull();
         } );
     } );
 
-    describe( 'Full Page Screenshot Functionality', () => {
-        it( 'should send screenshot message to service worker', async () => {
-            chrome.runtime.sendMessage.mockResolvedValue( {
-                success: true
-            } );
+    describe( 'Appearance', () => {
+        const getPressed = () => getRow( 'Appearance' ).querySelector( '[aria-pressed="true"]' ).textContent;
 
-            await captureFullPageScreenshot();
+        it( 'should remember On and Off for the site, and forget it on Auto', async () => {
+            await openPopup( REDDIT );
+            expect( getPressed() ).toBe( 'Auto' );
 
-            expect( chrome.runtime.sendMessage ).toHaveBeenCalledWith( {
-                type: 'captureScreenshot', mode: 'full-page'
-            } );
+            await click( getButton( 'Appearance', 'On' ) );
+            expect( synced[ 'darkModeSite:reddit.com' ] ).toBe( 'on' );
+            expect( [ getPressed(), getStatus( 'Appearance' ) ] ).toEqual( [ 'On', 'Always dark here' ] );
+
+            await click( getButton( 'Appearance', 'Off' ) );
+            expect( synced[ 'darkModeSite:reddit.com' ] ).toBe( 'off' );
+
+            await click( getButton( 'Appearance', 'Auto' ) );
+            expect( synced ).not.toHaveProperty( 'darkModeSite:reddit.com' );
+            expect( getStatus( 'Appearance' ) ).toBe( 'Dark from 7 PM' );
         } );
 
-        it( 'should show status when screenshot succeeds', async () => {
-            chrome.runtime.sendMessage.mockResolvedValue( {
-                success: true
-            } );
-
-            await captureFullPageScreenshot();
-
-            expect( screenshotStatus.textContent ).toBe( 'Screenshot opened for review.' );
-            expect( screenshotButton.disabled ).toBe( false );
-        } );
-
-        it( 'should show service worker error when screenshot fails', async () => {
-            chrome.runtime.sendMessage.mockResolvedValue( {
-                success: false,
-                error: 'Cannot capture browser pages'
-            } );
-
-            await captureFullPageScreenshot();
-
-            expect( errorMessage.textContent ).toBe( 'Cannot capture browser pages' );
-            expect( errorMessage.classList.contains( 'visible' ) ).toBe( true );
-            expect( screenshotButton.disabled ).toBe( false );
-        } );
-    } );
-
-    describe( 'Page Dark Mode', () => {
-        it( 'should add and remove only the extension-owned dark mode style', () => {
-            expect( applyInjectedDarkMode(
-                DARK_MODE_STYLE_ID,
-                'html { filter: invert(1); }',
-                DARK_MODE_ATTRIBUTE,
-                true
-            ) ).toBe( true );
-            expect( getInjectedDarkModeState( DARK_MODE_STYLE_ID, DARK_MODE_ATTRIBUTE ) ).toBe( true );
-            expect( document.getElementById( DARK_MODE_STYLE_ID ).textContent ).toContain( 'invert(1)' );
-
-            expect( applyInjectedDarkMode(
-                DARK_MODE_STYLE_ID,
-                '',
-                DARK_MODE_ATTRIBUTE,
-                false
-            ) ).toBe( false );
-            expect( getInjectedDarkModeState( DARK_MODE_STYLE_ID, DARK_MODE_ATTRIBUTE ) ).toBe( false );
-            expect( document.getElementById( DARK_MODE_STYLE_ID ) ).toBeNull();
-        } );
-
-        it( 'should detect the active page dark mode state', async () => {
-            chrome.tabs.query.mockResolvedValue( [
-                { id: 17, url: 'https://example.com' }
-            ] );
-            chrome.scripting.executeScript.mockResolvedValue( [ { result: true } ] );
-
-            await initializeDarkModeToggle();
-
-            expect( darkModeToggle.getAttribute( 'aria-pressed' ) ).toBe( 'true' );
-            expect( darkModeLabel.textContent ).toBe( 'Restore Page' );
-            expect( darkModeToggle.classList.contains( 'active' ) ).toBe( true );
-        } );
-
-        it( 'should darken and then restore the active page', async () => {
-            chrome.tabs.query.mockResolvedValue( [
-                { id: 23, url: 'https://example.com' }
-            ] );
-            chrome.scripting.executeScript
-                .mockResolvedValueOnce( [ { result: true } ] )
-                .mockResolvedValueOnce( [ { result: false } ] );
-
-            await toggleActivePageDarkMode();
-
+        it( 'should add the script to a tab that was open before the extension loaded', async () => {
+            chrome.scripting.executeScript.mockResolvedValue( [ { result: false } ] );
+            await openPopup( REDDIT );
+            await click( getButton( 'Appearance', 'On' ) );
             expect( chrome.scripting.executeScript ).toHaveBeenLastCalledWith( expect.objectContaining( {
-                target: { tabId: 23 },
-                args: expect.arrayContaining( [ true ] )
+                target: { tabId: 7 },
+                files: [ 'src/dark-mode.js', 'src/dark-mode-content.js' ]
             } ) );
-            expect( darkModeLabel.textContent ).toBe( 'Restore Page' );
-            expect( darkModeStatus.textContent ).toBe( 'Dark mode applied to this page.' );
-
-            await toggleActivePageDarkMode();
-
-            expect( chrome.scripting.executeScript ).toHaveBeenLastCalledWith( expect.objectContaining( {
-                target: { tabId: 23 },
-                args: expect.arrayContaining( [ false ] )
-            } ) );
-            expect( darkModeLabel.textContent ).toBe( 'Darken Page' );
-            expect( darkModeStatus.textContent ).toBe( 'Original page appearance restored.' );
         } );
 
-        it( 'should disable dark mode on restricted browser pages', async () => {
-            chrome.tabs.query.mockResolvedValue( [
-                { id: 31, url: 'chrome://extensions' }
-            ] );
-
-            await initializeDarkModeToggle();
-
-            expect( darkModeToggle.disabled ).toBe( true );
+        it( 'should not touch the blocked page itself', async () => {
+            await openPopup( BLOCKED_REDDIT );
+            await click( getButton( 'Appearance', 'On' ) );
+            expect( synced[ 'darkModeSite:reddit.com' ] ).toBe( 'on' );
             expect( chrome.scripting.executeScript ).not.toHaveBeenCalled();
-            expect( darkModeStatus.textContent ).toBe( 'Dark mode is not available on this page.' );
+        } );
+
+        it( 'should keep the old choice selected when saving fails', async () => {
+            await openPopup( REDDIT );
+            chrome.storage.sync.set.mockRejectedValue( new Error( 'Quota reached' ) );
+            await click( getButton( 'Appearance', 'On' ) );
+            expect( getPressed() ).toBe( 'Auto' );
+            expect( getRow( 'Appearance' ).querySelector( '[role="alert"]' ).title ).toBe( 'Quota reached' );
         } );
     } );
 
+    describe( 'YouTube', () => {
+        it( 'should save each switch and keep the menu open', async () => {
+            await openPopup( YOUTUBE );
+            await click( getButton( 'YouTube', 'Options' ) );
+            await click( getButton( 'YouTube', 'Hide Shorts' ) );
+
+            expect( synced.youtubeHideShorts ).toBe( false );
+            expect( getButton( 'YouTube', 'Hide Shorts' ).getAttribute( 'aria-checked' ) ).toBe( 'false' );
+            expect( getStatus( 'YouTube' ) ).toBe( 'Mini player on' );
+            expect( getRow( 'YouTube' ).querySelector( '.menu' ).hidden ).toBe( false );
+        } );
+
+        it( 'should not untick a switch that could not be saved', async () => {
+            await openPopup( YOUTUBE );
+            chrome.storage.sync.set.mockRejectedValue( new Error( 'Quota reached' ) );
+            await click( getButton( 'YouTube', 'Hide Shorts' ) );
+            expect( getButton( 'YouTube', 'Hide Shorts' ).getAttribute( 'aria-checked' ) ).toBe( 'true' );
+        } );
+    } );
+
+    describe( 'Screenshots', () => {
+        const running = { state: 'running', tabId: 7, phase: 'capturing', position: 5, total: 9 };
+        const failed = {
+            state: 'failed', tabId: 7, url: REDDIT.url, mode: 'visible-area', reason: 'tab-switched', message: 'You switched tabs.'
+        };
+
+        it( 'should capture the full page, or the visible area from the menu', async () => {
+            await openPopup( REDDIT );
+            await click( getButton( 'Screenshots', 'Capture' ) );
+            await click( getButton( 'Screenshots', 'Visible area' ) );
+            expect( getSentMessages().filter( message => message.type === 'captureScreenshot' ) ).toEqual( [
+                { type: 'captureScreenshot', mode: 'full-page' },
+                { type: 'captureScreenshot', mode: 'visible-area' }
+            ] );
+        } );
+
+        it( 'should show a capture that was already running, follow it, and cancel it', async () => {
+            session.captureStatus = running;
+            await openPopup( REDDIT );
+            expect( getStatus( 'Screenshots' ) ).toBe( '5 of 9, stay on this tab' );
+
+            await changeCaptureStatus( { ...running, position: 6 } );
+            expect( getStatus( 'Screenshots' ) ).toBe( '6 of 9, stay on this tab' );
+            expect( getRow( 'Screenshots' ).querySelector( '[role="progressbar"]' ).getAttribute( 'aria-valuenow' ) ).toBe( '6' );
+
+            await click( getButton( 'Screenshots', 'Cancel' ) );
+            expect( getSentMessages() ).toContainEqual( { type: 'cancelCapture' } );
+            await changeCaptureStatus( { ...running, phase: 'cancelling' } );
+            expect( getButton( 'Screenshots', 'Cancel' ).disabled ).toBe( true );
+
+            await changeCaptureStatus( undefined );
+            expect( getButton( 'Screenshots', 'Capture' ) ).toBeDefined();
+        } );
+
+        it( 'should say when another tab is being captured', async () => {
+            session.captureStatus = { ...running, tabId: 8 };
+            await openPopup( REDDIT );
+            expect( getStatus( 'Screenshots' ) ).toBe( 'Capturing another tab' );
+        } );
+
+        it( 'should show why a capture stopped and retry the same kind', async () => {
+            session.captureStatus = failed;
+            await openPopup( REDDIT );
+            const alert = getRow( 'Screenshots' ).querySelector( '[role="alert"]' );
+            expect( alert.textContent ).toContain( 'Stopped: tab changed' );
+            expect( alert.title ).toBe( 'You switched tabs.' );
+
+            await click( getButton( 'Screenshots', 'Try again' ) );
+            expect( getSentMessages() ).toContainEqual( { type: 'captureScreenshot', mode: 'visible-area' } );
+        } );
+
+        it( 'should not show an old failure on another page', async () => {
+            session.captureStatus = failed;
+            await openPopup( ARTICLE );
+            expect( getStatus( 'Screenshots' ) ).toBe( 'No screenshots yet' );
+        } );
+
+        it( 'should offer the captured image when the library could not save it', async () => {
+            session.captureStatus = { ...failed, reason: 'not-saved', fallbackDownloadId: 'shot-9' };
+            await openPopup( REDDIT );
+            await click( getButton( 'Screenshots', 'Download' ) );
+            expect( getSentMessages() ).toContainEqual( {
+                type: 'downloadCapturedScreenshotFallback', fallbackDownloadId: 'shot-9'
+            } );
+        } );
+    } );
+
+    describe( 'Menus', () => {
+        const press = key => document.activeElement.dispatchEvent(
+            new KeyboardEvent( 'keydown', { key, bubbles: true, cancelable: true } )
+        );
+
+        it( 'should move with the arrow keys and close with Escape without closing the popup', async () => {
+            await openPopup( REDDIT );
+            const trigger = getRow( 'Blocking' ).querySelector( '[aria-haspopup]' );
+            await click( trigger );
+            expect( document.activeElement.textContent ).toContain( 'Whole site' );
+
+            press( 'ArrowDown' );
+            expect( document.activeElement.textContent ).toContain( 'Only this page' );
+            press( 'ArrowDown' );
+            expect( document.activeElement.textContent ).toContain( 'Whole site' );
+
+            expect( press( 'Escape' ) ).toBe( false );
+            expect( trigger.getAttribute( 'aria-expanded' ) ).toBe( 'false' );
+            expect( document.activeElement ).toBe( trigger );
+        } );
+
+        it( 'should close when focus moves elsewhere', async () => {
+            await openPopup( REDDIT );
+            await click( getRow( 'Blocking' ).querySelector( '[aria-haspopup]' ) );
+            document.getElementById( 'all-tools-link' ).focus();
+            expect( getRow( 'Blocking' ).querySelector( '.menu' ).hidden ).toBe( true );
+        } );
+    } );
 } );

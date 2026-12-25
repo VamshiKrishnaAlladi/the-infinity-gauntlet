@@ -4,95 +4,24 @@
     <head>
         <meta charset="UTF-8">
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>URL Blocker - The Infinity Gauntlet</title>
-        <link rel="icon" type="image/svg+xml" href="../assets/gauntlet.svg">
-        <link rel="stylesheet" href="styles.css">
+        <meta name="color-scheme" content="dark">
+        <title>Infinity Gauntlet</title>
+        <link rel="stylesheet" href="ui/tokens.css">
+        <link rel="stylesheet" href="ui/components.css">
+        <link rel="stylesheet" href="popup.css">
     </head>
 
     <body>
-        <div class="container">
-            <a href="#" id="settings-link" class="settings-link" title="Manage Sites & Settings">
-                <svg class="settings-icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                    <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"
-                        stroke="currentColor" stroke-width="2" stroke-linecap="round"
-                        stroke-linejoin="round" />
-                    <circle cx="12" cy="12" r="3" stroke="currentColor" stroke-width="2" />
-                </svg>
+        <header id="page-header"></header>
+        <main id="tool-rows"></main>
+        <footer>
+            <a id="all-tools-link" href="settings.html" target="_blank">
+                <img src="../assets/icons/gauntlet-48.png" alt="">
+                <span class="grow">All tools and settings</span>
             </a>
-            <header>
-                <img class="header-icon" src="../assets/gauntlet.svg" alt="Infinity Gauntlet">
-                <h1>URL Blocker</h1>
-            </header>
-
-            <div class="quick-block-section">
-                <label for="url-input" class="input-label">Address to block:</label>
-                <input type="text" id="url-input" placeholder="Enter site to block">
-                <label for="page-only-toggle" class="page-only-label">
-                    <input type="checkbox" id="page-only-toggle">
-                    Only this page
-                </label>
-                <button id="block-button" class="block-button">
-                    <svg class="button-icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                        <path
-                            d="M12 22C17.5228 22 22 17.5228 22 12C22 6.47715 17.5228 2 12 2C6.47715 2 2 6.47715 2 12C2 17.5228 6.47715 22 12 22Z"
-                            stroke="currentColor" stroke-width="2" />
-                        <path d="M4.93 4.93L19.07 19.07" stroke="currentColor" stroke-width="2"
-                            stroke-linecap="round" />
-                    </svg>
-                    <span id="block-button-label">Block Site</span>
-                </button>
-            </div>
-
-            <div class="theme-section">
-                <button id="dark-mode-toggle" class="block-button secondary-button theme-toggle" type="button"
-                    aria-pressed="false">
-                    <svg class="button-icon dark-mode-icon" viewBox="0 0 24 24" fill="none"
-                        xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-                        <path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79Z" stroke="currentColor"
-                            stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-                    </svg>
-                    <svg class="button-icon light-mode-icon" viewBox="0 0 24 24" fill="none"
-                        xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-                        <circle cx="12" cy="12" r="4" stroke="currentColor" stroke-width="2" />
-                        <path d="M12 2V4M12 20V22M4.93 4.93L6.34 6.34M17.66 17.66L19.07 19.07M2 12H4M20 12H22M4.93 19.07L6.34 17.66M17.66 6.34L19.07 4.93"
-                            stroke="currentColor" stroke-width="2" stroke-linecap="round" />
-                    </svg>
-                    <span id="dark-mode-label">Darken Page</span>
-                </button>
-                <p id="dark-mode-status" class="theme-status" aria-live="polite"></p>
-            </div>
-
-            <div class="screenshot-section">
-                <button id="screenshot-button" class="block-button secondary-button">
-                    <svg class="button-icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                        <rect x="3" y="5" width="18" height="14" rx="2" stroke="currentColor" stroke-width="2" />
-                        <circle cx="8" cy="10" r="1.5" fill="currentColor" />
-                        <path d="M21 15L16 10L5 21" stroke="currentColor" stroke-width="2"
-                            stroke-linecap="round" stroke-linejoin="round" />
-                    </svg>
-                    Capture Full Page
-                </button>
-                <button id="library-button" class="block-button secondary-button">
-                    <svg class="button-icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                        <rect x="4" y="5" width="16" height="14" rx="2" stroke="currentColor" stroke-width="2" />
-                        <path d="M8 9h8M8 13h5" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
-                    </svg>
-                    Screenshot Library
-                </button>
-                <button id="fallback-download-button" class="block-button secondary-button hidden">
-                    Download captured PNG
-                </button>
-                <p id="screenshot-status" class="screenshot-status" aria-live="polite"></p>
-            </div>
-
-            <div class="error-message" id="error-message"></div>
-
-        </div>
-
-        <script src="dark-mode.js"></script>
-        <script src="utils/ui-helpers.js"></script>
-        <script src="utils/site-rules.js"></script>
-        <script src="popup.js"></script>
+        </footer>
+        <p id="announcement" class="sr" role="status"></p>
+        <script type="module" src="popup.js"></script>
     </body>
 
 </html>

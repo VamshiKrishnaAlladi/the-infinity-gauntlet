@@ -1,241 +1,263 @@
-const { getBlockedUrl, displayBlockedMessage } = require( '../../src/blocked' );
-const { mockLocationSearch } = require( '../helpers/integration' );
+const { openBlockedPage, settle } = require( '../helpers/blocked-page' );
 
-describe( 'Blocked Page Module', () => {
-    let originalHref;
+const ADDRESS = 'https://www.reddit.com/r/mechanicalkeyboards/';
+const SEARCH = `?url=${encodeURIComponent( ADDRESS )}`;
+
+describe( 'Blocked page', () => {
+    let page;
+
+    const open = async ( options = {} ) => { page = await openBlockedPage( { search: SEARCH, ...options } ); };
+    const getText = selector => document.querySelector( selector ).textContent;
+    const getButton = label => [ ...document.querySelectorAll( 'button' ) ].find( button => button.textContent.startsWith( label ) );
+    const getChoices = () => [ ...document.querySelectorAll( '.choices .muted' ) ].map( wait => wait.textContent );
+    const getSent = type => page.sent.filter( message => message.type === type );
+
+    async function press( label ) {
+        const button = getButton( label );
+        button.focus();
+        button.click();
+        await settle();
+    }
+
+    async function pass( seconds ) {
+        jest.advanceTimersByTime( seconds * 1000 );
+        await settle();
+    }
+
+    function setVisibility( state ) {
+        Object.defineProperty( document, 'visibilityState', { configurable: true, value: state } );
+    }
 
     beforeEach( () => {
-        originalHref = window.location.href;
-
-        // Clear document body
-        document.body.innerHTML = '';
-
-        // Create the blocked-url element that the blocked page uses
-        const blockedUrlElement = document.createElement( 'p' );
-        blockedUrlElement.id = 'blocked-url';
-        blockedUrlElement.className = 'blocked-url';
-        document.body.appendChild( blockedUrlElement );
+        jest.useFakeTimers( { doNotFake: [ 'queueMicrotask' ] } );
+        jest.spyOn( console, 'error' ).mockImplementation( () => { } );
+        setVisibility( 'visible' );
     } );
 
     afterEach( () => {
-        window.history.replaceState( {}, '', originalHref );
-
-        // Clean up DOM
-        document.body.innerHTML = '';
+        jest.useRealTimers();
+        jest.restoreAllMocks();
     } );
 
-    describe( 'URL Parameter Extraction (getBlockedUrl)', () => {
-        it( 'should extract URL from query parameter', () => {
-            mockLocationSearch( '?url=https://youtube.com' );
-
-            const result = getBlockedUrl();
-
-            expect( result ).toBe( 'https://youtube.com' );
+    describe( 'what it says', () => {
+        it( 'should name the site, the address and the block, and offer the standard waits', async () => {
+            await open();
+            expect( getText( 'h1' ) ).toBe( 'reddit.com is blocked' );
+            expect( document.title ).toBe( 'reddit.com is blocked' );
+            expect( getText( '#detail' ) )
+                .toBe( 'You were opening reddit.com/r/mechanicalkeyboards.You blocked the whole site.' );
+            expect( getChoices() ).toEqual( [ '10 s wait', '20 s wait', '60 s wait' ] );
+            expect( document.getElementById( 'card' ).hidden ).toBe( false );
         } );
 
-        it( 'should return empty string when no URL parameter exists', () => {
-            mockLocationSearch( '' );
-
-            const result = getBlockedUrl();
-
-            expect( result ).toBe( '' );
+        it.each( [
+            [ 'page:https://www.reddit.com/r/mechanicalkeyboards', 'This page is blocked', 'You blocked only this page.' ],
+            [ 'reddit.com/r', 'This part of reddit.com is blocked', 'You blocked this section of the site.' ],
+            [ 'reddit', 'reddit.com is blocked', 'You blocked every site with \u201creddit\u201d in its name.' ],
+            [ '/r/mech', 'This part of reddit.com is blocked', 'You blocked every address with \u201c/r/mech\u201d in it.' ]
+        ] )( 'should say what a block of %s covers', async ( entry, heading, reason ) => {
+            await open( { matches: [ entry ] } );
+            expect( getText( 'h1' ) ).toBe( heading );
+            expect( getText( '#detail' ) ).toContain( reason );
         } );
 
-        it( 'should return empty string when query string is empty', () => {
-            mockLocationSearch( '?' );
-
-            const result = getBlockedUrl();
-
-            expect( result ).toBe( '' );
+        it( 'should describe the widest block that is still in force', async () => {
+            await open( {
+                matches: [ 'reddit.com', 'reddit.com/r' ],
+                block: { inForce: [ 'reddit.com/r' ] }
+            } );
+            expect( getText( 'h1' ) ).toBe( 'This part of reddit.com is blocked' );
         } );
 
-        it( 'should return empty string when URL parameter is missing but other params exist', () => {
-            mockLocationSearch( '?other=value&another=test' );
-
-            const result = getBlockedUrl();
-
-            expect( result ).toBe( '' );
+        it( 'should name the wider site when a site inside it is opened', async () => {
+            await open( { search: '?url=https%3A%2F%2Fold.reddit.com%2F' } );
+            expect( getText( 'h1' ) ).toBe( 'old.reddit.com is blocked' );
+            expect( getText( '#detail' ) ).toContain( 'You blocked everything on reddit.com.' );
         } );
 
-        it( 'should handle URL-encoded URLs correctly', () => {
-            mockLocationSearch( '?url=https%3A%2F%2Fyoutube.com%2Fshorts%2Fabc123' );
-
-            const result = getBlockedUrl();
-
-            expect( result ).toBe( 'https://youtube.com/shorts/abc123' );
+        it.each( [
+            [ 900, 'Your 15 minutes are up' ], [ 60, 'Your time is up' ], [ 45, 'Your time is up' ]
+        ] )( 'should say that the time is up after %i seconds of access', async ( seconds, heading ) => {
+            await open( { search: `${SEARCH}&ended=${seconds}` } );
+            expect( getText( 'h1' ) ).toBe( heading );
+            expect( getText( '#detail' ) ).toBe( 'reddit.com is blocked again.' );
+            expect( getChoices() ).toHaveLength( 3 );
         } );
 
-        it( 'should handle URLs with special characters when properly encoded', () => {
-            // When a URL contains & or other special chars, it should be URL-encoded
-            mockLocationSearch( '?url=https%3A%2F%2Fexample.com%2Fpath%3Fquery%3Dvalue%26other%3Dtest' );
-
-            const result = getBlockedUrl();
-
-            expect( result ).toBe( 'https://example.com/path?query=value&other=test' );
+        it.each( [ '', '?url=', '?url=nonsense' ] )( 'should offer only Go back without an address (%s)', async search => {
+            await open( { search } );
+            expect( getText( 'h1' ) ).toBe( 'This page is blocked' );
+            expect( document.querySelectorAll( 'button' ) ).toHaveLength( 1 );
+            expect( page.sent ).toEqual( [] );
         } );
 
-        it( 'should handle unencoded URL with ampersand (truncates at &)', () => {
-            // This tests the actual behavior when URL is not properly encoded
-            // The & is interpreted as a parameter separator by URLSearchParams
-            mockLocationSearch( '?url=https://example.com/path?query=value&other=test' );
+        it( 'should use the chosen length of the wait, and the standard one for an unknown value', async () => {
+            await open( { synced: { blockWaitLength: 'long' } } );
+            expect( getChoices() ).toEqual( [ '30 s wait', '60 s wait', '120 s wait' ] );
 
-            const result = getBlockedUrl();
-
-            // URLSearchParams treats & as separator, so only gets value up to &
-            expect( result ).toBe( 'https://example.com/path?query=value' );
+            await open( { synced: { blockWaitLength: 'none' } } );
+            expect( getChoices() ).toEqual( [ '10 s wait', '20 s wait', '60 s wait' ] );
         } );
 
-        it( 'should handle URLs with unicode characters', () => {
-            mockLocationSearch( '?url=https://example.com/%E4%B8%AD%E6%96%87' );
-
-            const result = getBlockedUrl();
-
-            expect( result ).toBe( 'https://example.com/中文' );
-        } );
-
-        it( 'should handle URLs with hash fragments', () => {
-            mockLocationSearch( '?url=https://example.com/page%23section' );
-
-            const result = getBlockedUrl();
-
-            expect( result ).toBe( 'https://example.com/page#section' );
-        } );
-
-        it( 'should extract URL when multiple parameters exist', () => {
-            mockLocationSearch( '?source=extension&url=https://blocked.com&timestamp=123' );
-
-            const result = getBlockedUrl();
-
-            expect( result ).toBe( 'https://blocked.com' );
-        } );
-
-        it( 'should handle empty URL parameter value', () => {
-            mockLocationSearch( '?url=' );
-
-            const result = getBlockedUrl();
-
-            expect( result ).toBe( '' );
-        } );
-
-        it( 'should handle very long URLs', () => {
-            const longPath = 'a'.repeat( 1000 );
-            mockLocationSearch( `?url=https://example.com/${longPath}` );
-
-            const result = getBlockedUrl();
-
-            expect( result ).toBe( `https://example.com/${longPath}` );
+        it( 'should ignore the old allowed time in seconds', async () => {
+            await open( { synced: { bypassDuration: 45 } } );
+            expect( document.body.textContent ).not.toContain( '45' );
         } );
     } );
 
-    describe( 'Message Rendering (displayBlockedMessage)', () => {
-        it( 'should display the blocked URL in the element', () => {
-            displayBlockedMessage( 'https://youtube.com' );
+    describe( 'the wait', () => {
+        it( 'should count down and only then offer to open the site', async () => {
+            await open();
+            await press( '15 min' );
+            expect( getText( 'h2' ) ).toBe( 'Allow for 15 minutes' );
+            expect( getText( '.count' ) ).toBe( '20' );
+            expect( document.activeElement ).toBe( document.querySelector( 'h2' ) );
 
-            const element = document.getElementById( 'blocked-url' );
-            expect( element.textContent ).toBe( 'https://youtube.com' );
+            await pass( 6 );
+            expect( getText( '.count' ) ).toBe( '14' );
+            expect( document.querySelector( '.bar i' ).style.width ).toBe( '30%' );
+            expect( getButton( 'Open' ) ).toBeUndefined();
+            expect( getSent( 'addBypass' ) ).toEqual( [] );
+
+            await pass( 14 );
+            expect( getText( 'h2' ) ).toBe( 'Still want to open it?' );
+            await press( 'Open reddit.com for 15 minutes' );
+            expect( getSent( 'addBypass' ) ).toEqual( [ { type: 'addBypass', url: ADDRESS, minutes: 15 } ] );
+            expect( page.openInPlace ).toHaveBeenCalledTimes( 1 );
+            expect( page.openInPlace ).toHaveBeenCalledWith( ADDRESS );
         } );
 
-        it( 'should display "Unknown URL" when URL is empty', () => {
-            displayBlockedMessage( '' );
+        it( 'should pause while the page is out of view', async () => {
+            await open();
+            await press( '5 min' );
+            await pass( 4 );
+            setVisibility( 'hidden' );
+            await pass( 60 );
+            expect( getText( '.count' ) ).toBe( '6' );
 
-            const element = document.getElementById( 'blocked-url' );
-            expect( element.textContent ).toBe( 'Unknown URL' );
+            setVisibility( 'visible' );
+            await pass( 6 );
+            expect( getText( 'h2' ) ).toBe( 'Still want to open it?' );
         } );
 
-        it( 'should display "Unknown URL" when URL is null', () => {
-            displayBlockedMessage( null );
+        it( 'should not count a changed clock or time asleep', async () => {
+            await open();
+            await press( '60 min' );
+            await pass( 1 );
+            jest.setSystemTime( Date.now() + 3600000 );
+            await pass( 1 );
+            expect( getText( '.count' ) ).toBe( '58' );
 
-            const element = document.getElementById( 'blocked-url' );
-            expect( element.textContent ).toBe( 'Unknown URL' );
+            const now = performance.now();
+            const clock = jest.spyOn( performance, 'now' ).mockReturnValue( now + 3600000 );
+            await pass( 0.2 );
+            clock.mockRestore();
+            expect( Number( getText( '.count' ) ) ).toBeGreaterThanOrEqual( 56 );
         } );
 
-        it( 'should display "Unknown URL" when URL is undefined', () => {
-            displayBlockedMessage( undefined );
+        it( 'should start from the beginning after choosing a different time', async () => {
+            await open();
+            await press( '15 min' );
+            await pass( 15 );
+            await press( 'Choose a different time' );
+            expect( getChoices() ).toHaveLength( 3 );
+            await pass( 30 );
+            expect( getChoices() ).toHaveLength( 3 );
 
-            const element = document.getElementById( 'blocked-url' );
-            expect( element.textContent ).toBe( 'Unknown URL' );
+            await press( '15 min' );
+            expect( getText( '.count' ) ).toBe( '20' );
         } );
 
-        it( 'should display URL with special characters correctly', () => {
-            displayBlockedMessage( 'https://example.com/path?query=value&other=test' );
-
-            const element = document.getElementById( 'blocked-url' );
-            expect( element.textContent ).toBe( 'https://example.com/path?query=value&other=test' );
+        it( 'should ask for a new wait when a finished one goes unused for five minutes', async () => {
+            await open();
+            await press( '5 min' );
+            await pass( 10 );
+            await pass( 299 );
+            expect( getButton( 'Open reddit.com' ) ).toBeDefined();
+            await pass( 1 );
+            expect( getChoices() ).toHaveLength( 3 );
         } );
 
-        it( 'should display URL with unicode characters correctly', () => {
-            displayBlockedMessage( 'https://example.com/中文/path' );
-
-            const element = document.getElementById( 'blocked-url' );
-            expect( element.textContent ).toBe( 'https://example.com/中文/path' );
+        it( 'should ask for a new wait when Back returns to a finished one', async () => {
+            await open();
+            await press( '5 min' );
+            await pass( 10 );
+            const event = new Event( 'pageshow' );
+            Object.defineProperty( event, 'persisted', { value: true } );
+            window.dispatchEvent( event );
+            await settle();
+            expect( getChoices() ).toHaveLength( 3 );
         } );
 
-        it( 'should handle very long URLs', () => {
-            const longUrl = 'https://example.com/' + 'a'.repeat( 1000 );
-
-            displayBlockedMessage( longUrl );
-
-            const element = document.getElementById( 'blocked-url' );
-            expect( element.textContent ).toBe( longUrl );
-        } );
-
-        it( 'should not throw when blocked-url element does not exist', () => {
-            // Remove the element
-            document.body.innerHTML = '';
-
-            expect( () => {
-                displayBlockedMessage( 'https://youtube.com' );
-            } ).not.toThrow();
-        } );
-
-        it( 'should update existing content when called multiple times', () => {
-            displayBlockedMessage( 'https://first.com' );
-            displayBlockedMessage( 'https://second.com' );
-
-            const element = document.getElementById( 'blocked-url' );
-            expect( element.textContent ).toBe( 'https://second.com' );
-        } );
-
-        it( 'should escape HTML in URL to prevent XSS', () => {
-            displayBlockedMessage( '<script>alert("xss")</script>' );
-
-            const element = document.getElementById( 'blocked-url' );
-            // textContent should escape HTML automatically
-            expect( element.textContent ).toBe( '<script>alert("xss")</script>' );
-            // Ensure no script tag was actually created
-            expect( element.innerHTML ).not.toContain( '<script>' );
+        it( 'should stay ready and say so when opening fails', async () => {
+            await open();
+            await press( '5 min' );
+            await pass( 10 );
+            page.answers.addBypass = async () => ( { success: false, error: 'Storage full' } );
+            await press( 'Open reddit.com' );
+            expect( getText( '#problem [role="alert"]' ) ).toBe( 'Couldn\u2019t open it. Storage full' );
+            expect( page.openInPlace ).not.toHaveBeenCalled();
+            expect( getButton( 'Open reddit.com' ).disabled ).toBe( false );
         } );
     } );
 
-    describe( 'Integration: getBlockedUrl and displayBlockedMessage', () => {
-        it( 'should correctly extract and display a blocked URL', () => {
-            mockLocationSearch( '?url=https://youtube.com/shorts' );
-
-            const url = getBlockedUrl();
-            displayBlockedMessage( url );
-
-            const element = document.getElementById( 'blocked-url' );
-            expect( element.textContent ).toBe( 'https://youtube.com/shorts' );
+    describe( 'keeping up with changes', () => {
+        it.each( [
+            [ 'the block is removed', { matches: [], inForce: [] }, { blockedUrls: {} } ],
+            [ 'Blocking is switched off', { isOn: false }, { 'toolEnabled:blocking': {} } ]
+        ] )( 'should open the site when %s', async ( name, block, changes ) => {
+            await open();
+            Object.assign( page.status, block );
+            await page.change( changes );
+            expect( page.openInPlace ).toHaveBeenCalledWith( ADDRESS );
         } );
 
-        it( 'should handle missing URL parameter gracefully', () => {
-            mockLocationSearch( '' );
+        it( 'should offer the site without a wait while it is allowed, then block it again', async () => {
+            await open( { block: { inForce: [], bypass: { expiresAt: Date.now() + 90000, durationMs: 300000 } } } );
+            expect( getText( 'h1' ) ).toBe( 'reddit.com is allowed for now' );
+            expect( getText( '#step p' ) ).toBe( 'Blocked again in 1:30' );
+            expect( page.openInPlace ).not.toHaveBeenCalled();
 
-            const url = getBlockedUrl();
-            displayBlockedMessage( url );
-
-            const element = document.getElementById( 'blocked-url' );
-            expect( element.textContent ).toBe( 'Unknown URL' );
+            Object.assign( page.status, { inForce: page.status.matches, bypass: null } );
+            await pass( 90 );
+            expect( getText( 'h1' ) ).toBe( 'reddit.com is blocked' );
+            expect( getChoices() ).toHaveLength( 3 );
         } );
 
-        it( 'should handle encoded URL parameter correctly', () => {
-            mockLocationSearch( '?url=https%3A%2F%2Ftwitter.com%2Fhome' );
-
-            const url = getBlockedUrl();
-            displayBlockedMessage( url );
-
-            const element = document.getElementById( 'blocked-url' );
-            expect( element.textContent ).toBe( 'https://twitter.com/home' );
+        it( 'should not restart a wait when something else changes', async () => {
+            await open();
+            await press( '15 min' );
+            await pass( 5 );
+            await page.change( { blockedUrls: {} } );
+            await page.change( { allowedUntil: {} }, 'local' );
+            expect( getText( '.count' ) ).toBe( '15' );
         } );
+
+        it( 'should explain when the block cannot be checked', async () => {
+            await open();
+            page.answers.getBlockingStatus = async () => { throw new Error( 'No answer' ); };
+            await page.change( { blockedUrls: {} } );
+            expect( getText( '#problem' ) ).toContain( 'Couldn\u2019t check this block' );
+            expect( page.openInPlace ).not.toHaveBeenCalled();
+        } );
+    } );
+
+    it( 'should ask the worker to go back in its own tab', async () => {
+        await open();
+        await press( 'Go back' );
+        expect( getSent( 'goBack' ) ).toEqual( [ { type: 'goBack', tabId: 7 } ] );
+
+        page.answers.goBack = async () => ( { success: false, error: 'No tab' } );
+        await press( 'Go back' );
+        expect( getText( '#problem [role="alert"]' ) ).toBe( 'Couldn\u2019t go back. No tab' );
+    } );
+} );
+
+describe( 'Opening in place', () => {
+    it( 'should open a file through its tab, since a page may not', async () => {
+        const { openInPlace } = jest.requireActual( '../../src/utils/open-in-place' );
+        chrome.tabs.getCurrent.mockResolvedValue( { id: 7 } );
+        await openInPlace( 'file:///Users/me/notes.html' );
+        expect( chrome.tabs.update ).toHaveBeenCalledWith( 7, { url: 'file:///Users/me/notes.html' } );
     } );
 } );

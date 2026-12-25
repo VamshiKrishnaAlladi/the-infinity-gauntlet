@@ -10,8 +10,13 @@ const CAPTURE_NOTICE_ID = 'infinity-gauntlet-capture-notice';
 const TAB_SWITCHED_MESSAGE = 'Capture stopped because you switched tabs. Nothing was saved. To try again, stay on this tab until the screenshot opens.';
 const CAPTURE_CANCELLED_MESSAGE = 'Capture cancelled. Nothing was saved.';
 const CAPTURE_STATUS_KEY = 'captureStatus';
-const DEFAULT_BYPASS_DURATION_MS = 10 * 60 * 1000;
+const BLOCKED_PAGE = 'src/blocked.html';
+const NEW_TAB_PAGE = 'chrome://newtab/';
+const MINUTE_MS = 60 * 1000;
 const UNDO_BLOCK_WINDOW_MS = 10000;
+const CLOCK_TOLERANCE_MS = 2000;
+const PAGE_ANSWER_LIMIT_MS = 1000;
+const GOING_BACK_LIMIT_MS = 5000;
 const BYPASSES_KEY = 'allowedUntil';
 const BYPASS_ALARM = 'end-allowed-time';
 const BLOCKING_TOOL = 'blocking';
@@ -23,8 +28,10 @@ let bypassCache = {};
 let bypassCheckInterval = null;
 let badgeUpdateInterval = null;
 let recentBlock = null;
+let lastClockCheck = null;
 let activeCapture = null;
 const reviewTabScreenshotIds = {};
+const tabsGoingBack = new Map();
 const fallbackCapturedScreenshots = {};
 let screenshotStore = typeof globalThis !== 'undefined' ? globalThis.InfinityGauntletScreenshotStore : undefined;
 
@@ -68,6 +75,17 @@ if ( !toolState && typeof importScripts === 'function' ) {
 
 if ( !toolState && typeof require !== 'undefined' ) {
     toolState = require( './utils/tool-state' );
+}
+
+let blockWaits = typeof globalThis !== 'undefined' ? globalThis.InfinityGauntletBlockWaits : undefined;
+
+if ( !blockWaits && typeof importScripts === 'function' ) {
+    importScripts( 'utils/block-waits.js' );
+    blockWaits = globalThis.InfinityGauntletBlockWaits;
+}
+
+if ( !blockWaits && typeof require !== 'undefined' ) {
+    blockWaits = require( './utils/block-waits' );
 }
 
 function isInternalUrl( url ) {
@@ -137,30 +155,31 @@ function isUrlBlocked( targetUrl, blockedList ) {
     return findMatchingEntries( targetUrl, blockedList ).length > 0;
 }
 
-function getBypassKey( url ) {
-    try {
-        return new URL( url ).hostname;
-    } catch {
-        return url.toLowerCase().trim();
-    }
+// The prefix keeps these apart from allowances saved for a hostname by earlier versions.
+function getBypassKey( entry ) {
+    return `entry:${entry.trim().toLowerCase()}`;
 }
 
-function getCoveringBypassKeys( url ) {
-    if ( typeof url !== 'string' ) return [];
-    const bypassKey = getBypassKey( url );
-    return Object.keys( bypassCache ).filter( pattern => siteRules.matchesHostname( bypassKey, pattern ) );
+function getEntryBypass( entry ) {
+    const bypass = bypassCache[ getBypassKey( entry ) ];
+    return bypass?.expiresAt > Date.now() ? bypass : null;
 }
 
-function getActiveBypass( url ) {
-    const now = Date.now();
-    return getCoveringBypassKeys( url )
-        .map( pattern => bypassCache[ pattern ] )
-        .filter( bypass => bypass.expiresAt > now )
-        .sort( ( a, b ) => b.expiresAt - a.expiresAt )[ 0 ] || null;
+function findEntriesInForce( url, blockedUrls ) {
+    return findMatchingEntries( url, blockedUrls ).filter( entry => !getEntryBypass( entry ) );
 }
 
-function hasActiveBypass( url ) {
-    return getActiveBypass( url ) !== null;
+// The page is open only while every entry that covers it is allowed, so the first one to end decides.
+function getActiveBypass( matchingEntries ) {
+    const bypasses = matchingEntries.map( getEntryBypass );
+    if ( bypasses.length === 0 || bypasses.includes( null ) ) return null;
+    return bypasses.reduce( ( first, bypass ) => ( bypass.expiresAt < first.expiresAt ? bypass : first ) );
+}
+
+function allowEntry( entry, { expiresAt, durationMs } ) {
+    const key = getBypassKey( entry );
+    if ( bypassCache[ key ]?.expiresAt >= expiresAt ) return;
+    bypassCache[ key ] = { entry, expiresAt, durationMs };
 }
 
 function isValidBypass( bypass ) {
@@ -171,8 +190,19 @@ function isValidBypass( bypass ) {
 async function loadBypasses() {
     try {
         const stored = await chrome.storage.local.get( [ BYPASSES_KEY ] );
-        for ( const [ pattern, bypass ] of Object.entries( stored?.[ BYPASSES_KEY ] || {} ) ) {
-            if ( isValidBypass( bypass ) ) bypassCache[ pattern ] = bypass;
+        const saved = Object.entries( stored?.[ BYPASSES_KEY ] || {} ).filter( ( [ , bypass ] ) => isValidBypass( bypass ) );
+        // Earlier versions saved allowances for a hostname, so those need the entries they opened.
+        const blockedUrls = saved.some( ( [ , { entry } ] ) => !entry ) ? await getBlockedUrls() : [];
+
+        for ( const [ key, { entry, expiresAt, durationMs } ] of saved ) {
+            const entries = entry
+                ? [ entry ]
+                : blockedUrls.filter( blocked => validateUrl( blocked ) && siteRules.overlapsHostname( blocked.trim(), key ) );
+            // More time left than was ever given means the computer's clock was set back.
+            const latestEnd = Date.now() + durationMs;
+            for ( const allowed of entries ) {
+                allowEntry( allowed, { expiresAt: Math.min( expiresAt, latestEnd ), durationMs } );
+            }
         }
     } catch ( error ) {
         console.error( 'Service Worker: Error loading allowed sites:', error );
@@ -198,67 +228,80 @@ async function scheduleBypassAlarm() {
     }
 }
 
-async function addBypass( url, duration ) {
-    if ( typeof url !== 'string' || !url.trim() ) return false;
+async function addBypass( url, minutes ) {
+    if ( !blockWaits.ACCESS_MINUTES.includes( minutes ) ) return false;
 
-    bypassCache[ getBypassKey( url ) ] = { expiresAt: Date.now() + duration, durationMs: duration };
+    const durationMs = minutes * MINUTE_MS;
+    const expiresAt = Date.now() + durationMs;
+    for ( const entry of findMatchingEntries( url, await getBlockedUrls() ) ) allowEntry( entry, { expiresAt, durationMs } );
     startBypassExpirationChecker();
     startBadgeUpdate();
     await saveBypasses();
     return true;
 }
 
-async function removeBypasses( url ) {
-    for ( const pattern of getCoveringBypassKeys( url ) ) delete bypassCache[ pattern ];
+async function removeBypasses( keys ) {
+    const active = keys.filter( key => key in bypassCache );
+    if ( active.length === 0 ) return false;
+
+    for ( const key of active ) delete bypassCache[ key ];
     await saveBypasses();
     await updateBadge();
+    return true;
 }
 
 function getAllowances() {
     const now = Date.now();
     return Object.entries( bypassCache )
         .filter( ( [ , { expiresAt } ] ) => expiresAt > now )
-        .map( ( [ hostname, bypass ] ) => ( { hostname, ...bypass } ) )
+        .map( ( [ key, bypass ] ) => ( { key, ...bypass } ) )
         .sort( ( a, b ) => a.expiresAt - b.expiresAt );
 }
 
-// An allowance with nothing left to allow would keep counting down on the toolbar icon.
+// An allowance whose entry is gone would keep counting down on the toolbar icon.
 async function removeUnneededBypasses( blockedUrls ) {
-    const unneeded = Object.keys( bypassCache ).filter(
-        hostname => !blockedUrls.some( entry => validateUrl( entry ) && siteRules.overlapsHostname( entry.trim(), hostname ) )
-    );
-    if ( unneeded.length === 0 ) return;
-
-    for ( const hostname of unneeded ) delete bypassCache[ hostname ];
-    await saveBypasses();
-    await updateBadge();
+    const needed = blockedUrls.filter( validateUrl ).map( getBypassKey );
+    await removeBypasses( Object.keys( bypassCache ).filter( key => !needed.includes( key ) ) );
 }
 
-async function endBypass( url ) {
-    await removeBypasses( url );
-    await blockMatchingTabs( await getBlockedUrls() );
+async function endBypass( { url, key } ) {
+    await cleanupExpiredBypassesAndBlockTabs();
+    const blockedUrls = await getBlockedUrls();
+    const keys = key ? [ key ] : findMatchingEntries( url, blockedUrls ).map( getBypassKey );
+    if ( await removeBypasses( keys ) ) await blockMatchingTabs( blockedUrls );
 }
 
 function removeExpiredBypasses() {
     const now = Date.now();
-    let hadExpired = false;
+    const expired = {};
 
-    for ( const [ pattern, { expiresAt } ] of Object.entries( bypassCache ) ) {
-        if ( expiresAt <= now ) {
-            delete bypassCache[ pattern ];
-            hadExpired = true;
-        }
+    for ( const [ key, bypass ] of Object.entries( bypassCache ) ) {
+        if ( bypass.expiresAt > now ) continue;
+        expired[ key ] = bypass;
+        delete bypassCache[ key ];
     }
-    return hadExpired;
+    return expired;
 }
 
 async function cleanupExpiredBypassesAndBlockTabs() {
-    if ( removeExpiredBypasses() ) {
+    const expired = removeExpiredBypasses();
+    if ( Object.keys( expired ).length > 0 ) {
         await saveBypasses();
-        const blockedUrls = await getBlockedUrls();
-        await blockMatchingTabs( blockedUrls );
+        await blockMatchingTabs( await getBlockedUrls(), expired );
     }
     if ( Object.keys( bypassCache ).length === 0 ) stopBypassExpirationChecker();
+}
+
+// Setting the computer's clock back must not add time, so the end moves back with it.
+async function followClockChange() {
+    const check = { clock: Date.now(), steady: performance.now() };
+    const previous = lastClockCheck || check;
+    lastClockCheck = check;
+
+    const setBackMs = ( check.steady - previous.steady ) - ( check.clock - previous.clock );
+    if ( setBackMs < CLOCK_TOLERANCE_MS ) return;
+    for ( const bypass of Object.values( bypassCache ) ) bypass.expiresAt -= setBackMs;
+    await saveBypasses();
 }
 
 async function resumeBypasses() {
@@ -310,6 +353,7 @@ function getShortestBypassRemaining() {
 
 async function updateBadge() {
     try {
+        await followClockChange();
         const remaining = getShortestBypassRemaining();
         if ( remaining > 0 ) {
             await chrome.action.setBadgeText( { text: formatBadgeTime( remaining ) } );
@@ -333,55 +377,76 @@ function stopBadgeUpdate() {
     if ( badgeUpdateInterval ) {
         clearInterval( badgeUpdateInterval );
         badgeUpdateInterval = null;
+        lastClockCheck = null;
     }
 }
 
-async function blockMatchingTabs( blockedUrls ) {
+function isBlockedPage( url ) {
+    return typeof url === 'string' && url.startsWith( chrome.runtime.getURL( BLOCKED_PAGE ) );
+}
+
+function getBlockedPageUrl( url, endedBypass ) {
+    const address = `${chrome.runtime.getURL( BLOCKED_PAGE )}?url=${encodeURIComponent( url )}`;
+    return endedBypass ? `${address}&ended=${Math.round( endedBypass.durationMs / 1000 )}` : address;
+}
+
+async function replaceInTab( tabId, url ) {
+    let timer;
+    const limit = new Promise( ( resolve, reject ) => {
+        timer = setTimeout( () => reject( new Error( 'The page did not answer' ) ), PAGE_ANSWER_LIMIT_MS );
+    } );
+    const script = chrome.scripting.executeScript( {
+        target: { tabId },
+        injectImmediately: true,
+        func: address => window.location.replace( address ),
+        args: [ url ]
+    } );
+    try {
+        await Promise.race( [ script, limit ] );
+    } finally {
+        clearTimeout( timer );
+    }
+}
+
+// Takes the blocked address's place in the tab's history. Otherwise Back would lead straight into it again.
+async function replaceWithBlockedPage( tabId, url, endedBypass ) {
+    const blockedPageUrl = getBlockedPageUrl( url, endedBypass );
+    try {
+        await replaceInTab( tabId, blockedPageUrl );
+    } catch {
+        // A page that is asleep, busy or closed to extensions can still be sent elsewhere.
+        const tab = await chrome.tabs.get( tabId );
+        if ( tab.url === url ) await chrome.tabs.update( tabId, { url: blockedPageUrl } );
+    }
+}
+
+async function blockTab( { id, url }, blockedUrls, endedBypasses ) {
+    if ( !url || isInternalUrl( url ) ) return;
+
+    const entries = findEntriesInForce( url, blockedUrls );
+    if ( entries.length === 0 ) return;
+    const endedBypass = entries.map( entry => endedBypasses[ getBypassKey( entry ) ] ).find( Boolean );
+    try {
+        await replaceWithBlockedPage( id, url, endedBypass );
+    } catch ( error ) {
+        console.error( 'Service Worker: Error blocking a tab:', error );
+    }
+}
+
+async function blockMatchingTabs( blockedUrls, endedBypasses = {} ) {
     try {
         if ( !await isToolOn( BLOCKING_TOOL ) ) return;
-
         const tabs = await chrome.tabs.query( {} );
-        const blockedPageUrl = chrome.runtime.getURL( 'src/blocked.html' );
-
-        for ( const tab of tabs ) {
-            if ( !tab.url || isInternalUrl( tab.url ) ) continue;
-
-            if ( isUrlBlocked( tab.url, blockedUrls ) && !hasActiveBypass( tab.url ) ) {
-                const redirectUrl = `${blockedPageUrl}?url=${encodeURIComponent( tab.url )}`;
-                await chrome.tabs.update( tab.id, { url: redirectUrl } );
-            }
-        }
+        await Promise.all( tabs.map( tab => blockTab( tab, blockedUrls, endedBypasses ) ) );
     } catch ( error ) {
         console.error( 'Service Worker: Error blocking matching tabs:', error );
     }
 }
 
-async function unblockMatchingTabs( remainingBlockedUrls ) {
-    try {
-        const tabs = await chrome.tabs.query( {} );
-        const blockedPageUrl = chrome.runtime.getURL( 'src/blocked.html' );
-
-        for ( const tab of tabs ) {
-            if ( !tab.url || !tab.url.startsWith( blockedPageUrl ) ) continue;
-
-            const originalUrl = new URL( tab.url ).searchParams.get( 'url' );
-            if ( !originalUrl ) continue;
-            if ( !isUrlBlocked( originalUrl, remainingBlockedUrls ) ) {
-                await chrome.tabs.update( tab.id, { url: originalUrl } );
-            }
-        }
-    } catch ( error ) {
-        console.error( 'Service Worker: Error unblocking matching tabs:', error );
-    }
-}
-
+// Blocked pages see these changes themselves and open their site when nothing blocks it any more.
 async function handleBlockingSwitch( isOn ) {
-    if ( isOn ) {
-        await blockMatchingTabs( await getBlockedUrls() );
-    } else {
-        await removeUnneededBypasses( [] );
-        await unblockMatchingTabs( [] );
-    }
+    if ( isOn ) await blockMatchingTabs( await getBlockedUrls() );
+    else await removeUnneededBypasses( [] );
 }
 
 async function addBlockedUrl( url, { beforeBlocking = async () => { } } = {} ) {
@@ -408,22 +473,21 @@ async function removeBlockedUrl( url ) {
     );
     await saveBlockedUrls( updatedUrls );
     await removeUnneededBypasses( updatedUrls );
-    await unblockMatchingTabs( updatedUrls );
     return { success: true, urls: updatedUrls };
 }
 
-async function blockFromTab( url, tabUrl ) {
+async function blockFromTab( url ) {
     return addBlockedUrl( url, {
         // The popup re-reads the status as soon as the tab changes, so this has to be ready by then.
         async beforeBlocking() {
-            recentBlock = { entry: url.trim(), expiresAt: Date.now() + UNDO_BLOCK_WINDOW_MS };
-            await removeBypasses( tabUrl );
+            recentBlock = { entry: url.trim(), endsAt: performance.now() + UNDO_BLOCK_WINDOW_MS };
         }
     } );
 }
 
 function getUndoableBlock() {
-    return recentBlock && recentBlock.expiresAt > Date.now() ? recentBlock : null;
+    const remainingMs = recentBlock ? recentBlock.endsAt - performance.now() : 0;
+    return remainingMs > 0 ? { entry: recentBlock.entry, expiresAt: Date.now() + remainingMs } : null;
 }
 
 async function undoBlock( url ) {
@@ -435,12 +499,15 @@ async function undoBlock( url ) {
 }
 
 async function getBlockingStatus( url ) {
-    const matches = findMatchingEntries( url, await getBlockedUrls() );
+    const blockedUrls = await getBlockedUrls();
+    const matches = findMatchingEntries( url, blockedUrls );
     const undo = getUndoableBlock();
     return {
         success: true,
+        isOn: await isToolOn( BLOCKING_TOOL ),
         matches,
-        bypass: getActiveBypass( url ),
+        inForce: findEntriesInForce( url, blockedUrls ),
+        bypass: getActiveBypass( matches ),
         undo: undo && matches.includes( undo.entry ) ? undo : null
     };
 }
@@ -1401,7 +1468,7 @@ chrome.runtime.onMessage.addListener( ( message, sender, sendResponse ) => {
 
 async function handleMessage( message ) {
     await bypassesReady;
-    const { type, url, tabUrl, duration, mode, fallbackDownloadId } = message;
+    const { type, url, key, minutes, tabId, mode, fallbackDownloadId } = message;
 
     switch ( type ) {
         case 'getBlockedUrls':
@@ -1417,19 +1484,23 @@ async function handleMessage( message ) {
             return removeBlockedUrl( url );
 
         case 'blockFromTab':
-            return blockFromTab( url, tabUrl );
+            return blockFromTab( url );
 
         case 'undoBlock':
             return undoBlock( url );
 
         case 'addBypass':
-            return { success: await addBypass( url, duration || DEFAULT_BYPASS_DURATION_MS ) };
+            return { success: await addBypass( url, minutes ) };
 
         case 'getAllowances':
             return { success: true, allowances: getAllowances() };
 
         case 'endBypass':
-            await endBypass( url );
+            await endBypass( { url, key } );
+            return { success: true };
+
+        case 'goBack':
+            await goBack( tabId );
             return { success: true };
 
         case 'captureScreenshot':
@@ -1446,27 +1517,82 @@ async function handleMessage( message ) {
     }
 }
 
-async function handleNavigation( details ) {
-    if ( details.frameId !== 0 ) return;
+// A blocked page counts as the address it stands for.
+async function isStillBlocked( url ) {
+    const address = isBlockedPage( url ) ? new URL( url ).searchParams.get( 'url' ) : url;
+    if ( !address || isInternalUrl( address ) ) return false;
+    return findEntriesInForce( address, await getBlockedUrls() ).length > 0 && await isToolOn( BLOCKING_TOOL );
+}
+
+// With nothing left to go back to, a tab opened from a link closes, and any other shows a new tab page.
+async function leaveTab( tabId ) {
+    const { openerTabId } = await chrome.tabs.get( tabId );
+    if ( typeof openerTabId === 'number' ) await chrome.tabs.remove( tabId );
+    else await chrome.tabs.update( tabId, { url: NEW_TAB_PAGE } );
+}
+
+async function stepBack( tabId, skippedUrl = null ) {
+    tabsGoingBack.set( tabId, { skippedUrl, endsAt: performance.now() + GOING_BACK_LIMIT_MS } );
+    try {
+        await chrome.tabs.goBack( tabId );
+    } catch {
+        await leaveTab( tabId );
+    }
+}
+
+// Pages visited while a site was allowed are blocked again now, so this goes past them without loading them.
+async function goBack( tabId ) {
+    await stepBack( tabId );
+}
+
+function getGoingBack( tabId ) {
+    const goingBack = tabsGoingBack.get( tabId );
+    if ( goingBack && goingBack.endsAt > performance.now() ) return goingBack;
+    tabsGoingBack.delete( tabId );
+    return null;
+}
+
+async function handleNavigationStart( { frameId, tabId, url } ) {
+    if ( frameId !== 0 ) return;
 
     try {
-        const targetUrl = details.url;
-        if ( isInternalUrl( targetUrl ) ) return;
-
         await bypassesReady;
-        if ( hasActiveBypass( targetUrl ) ) return;
-
-        const blockedUrls = await getBlockedUrls();
-        if ( isUrlBlocked( targetUrl, blockedUrls ) && await isToolOn( BLOCKING_TOOL ) ) {
-            const redirectUrl = `${chrome.runtime.getURL( 'src/blocked.html' )}?url=${encodeURIComponent( targetUrl )}`;
-            await chrome.tabs.update( details.tabId, { url: redirectUrl } );
+        if ( getGoingBack( tabId ) ) {
+            if ( await isStillBlocked( url ) ) await stepBack( tabId, url );
+            return;
         }
+        if ( isInternalUrl( url ) || !await isStillBlocked( url ) ) return;
+
+        const tab = await chrome.tabs.get( tabId );
+        // From the blocked page this is often the Back button. Stopping it here would leave the tab stuck on
+        // the same spot, so handleNavigation replaces the page as soon as it arrives.
+        if ( isBlockedPage( tab.url ) ) return;
+        if ( tab.url === url ) await replaceWithBlockedPage( tabId, url );
+        else await chrome.tabs.update( tabId, { url: getBlockedPageUrl( url ) } );
     } catch ( error ) {
         console.error( 'Service Worker: Navigation handler error:', error );
     }
 }
 
-chrome.webNavigation.onBeforeNavigate.addListener( handleNavigation );
+// The tab has arrived, by loading the page or by moving within it.
+async function handleNavigation( { frameId, tabId, url } ) {
+    if ( frameId !== 0 ) return;
+
+    try {
+        await bypassesReady;
+        const goingBack = getGoingBack( tabId );
+        if ( !await isStillBlocked( url ) ) {
+            tabsGoingBack.delete( tabId );
+            return;
+        }
+        if ( isBlockedPage( url ) || goingBack?.skippedUrl === url ) return;
+        await replaceWithBlockedPage( tabId, url );
+    } catch ( error ) {
+        console.error( 'Service Worker: Navigation handler error:', error );
+    }
+}
+
+chrome.webNavigation.onBeforeNavigate.addListener( handleNavigationStart );
 // Server redirects only reveal their final address once the navigation commits.
 chrome.webNavigation.onCommitted.addListener( handleNavigation );
 chrome.webNavigation.onHistoryStateUpdated.addListener( handleNavigation );
@@ -1474,6 +1600,7 @@ chrome.webNavigation.onReferenceFragmentUpdated.addListener( handleNavigation );
 
 if ( chrome.tabs?.onRemoved ) {
     chrome.tabs.onRemoved.addListener( tabId => {
+        tabsGoingBack.delete( tabId );
         const screenshotId = reviewTabScreenshotIds[ tabId ];
         if ( !screenshotId ) return;
 
@@ -1521,14 +1648,13 @@ if ( typeof module !== 'undefined' && module.exports ) {
         isExpectedPermissionError,
         handleMessage,
         handleNavigation,
+        handleNavigationStart,
         initialize,
-        hasActiveBypass,
         addBypass,
         loadBypasses,
         removeExpiredBypasses,
         cleanupExpiredBypassesAndBlockTabs,
         blockMatchingTabs,
-        unblockMatchingTabs,
         startBypassExpirationChecker,
         stopBypassExpirationChecker,
         formatBadgeTime,

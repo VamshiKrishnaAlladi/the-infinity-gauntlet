@@ -1,10 +1,7 @@
-const { mockLocationSearch, setupBlockedUrlElement } = require( '../helpers/integration' );
 const {
     handleMessage,
     isUrlBlocked
 } = require( '../../src/service-worker' );
-
-const { getBlockedUrl, displayBlockedMessage } = require( '../../src/blocked' );
 
 describe( 'Cross-Component Communication', () => {
     beforeEach( () => {
@@ -228,111 +225,6 @@ describe( 'Cross-Component Communication', () => {
             } );
         } );
     } );
-
-    describe( 'Blocked Page URL Parameter Handling', () => {
-        let originalHref;
-
-        beforeEach( () => {
-            originalHref = window.location.href;
-            document.body.innerHTML = '';
-            setupBlockedUrlElement();
-        } );
-
-        afterEach( () => {
-            window.history.replaceState( {}, '', originalHref );
-            document.body.innerHTML = '';
-        } );
-
-        /**
-         * Tests that blocked page correctly extracts URL from query parameter
-         * Requirement: 4.3 - Blocked page receives URL parameter correctly
-         */
-        describe( 'URL Parameter Extraction', () => {
-            it( 'should extract simple URL from query parameter', () => {
-                mockLocationSearch( '?url=https://youtube.com' );
-
-                const result = getBlockedUrl();
-
-                expect( result ).toBe( 'https://youtube.com' );
-            } );
-
-            it( 'should decode URL-encoded parameter', () => {
-                mockLocationSearch( '?url=https%3A%2F%2Fyoutube.com%2Fshorts%2Fabc123' );
-
-                const result = getBlockedUrl();
-
-                expect( result ).toBe( 'https://youtube.com/shorts/abc123' );
-            } );
-
-            it( 'should handle URL with query parameters', () => {
-                mockLocationSearch( '?url=https%3A%2F%2Fexample.com%2Fpath%3Fquery%3Dvalue' );
-
-                const result = getBlockedUrl();
-
-                expect( result ).toBe( 'https://example.com/path?query=value' );
-            } );
-
-            it( 'should return empty string when URL parameter is missing', () => {
-                mockLocationSearch( '' );
-
-                const result = getBlockedUrl();
-
-                expect( result ).toBe( '' );
-            } );
-        } );
-
-        /**
-         * Tests that blocked page displays the URL correctly
-         */
-        describe( 'URL Display', () => {
-            it( 'should display the blocked URL in the page', () => {
-                displayBlockedMessage( 'https://youtube.com/shorts' );
-
-                const element = document.getElementById( 'blocked-url' );
-                expect( element.textContent ).toBe( 'https://youtube.com/shorts' );
-            } );
-
-            it( 'should display "Unknown URL" when URL is empty', () => {
-                displayBlockedMessage( '' );
-
-                const element = document.getElementById( 'blocked-url' );
-                expect( element.textContent ).toBe( 'Unknown URL' );
-            } );
-
-            it( 'should handle URLs with special characters safely', () => {
-                displayBlockedMessage( 'https://example.com/path?a=1&b=2' );
-
-                const element = document.getElementById( 'blocked-url' );
-                expect( element.textContent ).toBe( 'https://example.com/path?a=1&b=2' );
-            } );
-        } );
-
-        /**
-         * Tests the complete flow: extract URL and display it
-         */
-        describe( 'Extract and Display Flow', () => {
-            it( 'should correctly extract and display blocked URL', () => {
-                mockLocationSearch( '?url=https%3A%2F%2Ftwitter.com%2Fhome' );
-
-                const url = getBlockedUrl();
-                displayBlockedMessage( url );
-
-                const element = document.getElementById( 'blocked-url' );
-                expect( element.textContent ).toBe( 'https://twitter.com/home' );
-            } );
-
-            it( 'should handle missing URL parameter gracefully', () => {
-                mockLocationSearch( '?other=value' );
-
-                const url = getBlockedUrl();
-                displayBlockedMessage( url );
-
-                const element = document.getElementById( 'blocked-url' );
-                expect( element.textContent ).toBe( 'Unknown URL' );
-            } );
-        } );
-    } );
-
 
     describe( 'End-to-End Communication Flow', () => {
         /**

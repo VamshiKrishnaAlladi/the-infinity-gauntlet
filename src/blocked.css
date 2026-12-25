@@ -1,222 +1,132 @@
-/* URL Blocker - Blocked Page Dark Theme */
-
-/* CSS Variables for dark theme */
-:root {
-    --primary-color: #818cf8;
-    --primary-hover: #6366f1;
-    --danger-color: #f87171;
-    --text-primary: #f3f4f6;
-    --text-secondary: #d1d5db;
-    --text-muted: #9ca3af;
-    --bg-primary: #1f2937;
-    --bg-secondary: #111827;
-    --border-color: #4b5563;
-    --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.5), 0 4px 6px -2px rgba(0, 0, 0, 0.4);
-    --radius-lg: 12px;
-    --radius-xl: 16px;
-}
-
-/* Reset and base styles */
-* {
-    margin: 0;
-    padding: 0;
-    box-sizing: border-box;
-}
-
-html,
 body {
-    height: 100%;
-}
-
-body {
-    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-    font-size: 16px;
-    line-height: 1.5;
-    color: var(--text-primary);
-    background-color: var(--bg-secondary);
-    -webkit-font-smoothing: antialiased;
-    -moz-osx-font-smoothing: grayscale;
-    display: flex;
-    align-items: center;
-    justify-content: center;
     min-height: 100vh;
-    padding: 20px;
+    display: grid;
+    place-items: center;
+    padding: var(--s6) var(--s4);
+    background: var(--bg);
 }
 
-/* Main container - centered content */
-.blocked-container {
-    position: relative;
-    background-color: var(--bg-primary);
-    border-radius: var(--radius-xl);
-    box-shadow: var(--shadow-lg);
-    border: 1px solid var(--border-color);
-    padding: 48px 40px;
-    max-width: 480px;
-    width: 100%;
-    text-align: center;
-    animation: fadeInUp 0.4s ease-out;
-}
-
-@keyframes fadeInUp {
-    from {
-        opacity: 0;
-        transform: translateY(20px);
-    }
-
-    to {
-        opacity: 1;
-        transform: translateY(0);
-    }
-}
-
-/* Blocked icon - prominent display */
-.blocked-icon {
-    width: 96px;
-    height: 96px;
-    margin: 0 auto 24px;
-    animation: pulse 2s ease-in-out infinite;
-}
-
-@keyframes pulse {
-
-    0%,
-    100% {
-        transform: scale(1);
-    }
-
-    50% {
-        transform: scale(1.05);
-    }
-}
-
-/* Heading - clear and prominent */
 h1 {
     font-size: 28px;
-    font-weight: 700;
-    color: var(--text-primary);
-    margin-bottom: 16px;
-    letter-spacing: -0.025em;
+    line-height: 34px;
+    letter-spacing: -.015em;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
 }
 
-/* Blocked URL display - visually distinct */
-.blocked-url {
-    font-size: 14px;
-    font-family: 'SF Mono', 'Monaco', 'Inconsolata', 'Fira Code', monospace;
-    color: var(--danger-color);
-    background-color: rgba(248, 113, 113, 0.1);
-    border: 1px solid rgba(248, 113, 113, 0.3);
-    border-radius: var(--radius-lg);
-    padding: 12px 16px;
-    margin-bottom: 20px;
-    word-break: break-all;
-    overflow-wrap: break-word;
+h2 {
+    font-size: 16px;
+    line-height: 22px;
+    font-weight: 650;
 }
 
-/* Message text - informative */
-.blocked-message {
-    font-size: 15px;
-    color: var(--text-secondary);
-    line-height: 1.6;
-    max-width: 360px;
-    margin: 0 auto;
+/* Only scripts move focus here, to start a screen reader at the top of a new step. */
+h2:focus {
+    outline: none;
 }
 
-/* Bypass section */
-.bypass-section {
-    margin-top: 28px;
-    padding-top: 24px;
-    border-top: 1px solid var(--border-color);
+a {
+    color: var(--accent-text);
+    text-underline-offset: 3px;
 }
 
-.bypass-button {
-    background-color: var(--primary-color);
-    color: var(--bg-secondary);
-    border: none;
-    border-radius: var(--radius-lg);
-    padding: 12px 24px;
-    font-size: 15px;
-    font-weight: 600;
+main {
+    width: 100%;
+    max-width: 480px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s5);
+}
+
+.top {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+    gap: var(--s3);
+    text-align: center;
+}
+
+.top img {
+    width: 96px;
+    height: 96px;
+}
+
+#detail {
+    max-width: 100%;
+}
+
+.address {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+}
+
+#go-back {
+    min-height: 44px;
+    font-size: 16px;
+}
+
+#step,
+.panel {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s3);
+}
+
+#step:empty,
+#problem:empty {
+    display: none;
+}
+
+.panel {
+    padding: var(--s4);
+}
+
+.panel .btn {
+    height: auto;
+    padding-block: 5px;
+    overflow-wrap: anywhere;
+    white-space: normal;
+}
+
+.choices {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: var(--s2);
+}
+
+.choices button {
+    min-height: 60px;
+    padding: var(--s2);
+    border: 1px solid var(--control-line);
+    border-radius: var(--r-control);
+    background: var(--surface);
     cursor: pointer;
-    transition: all 0.2s ease;
-    box-shadow: 0 2px 4px rgba(129, 140, 248, 0.3);
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
 }
 
-.bypass-button:hover {
-    background-color: var(--primary-hover);
-    transform: translateY(-1px);
-    box-shadow: 0 4px 8px rgba(129, 140, 248, 0.4);
+.choices button:hover {
+    background: var(--sunken);
 }
 
-.bypass-button:active {
-    transform: translateY(0);
-}
-
-.bypass-button:disabled {
-    background-color: var(--text-muted);
-    cursor: not-allowed;
-    transform: none;
-    box-shadow: none;
-}
-
-.button-icon {
-    width: 18px;
-    height: 18px;
-}
-
-.bypass-info {
-    font-size: 13px;
-    color: var(--text-muted);
-    margin-top: 12px;
-}
-
-/* Settings link - top right icon */
-.settings-link {
-    position: absolute;
-    top: 16px;
-    right: 16px;
-    color: var(--text-muted);
-    text-decoration: none;
-    padding: 6px;
-    border-radius: var(--radius-lg);
-    transition: color 0.2s ease, background-color 0.2s ease;
-}
-
-.settings-link:hover {
-    color: var(--text-primary);
-    background-color: rgba(255, 255, 255, 0.08);
-}
-
-.settings-icon {
-    width: 20px;
-    height: 20px;
+.choices b {
     display: block;
+    font-weight: 600;
 }
 
-/* Responsive adjustments */
-@media (max-width: 520px) {
-    .blocked-container {
-        padding: 36px 24px;
-    }
+.count {
+    font-size: 48px;
+    line-height: 52px;
+    font-weight: 650;
+    letter-spacing: -.02em;
+}
 
-    .blocked-icon {
-        width: 64px;
-        height: 64px;
-        margin-bottom: 20px;
-    }
+.bar {
+    height: 6px;
+    border-radius: 3px;
+}
 
-    h1 {
-        font-size: 24px;
-    }
-
-    .blocked-url {
-        font-size: 13px;
-        padding: 10px 14px;
-    }
-
-    .blocked-message {
-        font-size: 14px;
-    }
+.foot {
+    text-align: center;
 }

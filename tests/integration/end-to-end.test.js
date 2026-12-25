@@ -1,4 +1,3 @@
-const { mockLocationSearch, setupBlockedUrlElement } = require( '../helpers/integration' );
 const {
     handleMessage,
     isUrlBlocked,
@@ -6,24 +5,15 @@ const {
     initialize
 } = require( '../../src/service-worker' );
 
-const { getBlockedUrl, displayBlockedMessage } = require( '../../src/blocked' );
-
 describe( 'End-to-End Integration Tests', () => {
-    let originalHref;
-
     beforeEach( () => {
         jest.clearAllMocks();
         jest.spyOn( console, 'error' ).mockImplementation( () => { } );
         jest.spyOn( console, 'log' ).mockImplementation( () => { } );
-        originalHref = window.location.href;
-        document.body.innerHTML = '';
-        setupBlockedUrlElement();
     } );
 
     afterEach( () => {
         jest.restoreAllMocks();
-        window.history.replaceState( {}, '', originalHref );
-        document.body.innerHTML = '';
     } );
 
     describe( 'End-to-End Add Flow', () => {
@@ -80,25 +70,7 @@ describe( 'End-to-End Integration Tests', () => {
 
             expect( chrome.storage.sync.set ).not.toHaveBeenCalled();
         } );
-
-        it( 'should display blocked page correctly after URL is added', async () => {
-            chrome.storage.sync.get.mockResolvedValue( { blockedUrls: [] } );
-            chrome.storage.sync.set.mockResolvedValue( undefined );
-
-            const addResponse = await handleMessage( { type: 'addUrl', url: 'instagram.com' } );
-            expect( addResponse.success ).toBe( true );
-
-            const blockedUrl = 'https://instagram.com/explore';
-            mockLocationSearch( '?url=' + encodeURIComponent( blockedUrl ) );
-
-            const extractedUrl = getBlockedUrl();
-            displayBlockedMessage( extractedUrl );
-
-            const element = document.getElementById( 'blocked-url' );
-            expect( element.textContent ).toBe( 'https://instagram.com/explore' );
-        } );
     } );
-
 
     describe( 'End-to-End Remove Flow', () => {
         it( 'should allow navigation after URL is removed through popup', async () => {
@@ -252,13 +224,6 @@ describe( 'End-to-End Integration Tests', () => {
             let urls = addResponse.urls;
             expect( isUrlBlocked( 'https://youtube.com/shorts/trending', urls ) ).toBe( true );
 
-            mockLocationSearch( '?url=https%3A%2F%2Fyoutube.com%2Fshorts%2Ftrending' );
-            const blockedUrl = getBlockedUrl();
-            displayBlockedMessage( blockedUrl );
-            expect( document.getElementById( 'blocked-url' ).textContent ).toBe(
-                'https://youtube.com/shorts/trending'
-            );
-
             chrome.storage.sync.get.mockResolvedValueOnce( { blockedUrls: [ 'youtube.com/shorts' ] } );
             const removeResponse = await handleMessage( { type: 'removeUrl', url: 'youtube.com/shorts' } );
             expect( removeResponse.success ).toBe( true );
@@ -338,15 +303,7 @@ describe( 'End-to-End Integration Tests', () => {
             const addResponse = await handleMessage( { type: 'addUrl', url: 'example.com/path?query=value' } );
             expect( addResponse.success ).toBe( true );
 
-            const encodedUrl = encodeURIComponent( 'https://example.com/path?query=value&other=test' );
-            mockLocationSearch( '?url=' + encodedUrl );
-
-            const blockedUrl = getBlockedUrl();
-            displayBlockedMessage( blockedUrl );
-
-            expect( document.getElementById( 'blocked-url' ).textContent ).toBe(
-                'https://example.com/path?query=value&other=test'
-            );
+            expect( isUrlBlocked( 'https://example.com/path?query=value&other=test', addResponse.urls ) ).toBe( true );
         } );
     } );
 } );

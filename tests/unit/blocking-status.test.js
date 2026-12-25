@@ -1,4 +1,4 @@
-const BLOCKED_PAGE = 'chrome-extension://test/src/blocked.html';
+const { getBlockedPage, getReplacedTabs } = require( '../helpers/blocked-tabs' );
 
 describe( 'Blocking from the popup', () => {
     let worker;
@@ -24,36 +24,30 @@ describe( 'Blocking from the popup', () => {
     } );
 
     const getStatus = url => worker.handleMessage( { type: 'getBlockingStatus', url } );
-    const blockReddit = () => worker.handleMessage( {
-        type: 'blockFromTab',
-        url: 'reddit.com',
-        tabUrl: 'https://www.reddit.com/r/all'
-    } );
+    const blockReddit = () => worker.handleMessage( { type: 'blockFromTab', url: 'reddit.com' } );
 
     it( 'should report which entries block an address', async () => {
         await expect( getStatus( 'https://video.example/watch' ) ).resolves.toEqual( {
-            success: true, matches: [ 'video.example' ], bypass: null, undo: null
+            success: true, isOn: true, matches: [ 'video.example' ], inForce: [ 'video.example' ], bypass: null, undo: null
         } );
         await expect( getStatus( 'https://reddit.com/' ) ).resolves.toEqual( expect.objectContaining( { matches: [] } ) );
     } );
 
-    it( 'should block the tab and allow an undo that restores it', async () => {
+    it( 'should block the tab and allow an undo', async () => {
         chrome.tabs.query.mockResolvedValue( [ { id: 7, url: 'https://www.reddit.com/r/all' } ] );
         await expect( blockReddit() ).resolves.toEqual( expect.objectContaining( { success: true } ) );
-        const blockedTabUrl = `${BLOCKED_PAGE}?url=${encodeURIComponent( 'https://www.reddit.com/r/all' )}`;
-        expect( chrome.tabs.update ).toHaveBeenCalledWith( 7, { url: blockedTabUrl } );
+        expect( getReplacedTabs() ).toEqual( [ [ 7, getBlockedPage( 'https://www.reddit.com/r/all' ) ] ] );
         expect( ( await getStatus( 'https://www.reddit.com/r/all' ) ).undo.entry ).toBe( 'reddit.com' );
 
-        chrome.tabs.query.mockResolvedValue( [ { id: 7, url: blockedTabUrl } ] );
         await expect( worker.handleMessage( { type: 'undoBlock', url: 'reddit.com' } ) )
             .resolves.toEqual( { success: true, urls: [ 'video.example' ] } );
-        expect( chrome.tabs.update ).toHaveBeenLastCalledWith( 7, { url: 'https://www.reddit.com/r/all' } );
+        expect( ( await getStatus( 'https://www.reddit.com/r/all' ) ).matches ).toEqual( [] );
     } );
 
     it( 'should have the undo ready before the tab is sent to the blocked page', async () => {
         chrome.tabs.query.mockResolvedValue( [ { id: 7, url: 'https://www.reddit.com/r/all' } ] );
         let statusDuringRedirect;
-        chrome.tabs.update.mockImplementationOnce( async () => {
+        chrome.scripting.executeScript.mockImplementationOnce( async () => {
             statusDuringRedirect = await getStatus( 'https://www.reddit.com/r/all' );
         } );
 
@@ -83,32 +77,67 @@ describe( 'Blocking from the popup', () => {
 
     it( 'should report time left, then end access and block open tabs again', async () => {
         const url = 'https://video.example/watch';
-        await worker.handleMessage( { type: 'addBypass', url, duration: 60000 } );
-        expect( ( await getStatus( url ) ).bypass ).toEqual( { expiresAt: Date.now() + 60000, durationMs: 60000 } );
+        await worker.handleMessage( { type: 'addBypass', url, minutes: 5 } );
+        expect( ( await getStatus( url ) ).bypass ).toEqual( {
+            entry: 'video.example', expiresAt: Date.now() + 300000, durationMs: 300000
+        } );
 
         chrome.tabs.query.mockResolvedValue( [ { id: 9, url } ] );
         await expect( worker.handleMessage( { type: 'endBypass', url } ) ).resolves.toEqual( { success: true } );
 
         expect( ( await getStatus( url ) ).bypass ).toBeNull();
-        expect( chrome.tabs.update ).toHaveBeenCalledWith( 9, { url: `${BLOCKED_PAGE}?url=${encodeURIComponent( url )}` } );
+        expect( getReplacedTabs() ).toEqual( [ [ 9, getBlockedPage( url ) ] ] );
         expect( chrome.action.setBadgeText ).toHaveBeenLastCalledWith( { text: '' } );
     } );
 
     it( 'should leave access to other sites alone when one ends', async () => {
-        worker.addBypass( 'https://video.example/', 60000 );
-        worker.addBypass( 'https://other.example/', 60000 );
+        blockedUrls = [ 'video.example', 'other.example' ];
+        await worker.addBypass( 'https://video.example/', 5 );
+        await worker.addBypass( 'https://other.example/', 5 );
 
         await worker.handleMessage( { type: 'endBypass', url: 'https://video.example/' } );
 
-        expect( worker.hasActiveBypass( 'https://other.example/' ) ).toBe( true );
+        expect( ( await getStatus( 'https://other.example/' ) ).bypass ).not.toBeNull();
     } );
 
-    it( 'should end leftover access when the site is blocked again', async () => {
-        worker.addBypass( 'https://www.reddit.com/', 60000 );
-        chrome.tabs.query.mockResolvedValue( [ { id: 7, url: 'https://www.reddit.com/r/all' } ] );
+    it( 'should allow only what the block covers', async () => {
+        blockedUrls = [ 'video.example/shorts', 'page:https://video.example/live' ];
+        await worker.addBypass( 'https://video.example/shorts/1', 5 );
 
-        await blockReddit();
+        expect( ( await getStatus( 'https://video.example/shorts/2' ) ).inForce ).toEqual( [] );
+        expect( ( await getStatus( 'https://video.example/live' ) ).inForce ).toEqual( [ 'page:https://video.example/live' ] );
+    } );
 
-        expect( chrome.tabs.update ).toHaveBeenCalledTimes( 1 );
+    it( 'should keep a page blocked when a second block covers it, until that one is allowed too', async () => {
+        const url = 'https://video.example/shorts/1';
+        await worker.addBypass( url, 15 );
+        blockedUrls = [ 'video.example', 'video.example/shorts' ];
+
+        expect( await getStatus( url ) ).toEqual( expect.objectContaining( {
+            inForce: [ 'video.example/shorts' ], bypass: null
+        } ) );
+
+        await worker.addBypass( url, 5 );
+        const { inForce, bypass } = await getStatus( url );
+        expect( inForce ).toEqual( [] );
+        expect( bypass ).toEqual( { entry: 'video.example/shorts', expiresAt: Date.now() + 300000, durationMs: 300000 } );
+    } );
+
+    it( 'should not keep access for a site that is removed and blocked again', async () => {
+        await worker.addBypass( 'https://video.example/', 60 );
+        await worker.handleMessage( { type: 'removeUrl', url: 'video.example' } );
+        await worker.handleMessage( { type: 'addUrl', url: 'video.example' } );
+
+        expect( ( await getStatus( 'https://video.example/' ) ).inForce ).toEqual( [ 'video.example' ] );
+    } );
+
+    it( 'should say that the time is up when the page asks to end time that has just run out', async () => {
+        const url = 'https://video.example/watch';
+        await worker.addBypass( url, 5 );
+        jest.setSystemTime( Date.now() + 300000 );
+        chrome.tabs.query.mockResolvedValue( [ { id: 9, url } ] );
+
+        await worker.handleMessage( { type: 'endBypass', key: 'entry:video.example' } );
+        expect( getReplacedTabs() ).toEqual( [ [ 9, getBlockedPage( url, '&ended=300' ) ] ] );
     } );
 } );

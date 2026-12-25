@@ -62,6 +62,9 @@ global.chrome = {
     },
     tabs: {
         update: jest.fn(),
+        remove: jest.fn(),
+        goBack: jest.fn(),
+        getCurrent: jest.fn(),
         query: jest.fn(),
         get: jest.fn(),
         create: jest.fn(),

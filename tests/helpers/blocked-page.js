@@ -1,121 +1,44 @@
-/** replaceState-safe URL; getBlockedUrl only reads location.search */
-const BLOCKED_HTML = 'http://localhost/test-extension/blocked.html';
+const fs = require( 'fs' );
+const path = require( 'path' );
+const { createExtension } = require( './main-page' );
 
-const BLOCKED_PAGE_HTML = `
-    <div class="blocked-container">
-        <div class="blocked-icon">🚫</div>
-        <h1>URL Blocked</h1>
-        <p class="blocked-url" id="blocked-url"></p>
-        <p class="blocked-message">
-            This URL has been blocked by The Infinity Gauntlet extension.
-        </p>
-    </div>
-`;
+const BODY = fs.readFileSync( path.join( __dirname, '../../src/blocked.html' ), 'utf8' )
+    .match( /<body>([\s\S]*)<\/body>/ )[ 1 ]
+    .replace( /<script[\s\S]*<\/script>/, '' );
 
-function setupBlockedPageDOM() {
-    document.body.innerHTML = BLOCKED_PAGE_HTML;
-}
+const settle = async () => { for ( let turn = 0; turn < 40; turn++ ) await Promise.resolve(); };
 
-function setBlockedUrlParam( blockedUrl ) {
-    const encodedUrl = encodeURIComponent( blockedUrl );
-    window.history.replaceState( {}, '', `${BLOCKED_HTML}?url=${encodedUrl}` );
-}
-
-function clearBlockedUrlParam() {
-    window.history.replaceState( {}, '', BLOCKED_HTML );
-}
-
-function checkBlockedPageDisplay() {
-    const blockedUrlElement = document.getElementById( 'blocked-url' );
-    const blockedMessageElement = document.querySelector( '.blocked-message' );
-    const headingElement = document.querySelector( 'h1' );
-
-    return {
-        hasUrlElement: blockedUrlElement !== null,
-        hasMessageElement: blockedMessageElement !== null,
-        hasHeading: headingElement !== null,
-        urlContent: blockedUrlElement ? blockedUrlElement.textContent : null,
-        messageContent: blockedMessageElement ? blockedMessageElement.textContent : null,
-        headingContent: headingElement ? headingElement.textContent : null
+// `block` is what the worker says about the address. Change it and emit a storage change to move the page on.
+async function openBlockedPage( { search, matches = [ 'reddit.com' ], block = {}, synced = {} } ) {
+    const extension = createExtension( { synced } );
+    const status = { success: true, isOn: true, matches, inForce: matches, bypass: null, undo: null, ...block };
+    const answers = {
+        getBlockingStatus: async () => ( { ...status } ),
+        addBypass: async () => ( { success: true } ),
+        goBack: async () => ( { success: true } )
     };
-}
-
-function extractDomain( url ) {
-    let domain = String( url || '' ).replace( /^https?:\/\//, '' );
-    domain = domain.split( '/' )[ 0 ];
-    domain = domain.split( '?' )[ 0 ];
-    return domain.toLowerCase();
-}
-
-function checkContentIsolation( blockedDomain ) {
-    const results = {
-        hasExternalScripts: false,
-        hasExternalStyles: false,
-        hasExternalImages: false,
-        hasExternalIframes: false,
-        hasExternalLinks: false,
-        hasExternalObjects: false,
-        hasExternalEmbeds: false,
-        hasExternalForms: false,
-        violatingElements: []
-    };
-
-    const check = ( selector, attr, key ) => {
-        document.querySelectorAll( selector ).forEach( el => {
-            const val = el.getAttribute( attr ) || '';
-            if ( val.toLowerCase().includes( blockedDomain ) ) {
-                results[ key ] = true;
-                results.violatingElements.push( { type: key, [ attr ]: val } );
-            }
-        } );
-    };
-
-    check( 'script[src]', 'src', 'hasExternalScripts' );
-    check( 'link[href]', 'href', 'hasExternalStyles' );
-    check( 'img[src]', 'src', 'hasExternalImages' );
-    check( 'iframe[src]', 'src', 'hasExternalIframes' );
-    document.querySelectorAll( 'a[href]' ).forEach( a => {
-        const href = a.getAttribute( 'href' ) || '';
-        if ( href.toLowerCase().includes( blockedDomain ) ) {
-            results.hasExternalLinks = true;
-            results.violatingElements.push( { type: 'a', href } );
-        }
+    const sent = [];
+    chrome.runtime.sendMessage.mockImplementation( message => {
+        sent.push( message );
+        return answers[ message.type ]();
     } );
-    check( 'object[data]', 'data', 'hasExternalObjects' );
-    check( 'embed[src]', 'src', 'hasExternalEmbeds' );
-    check( 'form[action]', 'action', 'hasExternalForms' );
+    chrome.tabs.getCurrent.mockResolvedValue( { id: 7 } );
 
-    document.querySelectorAll( '[style]' ).forEach( el => {
-        const style = el.getAttribute( 'style' ) || '';
-        if ( style.toLowerCase().includes( blockedDomain ) ) {
-            results.violatingElements.push( { type: 'style-attr', style } );
-        }
+    const openInPlace = jest.fn();
+    document.body.innerHTML = BODY;
+    history.replaceState( null, '', `/src/blocked.html${search}` );
+    let page;
+    jest.isolateModules( () => {
+        jest.doMock( '../../src/utils/open-in-place', () => ( { openInPlace } ) );
+        page = require( '../../src/blocked' );
     } );
+    await page.ready;
 
-    return results;
+    const change = async ( changes, areaName = 'sync' ) => {
+        extension.emit( changes, areaName );
+        await settle();
+    };
+    return { status, answers, sent, openInPlace, change };
 }
 
-function isPageIsolated( blockedDomain ) {
-    const isolation = checkContentIsolation( blockedDomain );
-    const externalFlags = [
-        'hasExternalScripts',
-        'hasExternalStyles',
-        'hasExternalImages',
-        'hasExternalIframes',
-        'hasExternalLinks',
-        'hasExternalObjects',
-        'hasExternalEmbeds',
-        'hasExternalForms'
-    ];
-    return externalFlags.every( key => !isolation[ key ] ) && isolation.violatingElements.length === 0;
-}
-
-module.exports = {
-    setupBlockedPageDOM,
-    setBlockedUrlParam,
-    clearBlockedUrlParam,
-    checkBlockedPageDisplay,
-    extractDomain,
-    checkContentIsolation,
-    isPageIsolated
-};
+module.exports = { openBlockedPage, settle };

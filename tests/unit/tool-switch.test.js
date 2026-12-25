@@ -1,5 +1,7 @@
+const { getBlockedPage, getReplacedTabs } = require( '../helpers/blocked-tabs' );
+
 const SITE = 'https://www.reddit.com/r/all';
-const BLOCKED_SITE = `chrome-extension://test/src/blocked.html?url=${encodeURIComponent( SITE )}`;
+const BLOCKED_SITE = getBlockedPage( SITE );
 
 describe( 'Switching tools off in the background', () => {
     let worker;
@@ -32,7 +34,7 @@ describe( 'Switching tools off in the background', () => {
             worker = require( '../../src/service-worker' );
         } );
         await settle();
-        chrome.tabs.update.mockClear();
+        chrome.scripting.executeScript.mockClear();
     } );
 
     afterEach( () => {
@@ -46,22 +48,16 @@ describe( 'Switching tools off in the background', () => {
         await visit( SITE );
         await send( { type: 'addUrl', url: 'x.com' } );
 
-        expect( chrome.tabs.update ).not.toHaveBeenCalled();
+        expect( getReplacedTabs() ).toEqual( [] );
         expect( synced.blockedUrls ).toEqual( [ 'reddit.com', 'x.com' ] );
     } );
 
-    it( 'should bring blocked tabs back when Blocking is switched off', async () => {
-        chrome.tabs.query.mockResolvedValue( [ { id: 9, url: BLOCKED_SITE } ] );
-        await setTool( 'blocking', false );
-        expect( chrome.tabs.update ).toHaveBeenCalledWith( 9, { url: SITE } );
-    } );
-
     it( 'should block open tabs when Blocking is switched on again, without old allowances', async () => {
-        await send( { type: 'addBypass', url: SITE, duration: 60000 } );
+        await send( { type: 'addBypass', url: SITE, minutes: 5 } );
         await setTool( 'blocking', false );
         await setTool( 'blocking', true );
 
-        expect( chrome.tabs.update ).toHaveBeenCalledWith( 9, { url: BLOCKED_SITE } );
+        expect( getReplacedTabs() ).toEqual( [ [ 9, BLOCKED_SITE ] ] );
         expect( ( await send( { type: 'getAllowances' } ) ).allowances ).toEqual( [] );
     } );
 
@@ -71,23 +67,24 @@ describe( 'Switching tools off in the background', () => {
             return { ...synced };
         } );
         await visit( SITE );
-        expect( chrome.tabs.update ).toHaveBeenCalledWith( 9, { url: BLOCKED_SITE } );
+        expect( getReplacedTabs() ).toEqual( [ [ 9, BLOCKED_SITE ] ] );
     } );
 
     it( 'should list allowances with the one that ends first at the top', async () => {
-        await send( { type: 'addBypass', url: SITE, duration: 600000 } );
-        await send( { type: 'addBypass', url: 'https://x.com/', duration: 60000 } );
+        synced.blockedUrls = [ 'reddit.com', 'x.com' ];
+        await send( { type: 'addBypass', url: SITE, minutes: 15 } );
+        await send( { type: 'addBypass', url: 'https://x.com/', minutes: 5 } );
 
         const { allowances } = await send( { type: 'getAllowances' } );
         expect( allowances ).toEqual( [
-            { hostname: 'x.com', durationMs: 60000, expiresAt: expect.any( Number ) },
-            { hostname: 'www.reddit.com', durationMs: 600000, expiresAt: expect.any( Number ) }
+            { key: 'entry:x.com', entry: 'x.com', durationMs: 300000, expiresAt: expect.any( Number ) },
+            { key: 'entry:reddit.com', entry: 'reddit.com', durationMs: 900000, expiresAt: expect.any( Number ) }
         ] );
     } );
 
-    it( 'should drop an allowance only when no remaining entry needs it', async () => {
+    it( 'should drop the allowance of an entry that is removed', async () => {
         synced.blockedUrls = [ 'reddit.com', 'page:https://www.reddit.com/r/all' ];
-        await send( { type: 'addBypass', url: SITE, duration: 60000 } );
+        await send( { type: 'addBypass', url: SITE, minutes: 5 } );
 
         await send( { type: 'removeUrl', url: 'reddit.com' } );
         expect( ( await send( { type: 'getAllowances' } ) ).allowances ).toHaveLength( 1 );

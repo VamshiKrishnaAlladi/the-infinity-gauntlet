@@ -1,27 +1,12 @@
 import { createButton } from './controls.js';
 import { createElement, createIcon, createStone } from './elements.js';
+import { createProgressBar } from './progress-bar.js';
 
 function createSkeleton( width, height ) {
     const skeleton = createElement( 'span', { className: 'skeleton' } );
     skeleton.style.width = width;
     skeleton.style.height = height;
     return skeleton;
-}
-
-function createProgressBar( { label, value, max } ) {
-    const fill = createElement( 'i' );
-    fill.style.width = `${100 * value / max}%`;
-    return createElement( 'div', {
-        className: 'bar',
-        attributes: {
-            role: 'progressbar',
-            'aria-label': label,
-            'aria-valuemin': '0',
-            'aria-valuemax': String( max ),
-            'aria-valuenow': String( value )
-        },
-        children: [ fill ]
-    } );
 }
 
 function createErrorStatus( { text, detail } ) {

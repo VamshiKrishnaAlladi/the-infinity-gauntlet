@@ -1,7 +1,4 @@
 const {
-    formatDisplayTimestamp,
-    formatAbsoluteDate,
-    getOrdinalSuffix,
     padDatePart,
     getLocalTimestampPrefix,
     sanitizeFilenamePart,
@@ -11,43 +8,6 @@ const {
 } = require( '../../src/utils/time-format' );
 
 describe( 'Time Format Utilities', () => {
-    describe( 'getOrdinalSuffix', () => {
-        it( 'should return correct suffixes for common days', () => {
-            expect( getOrdinalSuffix( 1 ) ).toBe( 'st' );
-            expect( getOrdinalSuffix( 2 ) ).toBe( 'nd' );
-            expect( getOrdinalSuffix( 3 ) ).toBe( 'rd' );
-            expect( getOrdinalSuffix( 4 ) ).toBe( 'th' );
-        } );
-
-        it( 'should treat 11, 12, 13 as "th"', () => {
-            expect( getOrdinalSuffix( 11 ) ).toBe( 'th' );
-            expect( getOrdinalSuffix( 12 ) ).toBe( 'th' );
-            expect( getOrdinalSuffix( 13 ) ).toBe( 'th' );
-        } );
-    } );
-
-    describe( 'formatAbsoluteDate', () => {
-        it( 'should format a date with month name and ordinal day', () => {
-            expect( formatAbsoluteDate( new Date( 2026, 5, 25 ) ) ).toBe( 'Jun 25th 2026' );
-        } );
-    } );
-
-    describe( 'formatDisplayTimestamp', () => {
-        it( 'should handle missing and invalid timestamps', () => {
-            expect( formatDisplayTimestamp( 0 ) ).toBe( 'Unknown' );
-            expect( formatDisplayTimestamp( 'not-a-date' ) ).toBe( 'Unknown' );
-        } );
-
-        it( 'should format relative and absolute timestamps', () => {
-            const now = new Date( 2026, 5, 7, 22, 31 ).getTime();
-            expect( formatDisplayTimestamp( now - 30 * 1000, now ) ).toBe( 'just now' );
-            expect( formatDisplayTimestamp( now - 90 * 1000, now ) ).toBe( '1m ago' );
-            expect( formatDisplayTimestamp( now - 2 * 60 * 60 * 1000, now ) ).toBe( '2h ago' );
-            expect( formatDisplayTimestamp( now - 3 * 24 * 60 * 60 * 1000, now ) ).toBe( '3d ago' );
-            expect( formatDisplayTimestamp( new Date( 2025, 5, 25 ).getTime(), now ) ).toBe( 'Jun 25th 2025' );
-        } );
-    } );
-
     describe( 'padDatePart', () => {
         it( 'should left-pad single digits to two characters', () => {
             expect( padDatePart( 5 ) ).toBe( '05' );

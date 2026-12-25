@@ -5,7 +5,6 @@
     const TEMPORARY_STORE_NAME = 'temporaryScreenshots';
     const SCREENSHOT_MISSING = 'screenshot-missing';
     const INCLUDE_CAPTURE_TIME_KEY = 'screenshotIncludeTimestamp';
-    const STALE_SCREENSHOT_AGE_MS = 24 * 60 * 60 * 1000;
     const memoryLibraryStore = new Map();
 
     function hasIndexedDB() {
@@ -24,6 +23,7 @@
 
             request.onupgradeneeded = () => {
                 const database = request.result;
+                // Unused, but it can still hold pictures from an earlier version, so it is never removed.
                 if ( !hasStore( database, TEMPORARY_STORE_NAME ) ) {
                     database.createObjectStore( TEMPORARY_STORE_NAME, { keyPath: 'id' } );
                 }
@@ -156,42 +156,6 @@
         return new Blob( [ bytes ], { type: mimeType } );
     }
 
-    function arrayBufferToBase64( buffer ) {
-        if ( typeof Buffer !== 'undefined' ) return Buffer.from( buffer ).toString( 'base64' );
-
-        const bytes = new Uint8Array( buffer );
-        let binary = '';
-        for ( const byte of bytes ) {
-            binary += String.fromCharCode( byte );
-        }
-        return btoa( binary );
-    }
-
-    function blobToDataUrl( blob ) {
-        if ( typeof blob === 'string' ) return Promise.resolve( blob );
-        if ( !blob ) return Promise.resolve( '' );
-
-        if ( typeof FileReader !== 'undefined' ) {
-            return new Promise( ( resolve, reject ) => {
-                const reader = new FileReader();
-                reader.onload = () => resolve( reader.result );
-                reader.onerror = () => reject( reader.error );
-                reader.readAsDataURL( blob );
-            } );
-        }
-
-        return blob.arrayBuffer().then( buffer => {
-            const mimeType = blob.type || 'application/octet-stream';
-            return `data:${mimeType};base64,${arrayBufferToBase64( buffer )}`;
-        } );
-    }
-
-    function coerceBlob( { blob, dataUrl } ) {
-        if ( blob ) return blob;
-        if ( dataUrl ) return dataUrlToBlob( dataUrl );
-        return null;
-    }
-
     function cloneLibraryItem( item ) {
         if ( !item ) return null;
         return {
@@ -207,15 +171,13 @@
         originalBlob,
         dataUrl,
         thumbnailBlob,
-        thumbnailDataUrl,
         edits = [],
         createdAt = Date.now(),
         updatedAt = createdAt
     } ) {
-        const original = coerceBlob( { blob: originalBlob, dataUrl } );
+        const original = originalBlob || ( dataUrl && dataUrlToBlob( dataUrl ) );
         if ( !original ) throw new Error( 'Screenshot image is required' );
 
-        const thumbnail = coerceBlob( { blob: thumbnailBlob, dataUrl: thumbnailDataUrl } );
         const record = updateItemByteCounts( {
             id,
             title: normalizeTitle( title ),
@@ -223,8 +185,8 @@
             createdAt,
             updatedAt,
             originalBlob: original,
-            thumbnailBlob: thumbnail || original,
-            isThumbnailCurrent: Boolean( thumbnail ),
+            thumbnailBlob: thumbnailBlob || original,
+            isThumbnailCurrent: Boolean( thumbnailBlob ),
             edits: cloneEdits( edits )
         } );
 
@@ -253,16 +215,13 @@
         ) );
     }
 
-    async function listScreenshotLibraryItems( { search = '' } = {} ) {
-        const normalizedSearch = search.toLowerCase().trim();
+    async function listScreenshotLibraryItems() {
         const records = await withStore( LIBRARY_STORE_NAME, 'readonly', async store => {
             if ( !store ) return Array.from( memoryLibraryStore.values() ).map( cloneLibraryItem );
             return ( await requestToPromise( store.getAll() ) ).map( cloneLibraryItem );
         } );
 
-        return records
-            .filter( item => !normalizedSearch || item.title.toLowerCase().includes( normalizedSearch ) )
-            .sort( ( a, b ) => ( b.updatedAt || 0 ) - ( a.updatedAt || 0 ) || ( b.createdAt || 0 ) - ( a.createdAt || 0 ) );
+        return records.sort( ( a, b ) => ( b.updatedAt || 0 ) - ( a.updatedAt || 0 ) || ( b.createdAt || 0 ) - ( a.createdAt || 0 ) );
     }
 
     async function updateScreenshotLibraryItem( id, updates = {} ) {
@@ -286,14 +245,8 @@
                 next.edits = cloneEdits( updates.edits );
                 next.isThumbnailCurrent = false;
             }
-            if ( updates.originalBlob || updates.dataUrl ) {
-                next.originalBlob = coerceBlob( { blob: updates.originalBlob, dataUrl: updates.dataUrl } );
-            }
-            if ( updates.thumbnailBlob || updates.thumbnailDataUrl ) {
-                next.thumbnailBlob = coerceBlob( {
-                    blob: updates.thumbnailBlob,
-                    dataUrl: updates.thumbnailDataUrl
-                } );
+            if ( updates.thumbnailBlob ) {
+                next.thumbnailBlob = updates.thumbnailBlob;
                 next.isThumbnailCurrent = true;
             }
 
@@ -356,52 +309,10 @@
     async function getScreenshotLibraryUsage() {
         const items = await listScreenshotLibraryItems();
         const trackedBytes = items.reduce( ( total, item ) => total + ( item.totalBytes || 0 ), 0 );
-        let quotaEstimate = null;
-
-        if ( root.navigator?.storage?.estimate ) {
-            try {
-                quotaEstimate = await root.navigator.storage.estimate();
-            } catch {
-                quotaEstimate = null;
-            }
-        }
-
         return {
             itemCount: items.length,
-            trackedBytes,
-            quota: quotaEstimate?.quota || null,
-            usage: quotaEstimate?.usage || null
+            trackedBytes
         };
-    }
-
-    async function putTemporaryScreenshot( { id = createScreenshotId(), dataUrl, title, createdAt = Date.now() } ) {
-        return createScreenshotLibraryItem( {
-            id,
-            dataUrl,
-            title,
-            createdAt,
-            updatedAt: createdAt
-        } );
-    }
-
-    async function getTemporaryScreenshot( id ) {
-        const item = await getScreenshotLibraryItem( id );
-        if ( !item ) return undefined;
-
-        return {
-            id: item.id,
-            dataUrl: await blobToDataUrl( item.originalBlob ),
-            title: item.title,
-            createdAt: item.createdAt
-        };
-    }
-
-    async function deleteTemporaryScreenshot( id ) {
-        return deleteScreenshotLibraryItem( id );
-    }
-
-    async function deleteStaleTemporaryScreenshots() {
-        return 0;
     }
 
     function __clearMemoryScreenshotLibrary() {
@@ -418,15 +329,7 @@
         shouldIncludeCaptureTime,
         deleteScreenshotLibraryItem,
         getScreenshotLibraryUsage,
-        putTemporaryScreenshot,
-        getTemporaryScreenshot,
-        deleteTemporaryScreenshot,
-        deleteStaleTemporaryScreenshots,
         createScreenshotId,
-        dataUrlToBlob,
-        blobToDataUrl,
-        estimateBlobBytes,
-        STALE_SCREENSHOT_AGE_MS,
         INCLUDE_CAPTURE_TIME_KEY,
         SCREENSHOT_MISSING,
         __clearMemoryScreenshotLibrary

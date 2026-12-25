@@ -145,10 +145,6 @@
         return isWholeSite ? 'site' : 'section';
     }
 
-    function getEntryLabel( entry ) {
-        return isPageEntry( entry ) ? `${entry.slice( PAGE_RULE_PREFIX.length )} (only this page)` : entry;
-    }
-
     const api = {
         hasScheme,
         matchesHostname,
@@ -158,8 +154,7 @@
         toPageEntry,
         getEntryHostname,
         overlapsHostname,
-        getEntryScope,
-        getEntryLabel
+        getEntryScope
     };
 
     root.InfinityGauntletSiteRules = api;

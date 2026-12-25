@@ -1,7 +1,7 @@
 const {
-    handleMessage,
-    isUrlBlocked
+    handleMessage
 } = require( '../../src/service-worker' );
+const { isUrlBlocked } = require( '../helpers/is-url-blocked' );
 
 describe( 'Cross-Component Communication', () => {
     beforeEach( () => {

@@ -9,7 +9,7 @@ export function formatSize( bytes ) {
     return `${( bytes / MEGABYTE / 1024 ).toFixed( 1 )} GB`;
 }
 
-export function describeUsage( { itemCount, trackedBytes } ) {
+function describeUsage( { itemCount, trackedBytes } ) {
     return itemCount === 0 ? 'No screenshots yet' : `${itemCount} saved, ${formatSize( trackedBytes )} on this computer`;
 }
 

@@ -1,4 +1,4 @@
-const { isUrlBlocked } = require( '../../src/service-worker' );
+const { isUrlBlocked } = require( './is-url-blocked' );
 
 const BLOCKED_PAGE_URL = 'chrome-extension://test-extension-id/src/blocked.html';
 

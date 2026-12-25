@@ -14,7 +14,6 @@ const {
     removeCaptureNotice
 } = require( '../../src/service-worker' );
 const screenshotStore = require( '../../src/screenshot-store' );
-const { getTemporaryScreenshot } = screenshotStore;
 
 describe( 'Service Worker Module', () => {
     beforeEach( () => {
@@ -314,11 +313,8 @@ describe( 'Service Worker Module', () => {
                     index: 5
                 } ) );
 
-                await expect( getTemporaryScreenshot( response.screenshotId ) )
-                    .resolves.toEqual( expect.objectContaining( {
-                        dataUrl: 'data:image/png;base64,stitched',
-                        title: 'Test Page'
-                    } ) );
+                const saved = await screenshotStore.getScreenshotLibraryItem( response.screenshotId );
+                expect( [ saved.title, saved.originalBlob.type, saved.originalBlob.size ] ).toEqual( [ 'Test Page', 'image/png', atob( 'stitched' ).length ] );
             } );
 
             it( 'should remember which site was captured, but not the page address', async () => {
@@ -676,7 +672,7 @@ describe( 'Service Worker Module', () => {
                 expect( chrome.tabs.captureVisibleTab ).toHaveBeenCalledTimes( 1 );
                 expect( getExecutedFunctionNames() ).toEqual( [ 'removeCaptureNotice', 'watchCaptureFromPage' ] );
                 expect( chrome.runtime.sendMessage ).not.toHaveBeenCalled();
-                await expect( getTemporaryScreenshot( response.screenshotId ) )
+                await expect( screenshotStore.getScreenshotLibraryItem( response.screenshotId ) )
                     .resolves.toEqual( expect.objectContaining( { title: 'Visible Page' } ) );
             } );
 

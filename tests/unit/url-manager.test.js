@@ -1,8 +1,8 @@
 const {
     validateUrl,
-    isDuplicate,
-    isUrlBlocked
+    isDuplicate
 } = require( '../../src/service-worker' );
+const { isUrlBlocked } = require( '../helpers/is-url-blocked' );
 
 describe( 'URL Manager (service-worker)', () => {
     describe( 'validateUrl', () => {

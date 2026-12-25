@@ -57,7 +57,7 @@ describe( 'Screenshot Store Library', () => {
         } ) );
     } );
 
-    it( 'should sort library items by most recently updated and filter by title', async () => {
+    it( 'should sort library items by most recently updated', async () => {
         await createScreenshotLibraryItem( {
             id: 'older',
             title: 'Alpha',
@@ -77,11 +77,6 @@ describe( 'Screenshot Store Library', () => {
             .resolves.toEqual( [
                 expect.objectContaining( { id: 'newer' } ),
                 expect.objectContaining( { id: 'older' } )
-            ] );
-
-        await expect( listScreenshotLibraryItems( { search: 'beta' } ) )
-            .resolves.toEqual( [
-                expect.objectContaining( { id: 'newer' } )
             ] );
     } );
 

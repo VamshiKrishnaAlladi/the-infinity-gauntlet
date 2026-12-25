@@ -31,7 +31,6 @@ let badgeUpdateInterval = null;
 let recentBlock = null;
 let lastClockCheck = null;
 let activeCapture = null;
-const reviewTabScreenshotIds = {};
 const tabsGoingBack = new Map();
 const fallbackCapturedScreenshots = {};
 let screenshotStore = typeof globalThis !== 'undefined' ? globalThis.InfinityGauntletScreenshotStore : undefined;
@@ -150,10 +149,6 @@ function findMatchingEntries( targetUrl, blockedList ) {
     return blockedList.filter(
         entry => validateUrl( entry ) && siteRules.matchesEntry( trimmedTarget, entry.trim() )
     );
-}
-
-function isUrlBlocked( targetUrl, blockedList ) {
-    return findMatchingEntries( targetUrl, blockedList ).length > 0;
 }
 
 // The prefix keeps these apart from allowances saved for a hostname by earlier versions.
@@ -1283,11 +1278,7 @@ async function openScreenshotReviewTab( sourceTab, screenshotId ) {
         createProperties.index = sourceTab.index + 1;
     }
 
-    const reviewTab = await chrome.tabs.create( createProperties );
-    if ( typeof reviewTab?.id === 'number' ) {
-        reviewTabScreenshotIds[ reviewTab.id ] = screenshotId;
-    }
-    return reviewTab;
+    return chrome.tabs.create( createProperties );
 }
 
 async function storeScreenshotForReview( { dataUrl, title, pageUrl } ) {
@@ -1658,13 +1649,7 @@ chrome.webNavigation.onHistoryStateUpdated.addListener( handleNavigation );
 chrome.webNavigation.onReferenceFragmentUpdated.addListener( handleNavigation );
 
 if ( chrome.tabs?.onRemoved ) {
-    chrome.tabs.onRemoved.addListener( tabId => {
-        tabsGoingBack.delete( tabId );
-        const screenshotId = reviewTabScreenshotIds[ tabId ];
-        if ( !screenshotId ) return;
-
-        delete reviewTabScreenshotIds[ tabId ];
-    } );
+    chrome.tabs.onRemoved.addListener( tabId => tabsGoingBack.delete( tabId ) );
 }
 
 chrome.alarms.onAlarm.addListener( async ( { name } ) => {
@@ -1703,46 +1688,29 @@ if ( typeof module !== 'undefined' && module.exports ) {
         saveBlockedUrls,
         validateUrl,
         isDuplicate,
-        isUrlBlocked,
+        findMatchingEntries,
         isExpectedPermissionError,
         handleMessage,
         handleNavigation,
-        handleNavigationStart,
         initialize,
         endLostCapture,
         watchCaptureFromPage,
         addBypass,
-        loadBypasses,
-        removeExpiredBypasses,
         cleanupExpiredBypassesAndBlockTabs,
         blockMatchingTabs,
-        startBypassExpirationChecker,
         stopBypassExpirationChecker,
-        formatBadgeTime,
-        getShortestBypassRemaining,
-        updateBadge,
-        startBadgeUpdate,
         stopBadgeUpdate,
         buildScrollPositions,
         captureScreenshot,
-        storeScreenshotForReview,
-        openScreenshotReviewTab,
-        downloadScreenshot,
         downloadCapturedScreenshotFallback,
-        getReviewTabScreenshotIds: () => ( { ...reviewTabScreenshotIds } ),
-        getFallbackCapturedScreenshots: () => ( { ...fallbackCapturedScreenshots } ),
         getScreenshotPageMetrics,
         prepareStickyElementsForScreenshot,
         setStickyElementsForScreenshot,
         restoreStickyElementsForScreenshot,
         renderCaptureNotice,
         removeCaptureNotice,
-        getBypassCache: () => bypassCache,
-        resetBypassCache: () => { bypassCache = {}; },
         getBlockedUrlsCache: () => [ ...blockedUrlsCache ],
         resetBlockedUrlsCache: () => { blockedUrlsCache = []; },
-        STORAGE_KEY,
-        getBypassCheckInterval: () => bypassCheckInterval,
-        getBadgeUpdateInterval: () => badgeUpdateInterval
+        STORAGE_KEY
     };
 }

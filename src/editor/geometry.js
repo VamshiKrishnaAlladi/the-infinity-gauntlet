@@ -1,4 +1,4 @@
-export const MIN_SIZE = 2;
+const MIN_SIZE = 2;
 
 export function getRectBetween( start, end ) {
     return {

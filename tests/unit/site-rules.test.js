@@ -4,7 +4,6 @@ const {
     toSiteEntry,
     toPageUrl,
     toPageEntry,
-    getEntryLabel,
     hasScheme,
     getEntryScope,
     getEntryHostname,
@@ -142,11 +141,6 @@ describe( 'Site Rules', () => {
         [ 'page:https://reddit.com/', 'page' ]
     ] )( 'should describe how much %s covers as a %s', ( entry, scope ) => {
         expect( getEntryScope( entry ) ).toBe( scope );
-    } );
-
-    it( 'should label page entries for display', () => {
-        expect( getEntryLabel( 'page:https://site.example/post' ) ).toBe( 'https://site.example/post (only this page)' );
-        expect( getEntryLabel( 'site.example' ) ).toBe( 'site.example' );
     } );
 
     it( 'should recognise addresses that include a scheme', () => {

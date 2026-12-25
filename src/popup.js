@@ -94,7 +94,7 @@ async function getToolsInUse() {
     }
 }
 
-export async function showCurrentPage() {
+async function showCurrentPage() {
     stopCurrentPage();
     const controller = new AbortController();
     stopCurrentPage = () => controller.abort();

@@ -320,7 +320,7 @@ describe( 'Feature: url-blocker, Property 5: Duplicate URL Rejection', () => {
 
 
 describe( 'Feature: url-blocker, Property 8: Hostname Matching Behavior', () => {
-    const { isUrlBlocked } = require( '../../src/service-worker' );
+    const { isUrlBlocked } = require( '../helpers/is-url-blocked' );
 
     const urlPrefixArbitrary = fc.constantFrom(
         'https://www.',

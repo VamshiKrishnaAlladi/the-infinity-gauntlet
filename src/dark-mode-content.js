@@ -97,14 +97,9 @@ if ( typeof module === 'undefined' ) {
 
 if ( typeof module !== 'undefined' && module.exports ) {
     module.exports = {
-        waitForPageAppearance,
         applyDarkModeWhenReady,
-        getAutomaticDarkModeSettings,
         applyStoredDarkMode,
         clearScheduleRefresh,
-        scheduleNextDarkModeRefresh,
-        refreshAutomaticDarkMode,
-        handleDarkModeSettingChange,
-        initializeAutomaticDarkMode
+        handleDarkModeSettingChange
     };
 }

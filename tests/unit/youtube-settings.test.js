@@ -1,4 +1,4 @@
-const { HIDE_SHORTS_KEY, MINI_PLAYER_KEY, isFeatureEnabled, watchFeature } = require( '../../src/youtube-settings' );
+const { HIDE_SHORTS_KEY, HIDE_OTHER_SHORTS_KEY, MINI_PLAYER_KEY, isFeatureEnabled, watchFeature } = require( '../../src/youtube-settings' );
 
 describe( 'YouTube settings', () => {
     const emitChange = ( changes, areaName = 'sync' ) => {
@@ -11,6 +11,11 @@ describe( 'YouTube settings', () => {
         expect( isFeatureEnabled( {}, HIDE_SHORTS_KEY ) ).toBe( true );
         expect( isFeatureEnabled( { [ HIDE_SHORTS_KEY ]: true }, HIDE_SHORTS_KEY ) ).toBe( true );
         expect( isFeatureEnabled( { [ HIDE_SHORTS_KEY ]: false }, HIDE_SHORTS_KEY ) ).toBe( false );
+    } );
+
+    it( 'should leave Shorts outside Home alone unless asked', () => {
+        expect( isFeatureEnabled( {}, HIDE_OTHER_SHORTS_KEY ) ).toBe( false );
+        expect( isFeatureEnabled( { [ HIDE_OTHER_SHORTS_KEY ]: true }, HIDE_OTHER_SHORTS_KEY ) ).toBe( true );
     } );
 
     it( 'should report the saved value, then later changes to that feature only', async () => {

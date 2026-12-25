@@ -87,8 +87,10 @@ describe( 'Tool registry', () => {
     it( 'should describe the library and the YouTube switches', () => {
         expect( describeLibrary( 0 ) ).toBe( 'No screenshots yet' );
         expect( describeLibrary( 8 ) ).toBe( '8 in library' );
-        expect( describeFeatures( {} ) ).toBe( 'No Shorts, mini player on' );
-        expect( describeFeatures( { youtubeMiniPlayer: false } ) ).toBe( 'No Shorts' );
+        expect( describeFeatures( {} ) ).toBe( 'No Shorts on Home' );
+        expect( describeFeatures( { youtubeMiniPlayer: false } ) ).toBe( 'No Shorts on Home' );
+        expect( describeFeatures( { youtubeHideShortsElsewhere: true } ) ).toBe( 'No Shorts' );
+        expect( describeFeatures( { youtubeHideShorts: false, youtubeHideShortsElsewhere: true, youtubeMiniPlayer: false } ) ).toBe( 'Shorts only on Home' );
         expect( describeFeatures( { youtubeHideShorts: false } ) ).toBe( 'Mini player on' );
         expect( describeFeatures( { youtubeHideShorts: false, youtubeMiniPlayer: false } ) ).toBe( 'Nothing changed' );
     } );

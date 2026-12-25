@@ -100,7 +100,7 @@ describe( 'Popup', () => {
 
             expect( document.querySelector( 'h1' ).textContent ).toBe( 'Browser page' );
             expect( getRowNames().map( getStatus ) ).toEqual( [
-                '1 site, 1 page blocked', 'Dark from 7 PM to 7 AM', 'No screenshots yet', 'No Shorts, mini player on'
+                '1 site, 1 page blocked', 'Dark from 7 PM to 7 AM', 'No screenshots yet', 'No Shorts on Home'
             ] );
             expect( [ ...document.querySelectorAll( '.ctl a' ) ].map( link => link.getAttribute( 'href' ) ) ).toEqual( [
                 'chrome-extension://test/src/main.html#/blocking',
@@ -353,10 +353,10 @@ describe( 'Popup', () => {
         it( 'should save each switch and keep the menu open', async () => {
             await openPopup( YOUTUBE );
             await click( getButton( 'YouTube', 'Options' ) );
-            await click( getButton( 'YouTube', 'Hide Shorts' ) );
+            await click( getButton( 'YouTube', 'Hide Shorts on Home' ) );
 
             expect( synced.youtubeHideShorts ).toBe( false );
-            expect( getButton( 'YouTube', 'Hide Shorts' ).getAttribute( 'aria-checked' ) ).toBe( 'false' );
+            expect( getButton( 'YouTube', 'Hide Shorts on Home' ).getAttribute( 'aria-checked' ) ).toBe( 'false' );
             expect( getStatus( 'YouTube' ) ).toBe( 'Mini player on' );
             expect( getRow( 'YouTube' ).querySelector( '.menu' ).hidden ).toBe( false );
         } );
@@ -364,8 +364,8 @@ describe( 'Popup', () => {
         it( 'should not untick a switch that could not be saved', async () => {
             await openPopup( YOUTUBE );
             chrome.storage.sync.set.mockRejectedValue( new Error( 'Quota reached' ) );
-            await click( getButton( 'YouTube', 'Hide Shorts' ) );
-            expect( getButton( 'YouTube', 'Hide Shorts' ).getAttribute( 'aria-checked' ) ).toBe( 'true' );
+            await click( getButton( 'YouTube', 'Hide Shorts on Home' ) );
+            expect( getButton( 'YouTube', 'Hide Shorts on Home' ).getAttribute( 'aria-checked' ) ).toBe( 'true' );
         } );
     } );
 

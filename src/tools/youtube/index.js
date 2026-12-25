@@ -2,22 +2,23 @@ import '../../utils/tool-state.js';
 import '../../youtube-settings.js';
 import { createCheckMenu, createOpenLink } from '../../ui/controls.js';
 import { readSettings, saveSettings } from '../../utils/settings-store.js';
-import { DEFAULT_SETTINGS, describeStatus, mountPage } from './page.js';
+import { describeStatus, mountPage } from './page.js';
 
-const { HIDE_SHORTS_KEY, MINI_PLAYER_KEY, isFeatureEnabled } = globalThis.InfinityGauntletYouTube;
+const { HIDE_SHORTS_KEY, HIDE_OTHER_SHORTS_KEY, MINI_PLAYER_KEY, DEFAULT_SETTINGS, isFeatureEnabled } = globalThis.InfinityGauntletYouTube;
 const SHARED_SCRIPTS = [ 'src/utils/tool-state.js', 'src/youtube-settings.js' ];
 const YOUTUBE_HOSTNAMES = [ 'www.youtube.com', 'youtube.com', 'music.youtube.com' ];
 const FEATURES = [
-    { key: HIDE_SHORTS_KEY, label: 'Hide Shorts' },
+    { key: HIDE_SHORTS_KEY, label: 'Hide Shorts on Home' },
+    { key: HIDE_OTHER_SHORTS_KEY, label: 'Hide Shorts elsewhere' },
     { key: MINI_PLAYER_KEY, label: 'Mini player button' }
 ];
 
+// One fact, because the row has little room. The Options menu shows every switch.
 export function describeFeatures( settings ) {
-    const hidesShorts = isFeatureEnabled( settings, HIDE_SHORTS_KEY );
-    const hasMiniPlayer = isFeatureEnabled( settings, MINI_PLAYER_KEY );
-    if ( hidesShorts && hasMiniPlayer ) return 'No Shorts, mini player on';
-    if ( hidesShorts ) return 'No Shorts';
-    return hasMiniPlayer ? 'Mini player on' : 'Nothing changed';
+    const isHiddenOnHome = isFeatureEnabled( settings, HIDE_SHORTS_KEY );
+    if ( isFeatureEnabled( settings, HIDE_OTHER_SHORTS_KEY ) ) return isHiddenOnHome ? 'No Shorts' : 'Shorts only on Home';
+    if ( isHiddenOnHome ) return 'No Shorts on Home';
+    return isFeatureEnabled( settings, MINI_PLAYER_KEY ) ? 'Mini player on' : 'Nothing changed';
 }
 
 async function mountPopupRow( view, context ) {

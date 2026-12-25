@@ -11,11 +11,16 @@
 } )( typeof globalThis !== 'undefined' ? globalThis : this, function ( toolState ) {
     const TOOL_ID = 'youtube';
     const HIDE_SHORTS_KEY = 'youtubeHideShorts';
+    const HIDE_OTHER_SHORTS_KEY = 'youtubeHideShortsElsewhere';
     const MINI_PLAYER_KEY = 'youtubeMiniPlayer';
+    const DEFAULT_SETTINGS = {
+        [ HIDE_SHORTS_KEY ]: true,
+        [ HIDE_OTHER_SHORTS_KEY ]: false,
+        [ MINI_PLAYER_KEY ]: true
+    };
 
-    // Both features predate their switches, so a missing value means on.
     function isFeatureEnabled( settings, key ) {
-        return settings?.[ key ] !== false;
+        return settings?.[ key ] ?? DEFAULT_SETTINGS[ key ];
     }
 
     async function watchFeature( key, onChange ) {
@@ -52,6 +57,8 @@
 
     return {
         HIDE_SHORTS_KEY,
+        HIDE_OTHER_SHORTS_KEY,
+        DEFAULT_SETTINGS,
         MINI_PLAYER_KEY,
         isFeatureEnabled,
         watchFeature

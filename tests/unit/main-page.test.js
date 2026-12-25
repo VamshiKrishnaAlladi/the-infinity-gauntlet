@@ -355,17 +355,32 @@ describe( 'Main page', () => {
     } );
 
     describe( 'YouTube', () => {
-        it( 'should show both features on by default and save only the one changed', async () => {
+        it( 'should show the features with their defaults and save only the one changed', async () => {
             await openMainPage( { hash: '#/youtube' } );
             expect( named( 'Hide Shorts on the Home page' ).checked ).toBe( true );
+            expect( named( 'Hide Shorts everywhere else too' ).checked ).toBe( false );
             await change( named( 'Show the mini player button' ) );
             expect( extension.state.synced ).toEqual( { youtubeMiniPlayer: false } );
+            await change( named( 'Hide Shorts everywhere else too' ) );
+            expect( extension.state.synced ).toEqual( { youtubeMiniPlayer: false, youtubeHideShortsElsewhere: true } );
         } );
 
         it( 'should follow a change made in the popup', async () => {
             await openMainPage( { hash: '#/youtube' } );
             extension.write( extension.state.synced, 'sync', { youtubeHideShorts: false } );
             expect( named( 'Hide Shorts on the Home page' ).checked ).toBe( false );
+            extension.write( extension.state.synced, 'sync', { youtubeHideShortsElsewhere: true } );
+            expect( named( 'Hide Shorts everywhere else too' ).checked ).toBe( true );
+        } );
+
+        it.each( [
+            [ {}, 'hidden on Home' ],
+            [ { youtubeHideShortsElsewhere: true }, 'hidden' ],
+            [ { youtubeHideShorts: false }, 'shown' ],
+            [ { youtubeHideShorts: false, youtubeHideShortsElsewhere: true }, 'only on Home' ]
+        ] )( 'should say on Overview where Shorts are hidden with %j', async ( synced, shorts ) => {
+            await openMainPage( { hash: '#/overview', synced } );
+            expect( document.body.textContent ).toContain( `Shorts ${shorts}, mini player button on` );
         } );
     } );
 

@@ -8,11 +8,14 @@ const MAX_SCREENSHOT_AREA = 120000000;
 const SCREENSHOT_REVIEW_PAGE = 'src/screenshot-review.html';
 const CAPTURE_NOTICE_ID = 'infinity-gauntlet-capture-notice';
 const TAB_SWITCHED_MESSAGE = 'Capture stopped because you switched tabs. Nothing was saved. To try again, stay on this tab until the screenshot opens.';
+const DEFAULT_BYPASS_DURATION_MS = 10 * 60 * 1000;
+const UNDO_BLOCK_WINDOW_MS = 10000;
 const TAB_CLOSED_MESSAGE = 'Capture stopped because the tab was closed. Nothing was saved.';
 let blockedUrlsCache = [];
 let bypassCache = {};
 let bypassCheckInterval = null;
 let badgeUpdateInterval = null;
+let recentBlock = null;
 const reviewTabScreenshotIds = {};
 const fallbackCapturedScreenshots = {};
 let screenshotStore = typeof globalThis !== 'undefined' ? globalThis.InfinityGauntletScreenshotStore : undefined;
@@ -92,14 +95,18 @@ function isDuplicate( url, list ) {
     return list.some( existingUrl => typeof existingUrl === 'string' && existingUrl.toLowerCase().trim() === normalizedUrl );
 }
 
-function isUrlBlocked( targetUrl, blockedList ) {
-    if ( typeof targetUrl !== 'string' || !Array.isArray( blockedList ) ) return false;
+function findMatchingEntries( targetUrl, blockedList ) {
+    if ( typeof targetUrl !== 'string' || !Array.isArray( blockedList ) ) return [];
     const trimmedTarget = targetUrl.trim();
-    if ( trimmedTarget.length === 0 ) return false;
+    if ( trimmedTarget.length === 0 ) return [];
 
-    return blockedList.some(
+    return blockedList.filter(
         entry => validateUrl( entry ) && siteRules.matchesEntry( trimmedTarget, entry.trim() )
     );
+}
+
+function isUrlBlocked( targetUrl, blockedList ) {
+    return findMatchingEntries( targetUrl, blockedList ).length > 0;
 }
 
 function getBypassKey( url ) {
@@ -110,37 +117,49 @@ function getBypassKey( url ) {
     }
 }
 
-function hasActiveBypass( url ) {
-    if ( typeof url !== 'string' ) return false;
+function getCoveringBypassKeys( url ) {
+    if ( typeof url !== 'string' ) return [];
     const bypassKey = getBypassKey( url );
-    const now = Date.now();
+    return Object.keys( bypassCache ).filter( pattern => siteRules.matchesHostname( bypassKey, pattern ) );
+}
 
-    for ( const [ pattern, expiration ] of Object.entries( bypassCache ) ) {
-        if ( expiration <= now ) {
-            delete bypassCache[ pattern ];
-            continue;
-        }
-        if ( siteRules.matchesHostname( bypassKey, pattern ) ) return true;
-    }
-    return false;
+function getActiveBypass( url ) {
+    const now = Date.now();
+    return getCoveringBypassKeys( url )
+        .map( pattern => bypassCache[ pattern ] )
+        .filter( bypass => bypass.expiresAt > now )
+        .sort( ( a, b ) => b.expiresAt - a.expiresAt )[ 0 ] || null;
+}
+
+function hasActiveBypass( url ) {
+    return getActiveBypass( url ) !== null;
 }
 
 function addBypass( url, duration ) {
     if ( typeof url !== 'string' || !url.trim() ) return false;
 
-    const expiration = Date.now() + duration;
-    bypassCache[ getBypassKey( url ) ] = expiration;
+    bypassCache[ getBypassKey( url ) ] = { expiresAt: Date.now() + duration, durationMs: duration };
     startBypassExpirationChecker();
     startBadgeUpdate();
     return true;
+}
+
+async function removeBypasses( url ) {
+    for ( const pattern of getCoveringBypassKeys( url ) ) delete bypassCache[ pattern ];
+    await updateBadge();
+}
+
+async function endBypass( url ) {
+    await removeBypasses( url );
+    await blockMatchingTabs( await getBlockedUrls() );
 }
 
 function removeExpiredBypasses() {
     const now = Date.now();
     let hadExpired = false;
 
-    for ( const [ pattern, expiration ] of Object.entries( bypassCache ) ) {
-        if ( expiration <= now ) {
+    for ( const [ pattern, { expiresAt } ] of Object.entries( bypassCache ) ) {
+        if ( expiresAt <= now ) {
             delete bypassCache[ pattern ];
             hadExpired = true;
         }
@@ -184,8 +203,8 @@ function getShortestBypassRemaining() {
     const now = Date.now();
     let shortest = Infinity;
 
-    for ( const expiration of Object.values( bypassCache ) ) {
-        const remaining = expiration - now;
+    for ( const { expiresAt } of Object.values( bypassCache ) ) {
+        const remaining = expiresAt - now;
         if ( remaining > 0 && remaining < shortest ) {
             shortest = remaining;
         }
@@ -257,6 +276,66 @@ async function unblockMatchingTabs( remainingBlockedUrls ) {
     } catch ( error ) {
         console.error( 'Service Worker: Error unblocking matching tabs:', error );
     }
+}
+
+async function addBlockedUrl( url, { beforeBlocking = async () => { } } = {} ) {
+    if ( !validateUrl( url ) ) return { success: false, error: 'Please enter a valid URL' };
+
+    const trimmedUrl = url.trim();
+    const currentUrls = await getBlockedUrls();
+    if ( isDuplicate( trimmedUrl, currentUrls ) ) return { success: false, error: 'This URL is already blocked' };
+
+    const updatedUrls = [ ...currentUrls, trimmedUrl ];
+    await saveBlockedUrls( updatedUrls );
+    await beforeBlocking();
+    await blockMatchingTabs( updatedUrls );
+    return { success: true, urls: updatedUrls };
+}
+
+async function removeBlockedUrl( url ) {
+    if ( !validateUrl( url ) ) return { success: false, error: 'Please enter a valid URL' };
+
+    const currentUrls = await getBlockedUrls();
+    const normalized = url.toLowerCase().trim();
+    const updatedUrls = currentUrls.filter(
+        existing => typeof existing === 'string' && existing.toLowerCase().trim() !== normalized
+    );
+    await saveBlockedUrls( updatedUrls );
+    await unblockMatchingTabs( updatedUrls );
+    return { success: true, urls: updatedUrls };
+}
+
+async function blockFromTab( url, tabUrl ) {
+    return addBlockedUrl( url, {
+        // The popup re-reads the status as soon as the tab changes, so this has to be ready by then.
+        async beforeBlocking() {
+            recentBlock = { entry: url.trim(), expiresAt: Date.now() + UNDO_BLOCK_WINDOW_MS };
+            await removeBypasses( tabUrl );
+        }
+    } );
+}
+
+function getUndoableBlock() {
+    return recentBlock && recentBlock.expiresAt > Date.now() ? recentBlock : null;
+}
+
+async function undoBlock( url ) {
+    if ( getUndoableBlock()?.entry !== url ) return { success: false, error: 'It is too late to undo this block.' };
+
+    const response = await removeBlockedUrl( url );
+    recentBlock = null;
+    return response;
+}
+
+async function getBlockingStatus( url ) {
+    const matches = findMatchingEntries( url, await getBlockedUrls() );
+    const undo = getUndoableBlock();
+    return {
+        success: true,
+        matches,
+        bypass: getActiveBypass( url ),
+        undo: undo && matches.includes( undo.entry ) ? undo : null
+    };
 }
 
 function wait( ms ) {
@@ -1068,40 +1147,33 @@ chrome.runtime.onMessage.addListener( ( message, sender, sendResponse ) => {
 } );
 
 async function handleMessage( message ) {
-    const { type, url, duration, fallbackDownloadId } = message;
+    const { type, url, tabUrl, duration, fallbackDownloadId } = message;
 
     switch ( type ) {
         case 'getBlockedUrls':
             return { success: true, urls: await getBlockedUrls() };
 
-        case 'addUrl': {
-            if ( !validateUrl( url ) ) return { success: false, error: 'Please enter a valid URL' };
+        case 'getBlockingStatus':
+            return getBlockingStatus( url );
 
-            const trimmedUrl = url.trim();
-            const currentUrls = await getBlockedUrls();
-            if ( isDuplicate( trimmedUrl, currentUrls ) ) return { success: false, error: 'This URL is already blocked' };
+        case 'addUrl':
+            return addBlockedUrl( url );
 
-            const updatedUrls = [ ...currentUrls, trimmedUrl ];
-            await saveBlockedUrls( updatedUrls );
-            await blockMatchingTabs( updatedUrls );
-            return { success: true, urls: updatedUrls };
-        }
+        case 'removeUrl':
+            return removeBlockedUrl( url );
 
-        case 'removeUrl': {
-            if ( !validateUrl( url ) ) return { success: false, error: 'Please enter a valid URL' };
+        case 'blockFromTab':
+            return blockFromTab( url, tabUrl );
 
-            const currentUrls = await getBlockedUrls();
-            const normalized = url.toLowerCase().trim();
-            const updatedUrls = currentUrls.filter(
-                existing => typeof existing === 'string' && existing.toLowerCase().trim() !== normalized
-            );
-            await saveBlockedUrls( updatedUrls );
-            await unblockMatchingTabs( updatedUrls );
-            return { success: true, urls: updatedUrls };
-        }
+        case 'undoBlock':
+            return undoBlock( url );
 
         case 'addBypass':
-            return { success: addBypass( url, duration || 10 * 60 * 1000 ) };
+            return { success: addBypass( url, duration || DEFAULT_BYPASS_DURATION_MS ) };
+
+        case 'endBypass':
+            await endBypass( url );
+            return { success: true };
 
         case 'captureFullPageScreenshot':
             return captureFullPageScreenshot();

@@ -122,6 +122,15 @@
         return pageUrl && `${PAGE_RULE_PREFIX}${pageUrl}`;
     }
 
+    function getEntryScope( entry ) {
+        if ( isPageEntry( entry ) ) return 'page';
+        if ( HOSTNAME_KEYWORD_PATTERN.test( entry ) ) return 'site';
+
+        const rule = URL_FRAGMENT_PATTERN.test( entry ) ? null : parseAddress( entry.replace( /^\*?\./, '' ) );
+        const isWholeSite = Boolean( rule ) && !rule.path && rule.params.length === 0 && !rule.hash;
+        return isWholeSite ? 'site' : 'section';
+    }
+
     function getEntryLabel( entry ) {
         return isPageEntry( entry ) ? `${entry.slice( PAGE_RULE_PREFIX.length )} (only this page)` : entry;
     }
@@ -133,6 +142,7 @@
         toSiteEntry,
         toPageUrl,
         toPageEntry,
+        getEntryScope,
         getEntryLabel
     };
 

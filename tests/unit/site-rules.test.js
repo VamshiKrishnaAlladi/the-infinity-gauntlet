@@ -5,7 +5,8 @@ const {
     toPageUrl,
     toPageEntry,
     getEntryLabel,
-    hasScheme
+    hasScheme,
+    getEntryScope
 } = require( '../../src/utils/site-rules' );
 
 describe( 'Site Rules', () => {
@@ -125,6 +126,20 @@ describe( 'Site Rules', () => {
         expect( toPageUrl( 'not a url' ) ).toBeNull();
         expect( toPageEntry( 'site.example/post' ) ).toBe( 'page:http://site.example/post' );
         expect( toPageEntry( 'not a url' ) ).toBeNull();
+    } );
+
+    it.each( [
+        [ 'reddit.com', 'site' ],
+        [ 'https://www.reddit.com/', 'site' ],
+        [ '*.reddit.com', 'site' ],
+        [ 'localhost:3000', 'site' ],
+        [ 'reddit', 'site' ],
+        [ 'reddit.com/r/all', 'section' ],
+        [ 'youtube.com/watch?v=1', 'section' ],
+        [ '/shorts/', 'section' ],
+        [ 'page:https://reddit.com/', 'page' ]
+    ] )( 'should describe how much %s covers as a %s', ( entry, scope ) => {
+        expect( getEntryScope( entry ) ).toBe( scope );
     } );
 
     it( 'should label page entries for display', () => {

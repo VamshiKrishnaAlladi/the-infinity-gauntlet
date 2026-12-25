@@ -296,14 +296,18 @@ main {
     width: 158px;
 }
 
-.with-unit {
+.pending {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: var(--s2);
+    gap: var(--s2) var(--s3);
+    padding: var(--s2) var(--s4);
+    border-radius: var(--r-box);
+    background: var(--accent-soft);
 }
 
-.with-unit .field {
-    width: 96px;
+.phead ~ .pending {
+    margin-top: var(--s3);
 }
 
 .pick {
@@ -338,7 +342,7 @@ main {
     padding: 0 10px;
 }
 
-.phead + [role="alert"] {
+.phead ~ [role="alert"] {
     margin-top: var(--s3);
 }
 

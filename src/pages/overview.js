@@ -1,18 +1,22 @@
 import '../screenshot-store.js';
 import '../utils/time-format.js';
-import { createClock, createEndButton, getAllowances, getAllowedSite } from '../tools/blocking/allowances.js';
+import '../utils/site-rules.js';
+import { createClock, createEndButton, getAllowances } from '../tools/blocking/allowances.js';
+import { getEntryTitle } from '../tools/blocking/entries.js';
 import { createPictures } from '../tools/screenshots/pictures.js';
 import { getEditorAddress } from '../tools/screenshots/addresses.js';
-import { getToolList, setToolOn } from '../tools/tool-list.js';
+import { getToolList } from '../tools/tool-list.js';
+import { createToolSwitch } from '../tools/tool-switch.js';
 import { createElement, createStone } from '../ui/elements.js';
 import {
-    createEmptyRow, createProblemLine, createRefresher, createRow, createSection, createSiteMark, createSwitch,
-    createTextBlock, replaceRows
+    createEmptyRow, createProblemLine, createRefresher, createRow, createSection, createSiteMark, createTextBlock,
+    replaceRows
 } from '../ui/page-parts.js';
 import { getSiteInitial } from '../utils/page-context.js';
 import { watchStorage } from '../utils/settings-store.js';
 
 const screenshotStore = globalThis.InfinityGauntletScreenshotStore;
+const { getEntryHostname } = globalThis.InfinityGauntletSiteRules;
 const { formatCaptureDate } = globalThis.InfinityGauntletTimeFormat;
 const RECENT_COUNT = 3;
 
@@ -23,12 +27,13 @@ function createAllowedSection( { signal, announce } ) {
     signal.addEventListener( 'abort', () => countdowns.abort(), { once: true } );
 
     function createAllowanceRow( allowance, onEnded ) {
-        const site = getAllowedSite( allowance );
+        const { key, entry } = allowance;
+        const title = getEntryTitle( entry );
         const clock = createClock( allowance, { signal: countdowns.signal, onEnded } );
-        return createRow( allowance.hostname, [
-            createSiteMark( getSiteInitial( site ), { isLarge: true } ),
-            createTextBlock( site, [ 'Blocked again in ', clock ] ),
-            createEndButton( site, [ allowance ], { problem, announce, onEnded } )
+        return createRow( key, [
+            createSiteMark( getSiteInitial( getEntryHostname( entry ) || title ), { isLarge: true } ),
+            createTextBlock( title, [ 'Blocked again in ', clock ] ),
+            createEndButton( title, allowance, { problem, announce, onEnded } )
         ] );
     }
 
@@ -47,7 +52,7 @@ function createAllowedSection( { signal, announce } ) {
     return { element, load };
 }
 
-function createToolsSection() {
+function createToolsSection( { signal, announce } ) {
     const problem = createProblemLine();
     const list = createElement( 'ul', { className: 'box rows', attributes: { 'aria-label': 'Tools' } } );
     const rows = new Map();
@@ -57,12 +62,9 @@ function createToolsSection() {
         const stone = createStone( tool );
         const link = createElement( 'a', { attributes: { href: `#/${tool.id}` }, children: [ tool.name ] } );
         const text = createTextBlock( link, ' ' );
-        const control = createSwitch( {
-            label: tool.name,
-            checked: true,
-            onChange: isOn => problem.guard( () => setToolOn( tool, isOn ), `Couldn\u2019t switch ${tool.name}.` )
-        } );
-        const row = { element: createRow( tool.id, [ stone, text, control ] ), stone, control, status: text.querySelector( 'p' ) };
+        const toolSwitch = createToolSwitch( tool, { problem, announce, signal } );
+        problem.element.before( toolSwitch.pendingBar );
+        const row = { element: createRow( tool.id, [ stone, text, toolSwitch.input ] ), stone, toolSwitch, status: text.querySelector( 'p' ) };
         rows.set( tool.id, row );
         return row;
     }
@@ -82,7 +84,7 @@ function createToolsSection() {
         const elements = tools.map( ( { tool, isOn }, index ) => {
             const row = getToolRow( tool );
             row.stone.classList.toggle( 'is-off', !isOn );
-            row.control.checked = isOn;
+            row.toolSwitch.show( isOn );
             row.status.textContent = statuses[ index ];
             return row.element;
         } );
@@ -142,7 +144,7 @@ function createRecentSection( signal ) {
 
 export async function mountPage( container, { signal, announce } ) {
     const allowed = createAllowedSection( { signal, announce } );
-    const tools = createToolsSection();
+    const tools = createToolsSection( { signal, announce } );
     const recent = createRecentSection( signal );
     const problem = createProblemLine();
 

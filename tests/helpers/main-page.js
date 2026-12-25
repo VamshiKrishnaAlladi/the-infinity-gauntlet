@@ -32,7 +32,7 @@ function createExtension( { synced = {}, local = {}, allowances = [] } = {} ) {
     } );
     chrome.storage.local.get.mockImplementation( async keys => pick( local, keys ) );
     chrome.storage.local.set.mockImplementation( async changes => write( local, 'local', changes ) );
-    chrome.runtime.sendMessage.mockImplementation( async ( { type, url } ) => {
+    chrome.runtime.sendMessage.mockImplementation( async ( { type, url, key } ) => {
         if ( state.failures[ type ] ) return { success: false, error: state.failures[ type ] };
         const urls = synced.blockedUrls || [];
         if ( type === 'getBlockedUrls' ) return { success: true, urls };
@@ -40,7 +40,7 @@ function createExtension( { synced = {}, local = {}, allowances = [] } = {} ) {
         if ( type === 'addUrl' ) write( synced, 'sync', { blockedUrls: [ ...urls, url ] } );
         if ( type === 'removeUrl' ) write( synced, 'sync', { blockedUrls: urls.filter( entry => entry !== url ) } );
         if ( type === 'endBypass' ) {
-            state.allowances = state.allowances.filter( ( { hostname } ) => url !== `https://${hostname}/` );
+            state.allowances = state.allowances.filter( allowance => allowance.key !== key );
             write( local, 'local', { allowedUntil: {} } );
         }
         return { success: true };

@@ -210,7 +210,7 @@ describe( 'Popup', () => {
         it( 'should block the whole site with the main button', async () => {
             await openPopup( REDDIT );
             await click( getButton( 'Blocking', 'Block site' ) );
-            expect( getSentMessages() ).toContainEqual( { type: 'blockFromTab', url: 'reddit.com', tabUrl: REDDIT.url } );
+            expect( getSentMessages() ).toContainEqual( { type: 'blockFromTab', url: 'reddit.com' } );
         } );
 
         it( 'should block only this page from the menu', async () => {
@@ -221,7 +221,7 @@ describe( 'Popup', () => {
 
             await click( getButton( 'Blocking', 'Only this page' ) );
             expect( getSentMessages() ).toContainEqual( {
-                type: 'blockFromTab', url: 'page:https://en.wikipedia.org/wiki/Gauntlet', tabUrl: ARTICLE.url
+                type: 'blockFromTab', url: 'page:https://en.wikipedia.org/wiki/Gauntlet'
             } );
         } );
 

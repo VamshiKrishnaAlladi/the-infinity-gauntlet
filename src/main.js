@@ -1,10 +1,11 @@
 import * as general from './pages/general.js';
 import * as overview from './pages/overview.js';
 import { TOOLS } from './tools/registry.js';
-import { getToolList, isToolListKey, setToolOn } from './tools/tool-list.js';
+import { getToolList, isToolListKey } from './tools/tool-list.js';
+import { createToolSwitch } from './tools/tool-switch.js';
 import { createButton } from './ui/controls.js';
 import { createElement, createIcon, createStone } from './ui/elements.js';
-import { createProblemLine, createRefresher, createSwitch } from './ui/page-parts.js';
+import { createProblemLine, createRefresher } from './ui/page-parts.js';
 import { watchStorage } from './utils/settings-store.js';
 
 const LAST_PAGE_KEY = 'lastPage';
@@ -19,7 +20,7 @@ let tools = TOOLS.map( tool => ( { tool, isOn: true } ) );
 let currentPage = null;
 let currentTab;
 let pageBody = null;
-let headerSwitch = null;
+let header = null;
 let closePage = () => { };
 
 function announce( message ) {
@@ -86,20 +87,18 @@ function createToolHeader( tool ) {
     const problem = createProblemLine();
     const stone = createStone( tool );
     const label = createElement( 'span' );
-    const input = createSwitch( {
-        label: tool.name,
-        checked: true,
-        onChange: isOn => problem.guard( () => setToolOn( tool, isOn ), `Couldn\u2019t switch ${tool.name}.` )
-    } );
-    headerSwitch = {
+    const controller = new AbortController();
+    const toolSwitch = createToolSwitch( tool, { problem, announce, signal: controller.signal } );
+    header = {
+        close: () => controller.abort(),
         show() {
             const { isOn } = tools.find( entry => entry.tool === tool );
             stone.classList.toggle( 'is-off', !isOn );
             label.textContent = isOn ? 'On' : 'Off';
-            input.checked = isOn;
+            toolSwitch.show( isOn );
         }
     };
-    headerSwitch.show();
+    header.show();
 
     return createElement( 'header', {
         children: [
@@ -114,9 +113,10 @@ function createToolHeader( tool ) {
                             createElement( 'p', { className: 'muted', children: [ tool.description ] } )
                         ]
                     } ),
-                    createElement( 'label', { className: 'on', children: [ label, input ] } )
+                    createElement( 'label', { className: 'on', children: [ label, toolSwitch.input ] } )
                 ]
             } ),
+            toolSwitch.pendingBar,
             problem.element
         ]
     } );
@@ -167,7 +167,8 @@ async function mountPage( page, body, signal ) {
 function showPage( page ) {
     const isFirstPage = currentPage === null;
     currentPage = page.id;
-    headerSwitch = null;
+    header?.close();
+    header = null;
     pageBody = createElement( 'div' );
     document.getElementById( 'page' ).replaceChildren( createElement( 'div', {
         className: page.isWide ? 'col wide' : 'col',
@@ -237,7 +238,7 @@ const refreshTools = createRefresher( async () => {
         tools = await getToolList();
         if ( tools.map( ( { tool } ) => tool.id ).join() === previousOrder ) renderMenuState();
         else renderMenu();
-        headerSwitch?.show();
+        header?.show();
     } catch ( error ) {
         console.error( 'Main page: Error reading which tools are on:', error );
     }

@@ -1,23 +1,6 @@
-const { formatDuration, sendMessageWithRetry } = require( '../../src/utils/ui-helpers' );
+const { sendMessageWithRetry } = require( '../../src/utils/ui-helpers' );
 
 describe( 'UI Helpers Module', () => {
-    describe( 'formatDuration', () => {
-        it( 'should format seconds correctly', () => {
-            expect( formatDuration( 30 ) ).toBe( '30 seconds' );
-            expect( formatDuration( 1 ) ).toBe( '1 second' );
-        } );
-
-        it( 'should format minutes correctly', () => {
-            expect( formatDuration( 60 ) ).toBe( '1 minute' );
-            expect( formatDuration( 120 ) ).toBe( '2 minutes' );
-        } );
-
-        it( 'should format minutes and seconds correctly', () => {
-            expect( formatDuration( 90 ) ).toBe( '1 min 30 sec' );
-            expect( formatDuration( 125 ) ).toBe( '2 min 5 sec' );
-        } );
-    } );
-
     describe( 'sendMessageWithRetry', () => {
         it( 'should retry on connection error', async () => {
             chrome.runtime.sendMessage

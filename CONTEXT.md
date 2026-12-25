@@ -88,7 +88,19 @@ A Blocked Entry prefixed with `page:` that covers one exact address. In-page anc
 
 ### Allowance
 
-Temporary access to a blocked site and its subdomains. Its end time is kept in Chrome local storage under `allowedUntil`, on this device only, and an alarm ends it on time. If it runs out while the browser is closed, the block is back when the browser opens.
+Temporary access to what one Blocked Entry covers, for 5, 15 or 60 minutes. A page opens only while every entry that covers it is allowed. End times are kept in Chrome local storage under `allowedUntil`, on this device only, and an alarm ends them on time. If one runs out while the browser is closed, the block is back when the browser opens. Setting the computer's clock back doesn't add time.
+
+### Blocked Page
+
+`src/blocked.html`, shown in place of a blocked address. It takes that address's place in the tab's history, so Back doesn't lead into it again, and its Go back button skips every address that is still blocked.
+
+### Wait
+
+The seconds the Blocked Page counts before it offers an Allowance; more minutes cost a longer wait. It counts only while the page is in view and starts again after a reload. The three lengths (Short, Standard, Long) are in `src/utils/block-waits.js`, and the chosen one is kept in Chrome sync storage under `blockWaitLength`. Missing means Standard.
+
+### Weakening a Block
+
+Removing a Blocked Entry, turning Blocking off, or shortening the Wait. Each takes 60 seconds, counted while the Main Page is in view, and is dropped when that page closes or reloads. Strengthening a block is instant.
 
 ### Undo Window
 

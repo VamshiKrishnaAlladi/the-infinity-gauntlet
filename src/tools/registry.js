@@ -9,6 +9,7 @@ import { youtube } from './youtube/index.js';
  * id, name       What the tool is called.
  * stone, shapes  Its colour (a --stone-* token) and the drawing on it. No two tools share an outline.
  * description    One line under its name on the main page.
+ * turnOffSeconds How long turning it off takes on the main page. Leave it out for a tool that turns off at once.
  * page           Where its name and "Open" in the popup lead.
  * contentScripts What it runs inside websites, if anything. manifest.json must list the same files.
  * isAvailable    Whether it has a row on the page the popup is open on.

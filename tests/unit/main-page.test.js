@@ -2,6 +2,9 @@ const { BODY, createExtension, settle } = require( '../helpers/main-page' );
 const { installCanvas } = require( '../helpers/canvas' );
 
 const minutes = count => count * 60000;
+const allow = ( entry, remainingMs ) => (
+    { key: `entry:${entry}`, entry, expiresAt: Date.now() + remainingMs, durationMs: minutes( 15 ) }
+);
 
 describe( 'Main page', () => {
     let extension;
@@ -154,22 +157,23 @@ describe( 'Main page', () => {
         it( 'should say when nothing is allowed, and when Blocking is off', async () => {
             await openMainPage();
             expect( named( 'Allowed right now' ).textContent ).toBe( 'Nothing. Every block is in place.' );
-            await change( named( 'Blocking' ) );
+            extension.write( extension.state.synced, 'sync', { 'toolEnabled:blocking': false } );
+            await settle();
             expect( named( 'Allowed right now' ).textContent ).toBe( 'Blocking is off, so every site is open.' );
         } );
 
         it( 'should count down each allowance and end it', async () => {
             await openMainPage( {
-                allowances: [ { hostname: 'www.reddit.com', expiresAt: Date.now() + 522000, durationMs: minutes( 15 ) } ]
+                allowances: [ allow( 'reddit.com', 522000 ) ]
             } );
             expect( named( 'Allowed right now' ).textContent ).toContain( 'reddit.comBlocked again in 8:42' );
             await click( named( 'End access to reddit.com now' ) );
-            expect( sent( 'endBypass' ) ).toEqual( [ { type: 'endBypass', url: 'https://www.reddit.com/' } ] );
+            expect( sent( 'endBypass' ) ).toEqual( [ { type: 'endBypass', key: 'entry:reddit.com' } ] );
             expect( named( 'Allowed right now' ).textContent ).toBe( 'Nothing. Every block is in place.' );
         } );
 
         it( 'should end access when the time runs out', async () => {
-            await openMainPage( { allowances: [ { hostname: 'x.com', expiresAt: Date.now() - 1, durationMs: 1000 } ] } );
+            await openMainPage( { allowances: [ allow( 'x.com', -1 ) ] } );
             expect( sent( 'endBypass' ) ).toHaveLength( 1 );
             expect( named( 'Allowed right now' ).textContent ).toContain( 'Nothing.' );
         } );
@@ -264,26 +268,11 @@ describe( 'Main page', () => {
             expect( problem() ).toBe( 'x.com is already blocked.' );
         } );
 
-        it( 'should remove by the stored value, and not leave the focus on another remove button', async () => {
-            await openMainPage( { hash: '#/blocking', synced: { blockedUrls: [ 'a.com', 'page:https://b.com/x' ] } } );
-            await click( named( 'Remove b.com/x' ) );
-            expect( extension.state.synced.blockedUrls ).toEqual( [ 'a.com' ] );
-            expect( document.activeElement ).toBe( document.querySelector( 'ul[aria-label="Blocked sites"]' ) );
-        } );
-
-        it( 'should keep the entry and explain when removing fails', async () => {
-            await openMainPage( { hash: '#/blocking', synced: { blockedUrls: [ 'a.com' ] } } );
-            extension.state.failures.removeUrl = 'Storage full';
-            await click( named( 'Remove a.com' ) );
-            expect( titles() ).toEqual( [ 'a.com' ] );
-            expect( problem() ).toContain( 'Storage full' );
-        } );
-
         it( 'should show an allowance on the entries it opens, and end it there', async () => {
             await openMainPage( {
                 hash: '#/blocking',
                 synced: { blockedUrls: [ 'reddit.com', 'x.com' ] },
-                allowances: [ { hostname: 'www.reddit.com', expiresAt: Date.now() + 522000, durationMs: minutes( 10 ) } ]
+                allowances: [ allow( 'reddit.com', 522000 ) ]
             } );
             const [ x, reddit ] = rowsOf( 'Blocked sites' );
             expect( reddit.textContent ).toContain( 'Allowed for 8:42 more' );
@@ -293,32 +282,12 @@ describe( 'Main page', () => {
             expect( named( 'Blocked sites' ).textContent ).not.toContain( 'Allowed' );
         } );
 
-        it( 'should name the site when only part of an entry is open', async () => {
-            await openMainPage( {
-                hash: '#/blocking',
-                synced: { blockedUrls: [ 'reddit.com' ] },
-                allowances: [ { hostname: 'old.reddit.com', expiresAt: Date.now() + 60000, durationMs: 60000 } ]
-            } );
-            expect( rowsOf( 'Blocked sites' )[ 0 ].textContent ).toContain( 'old.reddit.com is allowed for 1:00 more' );
-        } );
-
         it( 'should follow a change made in the popup', async () => {
             await openMainPage( { hash: '#/blocking' } );
             extension.write( extension.state.synced, 'sync', { blockedUrls: [ 'x.com' ] } );
             await settle();
             expect( titles() ).toEqual( [ 'x.com' ] );
         } );
-
-        it.each( [ [ '5', 10 ], [ '5000', 3600 ], [ '300', 300 ], [ '', 900 ] ] )(
-            'should save an allowed time of "%s" as %i seconds', async ( typed, seconds ) => {
-                await openMainPage( { hash: '#/blocking', synced: { bypassDuration: 900 } } );
-                const field = document.getElementById( 'allowed-duration' );
-                expect( field.value ).toBe( '900' );
-                await change( field, typed );
-                expect( extension.state.synced.bypassDuration ).toBe( seconds );
-                expect( field.value ).toBe( String( seconds ) );
-            }
-        );
     } );
 
     describe( 'Appearance', () => {

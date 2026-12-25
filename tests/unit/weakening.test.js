@@ -1,0 +1,217 @@
+const { BODY, createExtension } = require( '../helpers/main-page' );
+
+describe( 'Weakening a block on the main page', () => {
+    let extension;
+    let changePage;
+
+    const settle = async () => { for ( let turn = 0; turn < 60; turn++ ) await Promise.resolve(); };
+    const named = name => document.querySelector( `[aria-label="${name}"]` );
+    const getButton = label => [ ...document.querySelectorAll( 'button' ) ].find( button => button.textContent === label );
+    const getBar = () => document.querySelector( '.pending:not([hidden])' )?.textContent;
+    const getUrls = () => extension.state.synced.blockedUrls;
+    const getChosen = () => document.querySelector( '.seg [aria-pressed="true"]' ).textContent;
+
+    async function openMainPage( hash, synced = {} ) {
+        history.replaceState( null, '', `/${hash}` );
+        extension = createExtension( { synced: { blockedUrls: [ 'a.com', 'page:https://b.com/x' ], ...synced } } );
+        document.body.innerHTML = BODY;
+        jest.spyOn( window, 'addEventListener' ).mockImplementation( ( type, listener ) => {
+            if ( type === 'hashchange' ) changePage = listener;
+        } );
+        jest.isolateModules( () => { require( '../../src/main' ); } );
+        await settle();
+    }
+
+    async function follow( hash ) {
+        history.replaceState( null, '', `/${hash}` );
+        await changePage();
+        await settle();
+    }
+
+    async function press( element ) {
+        element.focus();
+        element.click();
+        await settle();
+    }
+
+    async function pass( seconds ) {
+        jest.advanceTimersByTime( seconds * 1000 );
+        await settle();
+    }
+
+    function setVisibility( state ) {
+        Object.defineProperty( document, 'visibilityState', { configurable: true, value: state } );
+    }
+
+    beforeEach( () => {
+        jest.useFakeTimers( { doNotFake: [ 'queueMicrotask' ] } );
+        jest.spyOn( console, 'error' ).mockImplementation( () => { } );
+        window.scrollTo = () => { };
+        setVisibility( 'visible' );
+    } );
+
+    afterEach( () => {
+        jest.useRealTimers();
+        jest.restoreAllMocks();
+        document.body.innerHTML = '';
+    } );
+
+    describe( 'removing a site', () => {
+        it( 'should take 60 seconds, then remove by the stored value', async () => {
+            await openMainPage( '#/blocking' );
+            await press( named( 'Remove b.com/x' ) );
+            const row = named( 'Blocked sites' ).children[ 0 ];
+            expect( row.textContent ).toBe( 'b.com/xRemoving in 60 sKeep blocked' );
+            expect( document.activeElement ).toBe( named( 'Keep b.com/x blocked' ) );
+
+            await pass( 59 );
+            expect( row.textContent ).toContain( 'Removing in 1 s' );
+            expect( getUrls() ).toHaveLength( 2 );
+
+            await pass( 1 );
+            expect( getUrls() ).toEqual( [ 'a.com' ] );
+            expect( named( 'Blocked sites' ).children ).toHaveLength( 1 );
+            expect( document.activeElement ).toBe( named( 'Blocked sites' ) );
+        } );
+
+        it( 'should keep a site when asked, and give the focus back', async () => {
+            await openMainPage( '#/blocking' );
+            await press( named( 'Remove a.com' ) );
+            await pass( 30 );
+            await press( named( 'Keep a.com blocked' ) );
+            expect( document.activeElement ).toBe( named( 'Remove a.com' ) );
+            await pass( 60 );
+            expect( getUrls() ).toHaveLength( 2 );
+        } );
+
+        it( 'should count several at once, and keep counting on another page of the main page', async () => {
+            await openMainPage( '#/blocking' );
+            await press( named( 'Remove a.com' ) );
+            await pass( 20 );
+            await press( named( 'Remove b.com/x' ) );
+            await follow( '#/general' );
+            await pass( 40 );
+            expect( getUrls() ).toEqual( [ 'page:https://b.com/x' ] );
+
+            await follow( '#/blocking' );
+            expect( named( 'Blocked sites' ).textContent ).toContain( 'Removing in 20 s' );
+        } );
+
+        it( 'should pause while the page is out of view', async () => {
+            await openMainPage( '#/blocking' );
+            await press( named( 'Remove a.com' ) );
+            setVisibility( 'hidden' );
+            await pass( 300 );
+            expect( getUrls() ).toHaveLength( 2 );
+            expect( named( 'Blocked sites' ).textContent ).toContain( 'Removing in 60 s' );
+        } );
+
+        it( 'should explain a failure and offer to remove it again', async () => {
+            await openMainPage( '#/blocking' );
+            extension.state.failures.removeUrl = 'Storage full';
+            await press( named( 'Remove a.com' ) );
+            await pass( 60 );
+            expect( document.querySelector( '[role="alert"]:not([hidden])' ).textContent ).toContain( 'Storage full' );
+            expect( named( 'Remove a.com' ) ).not.toBeNull();
+        } );
+
+        it( 'should stop counting when the site is removed elsewhere', async () => {
+            await openMainPage( '#/blocking' );
+            await press( named( 'Remove a.com' ) );
+            extension.write( extension.state.synced, 'sync', { blockedUrls: [] } );
+            await settle();
+            extension.write( extension.state.synced, 'sync', { blockedUrls: [ 'a.com' ] } );
+            await settle();
+            await pass( 60 );
+            expect( getUrls() ).toEqual( [ 'a.com' ] );
+        } );
+    } );
+
+    describe.each( [ [ 'Overview', '#/overview' ], [ 'its own page', '#/blocking' ] ] )( 'turning Blocking off from %s', ( name, hash ) => {
+        const isOn = () => extension.state.synced[ 'toolEnabled:blocking' ];
+
+        it( 'should take 60 seconds, with the switch on until then', async () => {
+            await openMainPage( hash );
+            await press( named( 'Blocking' ) );
+            expect( getBar() ).toBe( 'Blocking turns off in 60 sKeep as it is' );
+            expect( named( 'Blocking' ).checked ).toBe( true );
+            await pass( 59 );
+            expect( isOn() ).toBeUndefined();
+
+            await pass( 1 );
+            expect( isOn() ).toBe( false );
+            expect( named( 'Blocking' ).checked ).toBe( false );
+            expect( getBar() ).toBeUndefined();
+        } );
+
+        it( 'should stay on when asked, and turn on again at once', async () => {
+            await openMainPage( hash );
+            await press( named( 'Blocking' ) );
+            await press( [ ...document.querySelectorAll( '.pending:not([hidden]) button' ) ][ 0 ] );
+            expect( document.activeElement ).toBe( named( 'Blocking' ) );
+            await pass( 60 );
+            expect( isOn() ).toBeUndefined();
+
+            extension.write( extension.state.synced, 'sync', { 'toolEnabled:blocking': false } );
+            await settle();
+            await press( named( 'Blocking' ) );
+            expect( isOn() ).toBe( true );
+        } );
+    } );
+
+    it( 'should show one countdown on both pages, without starting over', async () => {
+        await openMainPage( '#/overview' );
+        await press( named( 'Blocking' ) );
+        await pass( 20 );
+        await follow( '#/blocking' );
+        await press( named( 'Blocking' ) );
+        expect( getBar() ).toContain( 'in 40 s' );
+    } );
+
+    it( 'should switch the other tools off at once', async () => {
+        await openMainPage( '#/overview' );
+        await press( named( 'YouTube' ) );
+        expect( extension.state.synced[ 'toolEnabled:youtube' ] ).toBe( false );
+        expect( getBar() ).toBeUndefined();
+    } );
+
+    describe( 'the length of the wait', () => {
+        const getSaved = () => extension.state.synced.blockWaitLength;
+
+        it( 'should lengthen at once', async () => {
+            await openMainPage( '#/blocking' );
+            expect( getChosen() ).toBe( 'Standard' );
+            await press( getButton( 'Long' ) );
+            expect( [ getSaved(), getChosen() ] ).toEqual( [ 'long', 'Long' ] );
+            expect( document.querySelector( '.stacks' ).textContent ).toContain( '30 s for 5 min, 60 s for 15 min, 120 s for 60 min' );
+            expect( document.activeElement ).toBe( getButton( 'Long' ) );
+        } );
+
+        it( 'should shorten after 60 seconds', async () => {
+            await openMainPage( '#/blocking' );
+            await press( getButton( 'Short' ) );
+            expect( getBar() ).toBe( 'Wait length changes to Short in 60 sKeep as it is' );
+            expect( getChosen() ).toBe( 'Standard' );
+            await pass( 59 );
+            expect( getSaved() ).toBeUndefined();
+            await pass( 1 );
+            expect( [ getSaved(), getChosen(), getBar() ] ).toEqual( [ 'short', 'Short', undefined ] );
+        } );
+
+        it( 'should drop a pending shortening when the wait is lengthened', async () => {
+            await openMainPage( '#/blocking' );
+            await press( getButton( 'Short' ) );
+            await press( getButton( 'Long' ) );
+            await pass( 60 );
+            expect( getSaved() ).toBe( 'long' );
+        } );
+
+        it( 'should start over when a different shorter wait is chosen', async () => {
+            await openMainPage( '#/blocking', { blockWaitLength: 'long' } );
+            await press( getButton( 'Short' ) );
+            await pass( 50 );
+            await press( getButton( 'Standard' ) );
+            expect( getBar() ).toContain( 'Standard in 60 s' );
+        } );
+    } );
+} );

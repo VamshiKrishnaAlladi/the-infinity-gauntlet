@@ -14,6 +14,7 @@ const CAPTURE_STATUS_KEY = 'captureStatus';
 const FAILURE_TEXT = {
     'tab-switched': 'Stopped: tab changed',
     'tab-closed': 'Stopped: tab closed',
+    lost: 'Stopped by the browser',
     'too-large': 'Page is too large',
     'not-saved': 'Not saved to library',
     'not-allowed': 'Can\u2019t capture this',

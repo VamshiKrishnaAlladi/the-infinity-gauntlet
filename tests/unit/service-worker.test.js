@@ -3,6 +3,8 @@ const {
     saveBlockedUrls,
     handleMessage,
     initialize,
+    endLostCapture,
+    watchCaptureFromPage,
     buildScrollPositions,
     isExpectedPermissionError,
     prepareStickyElementsForScreenshot,
@@ -584,7 +586,7 @@ describe( 'Service Worker Module', () => {
 
                 await handleMessage( { type: 'captureScreenshot', mode: 'full-page' } );
 
-                const running = { state: 'running', tabId: 123 };
+                const running = { state: 'running', tabId: 123, url: 'https://example.com/page', mode: 'full-page', frameId: 0 };
                 expect( getSavedCaptureStatuses() ).toEqual( [
                     { ...running, phase: 'starting' },
                     { ...running, phase: 'capturing', position: 1, total: 3 },
@@ -672,7 +674,7 @@ describe( 'Service Worker Module', () => {
 
                 expect( response ).toEqual( expect.objectContaining( { success: true, tileCount: 1 } ) );
                 expect( chrome.tabs.captureVisibleTab ).toHaveBeenCalledTimes( 1 );
-                expect( getExecutedFunctionNames() ).toEqual( [ 'removeCaptureNotice' ] );
+                expect( getExecutedFunctionNames() ).toEqual( [ 'removeCaptureNotice', 'watchCaptureFromPage' ] );
                 expect( chrome.runtime.sendMessage ).not.toHaveBeenCalled();
                 await expect( getTemporaryScreenshot( response.screenshotId ) )
                     .resolves.toEqual( expect.objectContaining( { title: 'Visible Page' } ) );
@@ -849,7 +851,7 @@ describe( 'Service Worker Module', () => {
             } );
             document.body.appendChild( header );
 
-            prepareStickyElementsForScreenshot();
+            prepareStickyElementsForScreenshot( 0, 120 );
             expect( setStickyElementsForScreenshot( 'first' ) ).toEqual( { normalizedCount: 1 } );
             expect( header.style.position ).toBe( 'fixed' );
             expect( header.style.visibility ).toBe( '' );
@@ -858,7 +860,7 @@ describe( 'Service Worker Module', () => {
             expect( header.style.position ).toBe( 'fixed' );
             expect( header.style.visibility ).toBe( 'hidden' );
 
-            expect( restoreStickyElementsForScreenshot() ).toEqual( { restoredCount: 1 } );
+            expect( restoreStickyElementsForScreenshot() ).toEqual( { restoredCount: 1, scrollX: 0, scrollY: 120 } );
             expect( header.style.position ).toBe( 'fixed' );
             expect( header.style.visibility ).toBe( '' );
         } );
@@ -912,6 +914,89 @@ describe( 'Service Worker Module', () => {
         } );
     } );
 
+    describe( 'A capture lost because the worker stopped', () => {
+        const page = { tabId: 123, url: 'https://example.com/page', mode: 'full-page' };
+        const running = { ...page, state: 'running', phase: 'capturing', frameId: 5, position: 2, total: 9 };
+        const getExecuted = () => chrome.scripting.executeScript.mock.calls.map( ( [ { target, func, args } ] ) => [ func.name, target.frameIds[ 0 ], args ] );
+
+        function leaveStatus( captureStatus ) {
+            chrome.storage.session.get.mockResolvedValue( { captureStatus } );
+            chrome.scripting.executeScript.mockImplementation( async ( { func } ) => [
+                { result: func.name === 'restoreStickyElementsForScreenshot' ? { restoredCount: 1, scrollX: 4, scrollY: 120 } : {} }
+            ] );
+        }
+
+        it( 'should put the page back, say so on the page and keep the reason for the popup', async () => {
+            leaveStatus( running );
+            await endLostCapture();
+
+            const message = expect.stringContaining( 'Capture stopped' );
+            expect( getExecuted() ).toEqual( [
+                [ 'restoreStickyElementsForScreenshot', 5, [] ],
+                [ 'scrollPageForScreenshot', 5, [ 4, 120 ] ],
+                [ 'renderCaptureNotice', 0, [ expect.any( String ), message ] ]
+            ] );
+            expect( chrome.storage.session.set.mock.calls ).toEqual( [ [ { captureStatus: { ...page, state: 'failed', reason: 'lost', message } } ] ] );
+        } );
+
+        it( 'should not scroll a page that was not changed', async () => {
+            leaveStatus( { ...running, phase: 'saving' } );
+            chrome.scripting.executeScript.mockResolvedValue( [ { result: { restoredCount: 0 } } ] );
+            await endLostCapture();
+            expect( getExecuted().map( ( [ name ] ) => name ) ).toEqual( [ 'restoreStickyElementsForScreenshot', 'renderCaptureNotice' ] );
+        } );
+
+        it( 'should only put the page back when the capture was being cancelled', async () => {
+            leaveStatus( { ...running, phase: 'cancelling' } );
+            await endLostCapture();
+            expect( getExecuted().map( ( [ name ] ) => name ) ).toEqual( [ 'restoreStickyElementsForScreenshot', 'scrollPageForScreenshot' ] );
+            expect( chrome.storage.session.remove ).toHaveBeenCalledWith( 'captureStatus' );
+            expect( chrome.storage.session.set ).not.toHaveBeenCalled();
+        } );
+
+        it( 'should still keep the reason when the page is gone or does not answer', async () => {
+            jest.useFakeTimers();
+            jest.spyOn( console, 'warn' ).mockImplementation( () => { } );
+            leaveStatus( running );
+            chrome.scripting.executeScript.mockReturnValue( new Promise( () => { } ) );
+            const ended = endLostCapture();
+            await jest.advanceTimersByTimeAsync( 2000 );
+            await ended;
+            expect( chrome.storage.session.set ).toHaveBeenCalledWith( { captureStatus: expect.objectContaining( { reason: 'lost' } ) } );
+            console.warn.mockRestore();
+            jest.useRealTimers();
+        } );
+
+        it.each( [
+            [ 'an image waiting to be downloaded', { state: 'failed', fallbackDownloadId: 'lost' }, 1 ],
+            [ 'an ordinary failure', { state: 'failed' }, 0 ],
+            [ 'nothing', undefined, 0 ]
+        ] )( 'should handle the leftover status of %s', async ( _name, captureStatus, times ) => {
+            leaveStatus( captureStatus );
+            await endLostCapture();
+            expect( chrome.storage.session.remove ).toHaveBeenCalledTimes( times );
+            expect( chrome.scripting.executeScript ).not.toHaveBeenCalled();
+        } );
+
+        it( 'should have the page check on its capture until it is over', async () => {
+            jest.useFakeTimers();
+            chrome.runtime.id = 'test';
+            chrome.runtime.sendMessage
+                .mockResolvedValueOnce( { success: true, isCapturing: true } )
+                .mockRejectedValueOnce( new Error( 'The message port closed before a response was received.' ) )
+                .mockResolvedValue( { success: true, isCapturing: false } );
+            watchCaptureFromPage();
+            await jest.advanceTimersByTimeAsync( 20000 );
+            expect( chrome.runtime.sendMessage.mock.calls ).toEqual( Array( 3 ).fill( [ { type: 'checkCapture' } ] ) );
+            delete chrome.runtime.id;
+            jest.useRealTimers();
+        } );
+
+        it( 'should answer whether a capture is running', async () => {
+            await expect( handleMessage( { type: 'checkCapture' } ) ).resolves.toEqual( { success: true, isCapturing: false } );
+        } );
+    } );
+
     describe( 'Initialization Behavior', () => {
         it( 'should load blocked URLs from storage on initialize', async () => {
             chrome.storage.sync.get.mockResolvedValue( {
@@ -921,19 +1006,6 @@ describe( 'Service Worker Module', () => {
             await initialize();
 
             expect( chrome.storage.sync.get ).toHaveBeenCalledWith( [ 'blockedUrls' ] );
-        } );
-
-        it.each( [
-            [ 'a running capture', { state: 'running' }, 1 ],
-            [ 'an image waiting to be downloaded', { state: 'failed', fallbackDownloadId: 'lost' }, 1 ],
-            [ 'an ordinary failure', { state: 'failed' }, 0 ]
-        ] )( 'should handle the leftover status of %s on start', async ( _name, captureStatus, times ) => {
-            chrome.storage.sync.get.mockResolvedValue( {} );
-            chrome.storage.session.get.mockResolvedValue( { captureStatus } );
-
-            await initialize();
-
-            expect( chrome.storage.session.remove ).toHaveBeenCalledTimes( times );
         } );
 
         it( 'should handle storage error during initialization gracefully', async () => {

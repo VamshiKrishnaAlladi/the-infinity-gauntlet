@@ -8,6 +8,7 @@ const MAX_SCREENSHOT_AREA = 120000000;
 const SCREENSHOT_REVIEW_PAGE = 'src/screenshot-review.html';
 const CAPTURE_NOTICE_ID = 'infinity-gauntlet-capture-notice';
 const TAB_SWITCHED_MESSAGE = 'Capture stopped because you switched tabs. Nothing was saved. To try again, stay on this tab until the screenshot opens.';
+const CAPTURE_LOST_MESSAGE = 'Capture stopped because the browser closed the extension in the background. Try again.';
 const CAPTURE_CANCELLED_MESSAGE = 'Capture cancelled. Nothing was saved.';
 const CAPTURE_STATUS_KEY = 'captureStatus';
 const BLOCKED_PAGE = 'src/blocked.html';
@@ -397,23 +398,26 @@ function replacePage( from, to ) {
     return true;
 }
 
-async function replaceInTab( tabId, from, to ) {
+async function waitForPage( answer ) {
     let timer;
     const limit = new Promise( ( resolve, reject ) => {
         timer = setTimeout( () => reject( new Error( 'The page did not answer' ) ), PAGE_ANSWER_LIMIT_MS );
     } );
-    const script = chrome.scripting.executeScript( {
+    try {
+        return await Promise.race( [ answer, limit ] );
+    } finally {
+        clearTimeout( timer );
+    }
+}
+
+async function replaceInTab( tabId, from, to ) {
+    const results = await waitForPage( chrome.scripting.executeScript( {
         target: { tabId },
         injectImmediately: true,
         func: replacePage,
         args: [ from, to ]
-    } );
-    try {
-        const results = await Promise.race( [ script, limit ] );
-        if ( results?.[ 0 ]?.result === false ) throw new Error( 'The page has moved on' );
-    } finally {
-        clearTimeout( timer );
-    }
+    } ) );
+    if ( results?.[ 0 ]?.result === false ) throw new Error( 'The page has moved on' );
 }
 
 // Takes the blocked address's place in the tab's history. Otherwise Back would lead straight into it again.
@@ -893,7 +897,7 @@ function getScreenshotScrollPosition() {
     };
 }
 
-function prepareStickyElementsForScreenshot() {
+function prepareStickyElementsForScreenshot( scrollX, scrollY ) {
     const scrollbarStyle = document.createElement( 'style' );
     scrollbarStyle.id = 'infinity-gauntlet-hide-scrollbars';
     scrollbarStyle.textContent = `
@@ -912,7 +916,9 @@ function prepareStickyElementsForScreenshot() {
     window.__infinityGauntletScreenshot = {
         trackedElements: [],
         trackedElementSet: new Set(),
-        scrollbarStyle
+        scrollbarStyle,
+        scrollX,
+        scrollY
     };
 
     return { prepared: true };
@@ -1019,7 +1025,7 @@ function restoreStickyElementsForScreenshot() {
 
     const restoredCount = state.trackedElements.length;
     delete window.__infinityGauntletScreenshot;
-    return { restoredCount };
+    return { restoredCount, scrollX: state.scrollX, scrollY: state.scrollY };
 }
 
 function validateScreenshotDimensions( metrics ) {
@@ -1073,7 +1079,11 @@ async function saveCaptureStatus( captureStatus ) {
 
 async function reportCaptureProgress( capture, progress ) {
     if ( capture.isCancelled ) return;
-    await saveCaptureStatus( { state: 'running', tabId: capture.tab.id, ...progress } );
+    await saveRunningStatus( capture, progress );
+}
+
+async function saveRunningStatus( { tab, mode, frameId }, progress ) {
+    await saveCaptureStatus( { state: 'running', tabId: tab.id, url: tab.url, mode, frameId, ...progress } );
 }
 
 function getCaptureFailureReason( error ) {
@@ -1081,16 +1091,55 @@ function getCaptureFailureReason( error ) {
     return isExpectedPermissionError( error ) ? 'not-allowed' : 'failed';
 }
 
-// Running captures and images waiting to be downloaded live in the worker's memory, so a status that
-// describes either one is out of date when the worker starts.
-async function clearDeadCaptureStatus() {
+// Runs in the page. The messages keep the worker going, and start it again if the browser has stopped it,
+// which is when it notices that the capture was lost.
+function watchCaptureFromPage() {
+    const checkIntervalMs = 2000;
+    clearInterval( window.__infinityGauntletCaptureWatch );
+    const watch = setInterval( async () => {
+        let response = null;
+        try {
+            response = await chrome.runtime.sendMessage( { type: 'checkCapture' } );
+        } catch {
+            // The worker can stop before it answers, and then the next message starts it.
+        }
+        if ( response?.isCapturing === false || !chrome.runtime?.id ) clearInterval( watch );
+    }, checkIntervalMs );
+    window.__infinityGauntletCaptureWatch = watch;
+}
+
+async function restoreLostPage( { tabId, frameId } ) {
+    try {
+        const { scrollX, scrollY } = await waitForPage( executeInTab( tabId, restoreStickyElementsForScreenshot, [], frameId ) );
+        if ( typeof scrollY === 'number' ) {
+            await waitForPage( executeInTab( tabId, scrollPageForScreenshot, [ scrollX, scrollY ], frameId ) );
+        }
+    } catch ( error ) {
+        console.warn( 'Service Worker: Could not restore the page of a lost capture:', error );
+    }
+}
+
+// A running capture, and an image waiting to be downloaded, live in the worker's memory. A saved status that
+// describes either one when the worker starts means that it was lost.
+async function endLostCapture() {
     try {
         const stored = await chrome.storage.session.get( [ CAPTURE_STATUS_KEY ] );
-        const { state, fallbackDownloadId } = stored?.[ CAPTURE_STATUS_KEY ] || {};
-        const isDead = state === 'running' || Boolean( fallbackDownloadId );
-        if ( isDead && !activeCapture ) await saveCaptureStatus( null );
+        const lost = stored?.[ CAPTURE_STATUS_KEY ];
+        if ( lost?.state !== 'running' ) {
+            if ( lost?.fallbackDownloadId ) await saveCaptureStatus( null );
+            return;
+        }
+
+        await restoreLostPage( lost );
+        if ( lost.phase === 'cancelling' ) {
+            await saveCaptureStatus( null );
+            return;
+        }
+        const { tabId, url, mode } = lost;
+        await saveCaptureStatus( { state: 'failed', tabId, url, mode, reason: 'lost', message: CAPTURE_LOST_MESSAGE } );
+        await waitForPage( showCaptureNotice( tabId, CAPTURE_LOST_MESSAGE ) );
     } catch ( error ) {
-        console.error( 'Service Worker: Error reading capture status:', error );
+        console.error( 'Service Worker: Error ending a lost capture:', error );
     }
 }
 
@@ -1269,9 +1318,9 @@ async function downloadCapturedScreenshotFallback( fallbackDownloadId ) {
 
 async function captureFullPage( capture ) {
     const { tab } = capture;
-    await executeInTab( tab.id, removeCaptureNotice, [ CAPTURE_NOTICE_ID ] );
     const metrics = await getScreenshotFrameMetrics( tab.id );
     const captureFrameId = metrics.captureFrameId || 0;
+    capture.frameId = captureFrameId;
     validateScreenshotDimensions( metrics );
 
     const scrollPositions = buildScrollPositions(
@@ -1283,9 +1332,9 @@ async function captureFullPage( capture ) {
     let interruption = null;
 
     try {
+        await executeInTab( tab.id, prepareStickyElementsForScreenshot, [ metrics.scrollX, metrics.scrollY ], captureFrameId );
         await executeInTab( tab.id, scrollPageForScreenshot, [ 0, 0 ], captureFrameId );
         await wait( SCREENSHOT_CAPTURE_DELAY_MS );
-        await executeInTab( tab.id, prepareStickyElementsForScreenshot, [], captureFrameId );
 
         for ( let index = 0; index < scrollPositions.length; index++ ) {
             await reportCaptureProgress( capture, {
@@ -1341,7 +1390,6 @@ async function captureFullPage( capture ) {
 
 async function captureVisibleArea( capture ) {
     const { tab } = capture;
-    await executeInTab( tab.id, removeCaptureNotice, [ CAPTURE_NOTICE_ID ] );
     const captureTabWatcher = watchCaptureTab( tab );
     let dataUrl;
     try {
@@ -1410,6 +1458,8 @@ async function handleCaptureError( capture, error ) {
 async function runCapture( capture ) {
     try {
         await reportCaptureProgress( capture, { phase: 'starting' } );
+        await executeInTab( capture.tab.id, removeCaptureNotice, [ CAPTURE_NOTICE_ID ] );
+        await executeInTab( capture.tab.id, watchCaptureFromPage );
         const result = await CAPTURE_MODES[ capture.mode ]( capture );
         if ( result.success ) {
             await saveCaptureStatus( null );
@@ -1425,9 +1475,10 @@ async function runCapture( capture ) {
 
 async function captureScreenshot( mode ) {
     if ( !Object.hasOwn( CAPTURE_MODES, mode ) ) return { success: false, error: 'Unknown capture mode' };
+    await lostCaptureEnded;
     if ( activeCapture ) return { success: false, error: 'Another capture is already running.' };
 
-    const capture = { mode, tab: null, isCancelled: false };
+    const capture = { mode, tab: null, frameId: 0, isCancelled: false };
     activeCapture = capture;
     try {
         capture.tab = await getActiveCaptureTab();
@@ -1458,7 +1509,7 @@ async function cancelCapture() {
     if ( !activeCapture?.tab ) return { success: false, error: 'No capture is running.' };
 
     activeCapture.isCancelled = true;
-    await saveCaptureStatus( { state: 'running', tabId: activeCapture.tab.id, phase: 'cancelling' } );
+    await saveRunningStatus( activeCapture, { phase: 'cancelling' } );
     return { success: true };
 }
 
@@ -1516,6 +1567,10 @@ async function handleMessage( message ) {
 
         case 'cancelCapture':
             return cancelCapture();
+
+        case 'checkCapture':
+            await lostCaptureEnded;
+            return { success: true, isCapturing: activeCapture !== null };
 
         case 'downloadCapturedScreenshotFallback':
             return downloadCapturedScreenshotFallback( fallbackDownloadId );
@@ -1636,10 +1691,10 @@ async function initialize() {
     await bypassesReady;
     await resumeBypasses();
     await getBlockedUrls();
-    await clearDeadCaptureStatus();
 }
 
 const bypassesReady = loadBypasses();
+const lostCaptureEnded = endLostCapture();
 initialize();
 
 if ( typeof module !== 'undefined' && module.exports ) {
@@ -1654,6 +1709,8 @@ if ( typeof module !== 'undefined' && module.exports ) {
         handleNavigation,
         handleNavigationStart,
         initialize,
+        endLostCapture,
+        watchCaptureFromPage,
         addBypass,
         loadBypasses,
         removeExpiredBypasses,

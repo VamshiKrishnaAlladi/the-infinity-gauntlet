@@ -84,7 +84,7 @@ describe( 'Blocked page', () => {
             expect( getChoices() ).toHaveLength( 3 );
         } );
 
-        it.each( [ '', '?url=', '?url=nonsense' ] )( 'should offer only Go back without an address (%s)', async search => {
+        it.each( [ '', '?url=', '?url=nonsense', '?url=chrome://settings', '?url=javascript:alert(1)' ] )( 'should offer only Go back without an address (%s)', async search => {
             await open( { search } );
             expect( getText( 'h1' ) ).toBe( 'This page is blocked' );
             expect( document.querySelectorAll( 'button' ) ).toHaveLength( 1 );
@@ -210,6 +210,18 @@ describe( 'Blocked page', () => {
             Object.assign( page.status, block );
             await page.change( changes );
             expect( page.openInPlace ).toHaveBeenCalledWith( ADDRESS );
+        } );
+
+        it( 'should not let a website open a file through this page', async () => {
+            const search = '?url=file:///Users/me/notes.html';
+            await open( { search, matches: [] } );
+            expect( getText( 'h1' ) ).toBe( 'This page is not blocked' );
+            expect( page.openInPlace ).not.toHaveBeenCalled();
+
+            await open( { search, matches: [ '/notes' ] } );
+            Object.assign( page.status, { matches: [], inForce: [] } );
+            await page.change( { blockedUrls: {} } );
+            expect( page.openInPlace ).toHaveBeenCalledWith( 'file:///Users/me/notes.html' );
         } );
 
         it( 'should offer the site without a wait while it is allowed, then block it again', async () => {

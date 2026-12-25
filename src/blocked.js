@@ -6,7 +6,7 @@ import { createElement } from './ui/elements.js';
 import { createProblemLine, createRefresher } from './ui/page-parts.js';
 import { createProgressBar, setProgress } from './ui/progress-bar.js';
 import { formatClock, startCountdown } from './utils/countdown.js';
-import { openInPlace } from './utils/open-in-place.js';
+import { isWebAddress, openInPlace } from './utils/open-in-place.js';
 import { readSettings, watchStorage } from './utils/settings-store.js';
 import { startVisibleWait } from './utils/visible-wait.js';
 
@@ -215,7 +215,9 @@ async function load() {
     ] );
     if ( isOpening ) return;
     if ( !status.isOn || status.matches.length === 0 ) {
-        await openAddress();
+        // Any website can lead here, and none may open a file that way.
+        if ( isWebAddress( address ) || stepName ) await openAddress();
+        else showHeading( 'This page is not blocked', [ createAddressLine() ] );
         return;
     }
 
@@ -244,7 +246,7 @@ const refresh = createRefresher( async () => {
 
 async function chooseAgain() {
     step.abort();
-    stepName = null;
+    stepName = 'choose';
     await refresh();
 }
 
@@ -258,7 +260,7 @@ async function goBack() {
 async function start() {
     document.getElementById( 'problem' ).append( problem.element );
     document.getElementById( 'go-back' ).addEventListener( 'click', goBack );
-    if ( !URL.canParse( address ) ) {
+    if ( !isWebAddress( address ) && !address.startsWith( 'file:' ) ) {
         showHeading( 'This page is blocked', [ 'The address you were opening is missing.' ] );
         document.getElementById( 'card' ).hidden = false;
         return;

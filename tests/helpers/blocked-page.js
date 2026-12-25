@@ -29,7 +29,9 @@ async function openBlockedPage( { search, matches = [ 'reddit.com' ], block = {}
     history.replaceState( null, '', `/src/blocked.html${search}` );
     let page;
     jest.isolateModules( () => {
-        jest.doMock( '../../src/utils/open-in-place', () => ( { openInPlace } ) );
+        jest.doMock( '../../src/utils/open-in-place', () => ( {
+            ...jest.requireActual( '../../src/utils/open-in-place' ), openInPlace
+        } ) );
         page = require( '../../src/blocked' );
     } );
     await page.ready;

@@ -127,6 +127,33 @@ describe( 'Main page', () => {
         } );
     } );
 
+    describe( 'columns', () => {
+        it.each( [
+            [ 'overview', [ [ 'Allowed right now', 'Tools' ], [ 'Recent screenshots' ] ] ],
+            [ 'blocking', [ [ 'Blocked sites' ], [ 'Getting past a block' ] ] ],
+            [ 'appearance', [ [ 'Dark mode' ], [ 'Sites set differently' ] ] ],
+            [ 'screenshots/options', [ [ 'New screenshots' ], [ 'Exported files' ] ] ],
+            [ 'youtube', [ [ 'Shorts' ], [ 'Mini player' ] ] ],
+            [ 'general', [ [ 'Popup' ], [ 'Keyboard shortcuts' ] ] ]
+        ] )( 'should group the sections of %s', async ( address, columns ) => {
+            await openMainPage( { hash: `#/${address}` } );
+            const shown = [ ...document.querySelectorAll( '.column' ) ]
+                .map( column => [ ...column.querySelectorAll( 'h2' ) ].map( title => title.textContent ) );
+            expect( shown ).toEqual( columns );
+        } );
+
+        it( 'should leave the library as one grid', async () => {
+            await openMainPage( { hash: '#/screenshots' } );
+            expect( document.querySelector( '.column' ) ).toBeNull();
+        } );
+
+        it( 'should give the whole of a long site name on hover', async () => {
+            const hostname = `${'a-very-long-name.'.repeat( 8 )}example.com`;
+            await openMainPage( { hash: '#/appearance', synced: { [ `darkModeSite:${hostname}` ]: 'on' } } );
+            expect( byText( 'h3', hostname ).title ).toBe( hostname );
+        } );
+    } );
+
     describe( 'menu and switches', () => {
         it( 'should list the tools in the chosen order and mark the ones that are off', async () => {
             await openMainPage( { synced: { toolOrder: [ 'youtube' ], 'toolEnabled:appearance': false } } );

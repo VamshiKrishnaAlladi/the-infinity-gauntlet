@@ -12,6 +12,14 @@ export function createSection( { title, description, action, children } ) {
     } );
 }
 
+// Side by side in a wide window, otherwise one under the other in the same order.
+export function createColumns( ...columns ) {
+    return createElement( 'div', {
+        className: 'columns',
+        children: columns.map( sections => createElement( 'div', { className: 'column', children: sections } ) )
+    } );
+}
+
 export function createSiteMark( letter, { isLarge = false } = {} ) {
     return createElement( 'span', {
         className: isLarge ? 'site-mark' : 'site-mark small-mark',
@@ -26,6 +34,13 @@ export function createTextBlock( title, detail, titleTag = 'h3' ) {
         children: [ createElement( titleTag, { className: 'cut', children: [ title ].flat() } ) ]
     } );
     if ( detail ) block.append( createElement( 'p', { className: 'small muted', children: [ detail ].flat() } ) );
+    return block;
+}
+
+// A long name is cut off, so the whole of it shows on hover.
+export function createSiteText( name, detail ) {
+    const block = createTextBlock( name, detail );
+    block.firstChild.title = name;
     return block;
 }
 

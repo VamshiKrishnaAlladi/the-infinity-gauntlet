@@ -1,7 +1,7 @@
 import '../../utils/tool-state.js';
 import '../../youtube-settings.js';
 import { createElement } from '../../ui/elements.js';
-import { createProblemLine, createSection, createSettingRow, createSwitch } from '../../ui/page-parts.js';
+import { createColumns, createProblemLine, createSection, createSettingRow, createSwitch } from '../../ui/page-parts.js';
 import { readSettings, saveSettings, watchStorage } from '../../utils/settings-store.js';
 
 const { HIDE_SHORTS_KEY, HIDE_OTHER_SHORTS_KEY, MINI_PLAYER_KEY, DEFAULT_SETTINGS, isFeatureEnabled } = globalThis.InfinityGauntletYouTube;
@@ -70,5 +70,5 @@ export async function mountPage( container, { signal } ) {
         },
         signal
     } );
-    container.append( ...sections.map( section => section.element ) );
+    container.append( createColumns( ...sections.map( section => [ section.element ] ) ) );
 }

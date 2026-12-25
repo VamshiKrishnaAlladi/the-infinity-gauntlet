@@ -1,7 +1,7 @@
 import { getToolList, isToolListKey, saveToolOrder } from '../tools/tool-list.js';
 import { createButton } from '../ui/controls.js';
 import { createElement, createIcon, createStone } from '../ui/elements.js';
-import { createProblemLine, createRow, createSection, createTextBlock, replaceRows } from '../ui/page-parts.js';
+import { createColumns, createProblemLine, createRow, createSection, createTextBlock, replaceRows } from '../ui/page-parts.js';
 import { watchStorage } from '../utils/settings-store.js';
 
 const SHORTCUTS_PAGE = 'chrome://extensions/shortcuts';
@@ -101,5 +101,5 @@ export async function mountPage( container, { signal, announce } ) {
         onChange: () => order.load().catch( error => console.error( 'Main page: Error reading the tool order:', error ) ),
         signal
     } );
-    container.append( order.element, createShortcutsSection() );
+    container.append( createColumns( [ order.element ], [ createShortcutsSection() ] ) );
 }

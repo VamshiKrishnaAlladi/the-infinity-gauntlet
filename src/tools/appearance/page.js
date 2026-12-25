@@ -2,7 +2,8 @@ import '../../dark-mode.js';
 import { createChoice } from '../../ui/controls.js';
 import { createElement } from '../../ui/elements.js';
 import {
-    createEmptyRow, createField, createProblemLine, createRow, createSection, createSiteMark, createTextBlock, replaceRows
+    createColumns, createEmptyRow, createField, createProblemLine, createRow, createSection, createSiteMark, createSiteText,
+    replaceRows
 } from '../../ui/page-parts.js';
 import { getSiteInitial } from '../../utils/page-context.js';
 import { readSettings, saveSettings, watchStorage } from '../../utils/settings-store.js';
@@ -116,7 +117,7 @@ function createSitesSection() {
         const name = getSiteName( key );
         return createRow( key, [
             createSiteMark( getSiteInitial( name ) ),
-            createTextBlock( name ),
+            createSiteText( name ),
             createChoice( {
                 label: `Dark mode on ${name}`,
                 options: PREFERENCE_OPTIONS,
@@ -158,5 +159,5 @@ export async function mountPage( container, { signal } ) {
         onChange: () => load().catch( error => console.error( 'Main page: Error reading dark mode settings:', error ) ),
         signal
     } );
-    container.append( ...sections.map( section => section.element ) );
+    container.append( createColumns( ...sections.map( section => [ section.element ] ) ) );
 }

@@ -2,8 +2,8 @@ import '../../utils/site-rules.js';
 import { createButton } from '../../ui/controls.js';
 import { createElement, createIcon } from '../../ui/elements.js';
 import {
-    createEmptyRow, createField, createProblemLine, createRefresher, createRow, createSection, createSiteMark,
-    createTextBlock, replaceRows
+    createColumns, createEmptyRow, createField, createProblemLine, createRefresher, createRow, createSection, createSiteMark,
+    createSiteText, replaceRows
 } from '../../ui/page-parts.js';
 import { getSiteInitial } from '../../utils/page-context.js';
 import { watchStorage } from '../../utils/settings-store.js';
@@ -107,7 +107,7 @@ function createBlockedSites( { signal, announce } ) {
                 cancelSlowChange( getRemovalId( entry ) );
             }
         } );
-        return createRow( entry, [ createTextBlock( title, [ 'Removing in ', count, ' s' ] ), keep ] );
+        return createRow( entry, [ createSiteText( title, [ 'Removing in ', count, ' s' ] ), keep ] );
     }
 
     function createEntryRow( entry, allowances ) {
@@ -131,12 +131,10 @@ function createBlockedSites( { signal, announce } ) {
         } );
         remove.classList.add( 'quiet', 'icon-only' );
         const scope = SCOPES.find( ( { value } ) => value === siteRules.getEntryScope( entry.trim() ) );
-        const text = createTextBlock( title, status );
-        text.querySelector( 'h3' ).title = title;
 
         return createRow( entry, [
             createSiteMark( getSiteInitial( siteRules.getEntryHostname( entry.trim() ) || title ) ),
-            text,
+            createSiteText( title, status ),
             createElement( 'span', { className: 'tag', children: [ scope.tag ] } ),
             ...( allowance ? [ createEndButton( title, allowance, { problem: listProblem, announce, onEnded: refresh } ) ] : [] ),
             remove
@@ -218,5 +216,5 @@ export async function mountPage( container, { signal, announce } ) {
         signal
     } );
     await Promise.all( [ blockedSites.refresh(), waitSetting.load() ] );
-    container.append( blockedSites.element, waitSetting.element );
+    container.append( createColumns( [ blockedSites.element ], [ waitSetting.element ] ) );
 }

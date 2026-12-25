@@ -116,7 +116,7 @@ The 10 seconds after blocking from the popup in which Undo removes the new Block
 
 ### Main Page
 
-`src/main.html`, one page for every setting, also used as Chrome's Options page. Its address names the page inside it, such as `#/blocking`. An address without one opens the page used last on this device, kept in Chrome local storage under `lastPage`, or Overview.
+`src/main.html`, one page for every setting, also used as Chrome's Options page. Its address names the page inside it, such as `#/blocking`. An address without one opens the page used last on this device, kept in Chrome local storage under `lastPage`, or Overview. From 1260 px wide a page's sections sit in two columns; the reading and Tab order is the same as in one column, left column first.
 
 ### Tool
 

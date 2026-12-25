@@ -3,7 +3,7 @@ import '../../utils/time-format.js';
 import { createChoice } from '../../ui/controls.js';
 import { createElement } from '../../ui/elements.js';
 import {
-    createProblemLine, createRefresher, createSection, createSettingRow, createSwitch, createTextBlock
+    createColumns, createProblemLine, createRefresher, createSection, createSettingRow, createSwitch, createTextBlock
 } from '../../ui/page-parts.js';
 import { watchStorage } from '../../utils/settings-store.js';
 import {
@@ -109,5 +109,5 @@ export async function mountOptions( container, { signal } ) {
         onChange: () => { if ( !container.contains( document.activeElement ) ) refresh(); },
         signal
     } );
-    container.append( ...sections.map( section => section.element ) );
+    container.append( createColumns( ...sections.map( section => [ section.element ] ) ) );
 }

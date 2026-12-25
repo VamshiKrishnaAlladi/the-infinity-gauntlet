@@ -1,4 +1,5 @@
 import { PEN, drawScreenshot } from '../tools/screenshots/drawing.js';
+import { createBox } from './edits.js';
 import { getHandleAt, getRectBetween, getResizeHandles, isLargeEnough, moveRect, resizeRect } from './geometry.js';
 
 const SELECTION_COLOR = '#1f5fd6';
@@ -9,6 +10,9 @@ const HANDLE_REACH = 10;
 const MIN_SIDE_FOR_MIDDLE_HANDLES = 40;
 const SELECTION_GAP = 3;
 const MIN_SHOWN_WIDTH = 320;
+const NEW_BOX = { width: 160, height: 60 };
+// Leaves room for the style and remove buttons under the box.
+const REVEAL_MARGIN = 64;
 
 function getContentWidth( element ) {
     const { paddingLeft, paddingRight } = window.getComputedStyle( element );
@@ -23,6 +27,10 @@ export function createEditorCanvas( { stage, image, edits, getTool, getRedaction
     const fullContext = full.getContext( '2d' );
     const shown = document.createElement( 'canvas' );
     shown.className = 'picture';
+    shown.tabIndex = 0;
+    // Without this role, screen readers keep the arrow keys for themselves.
+    shown.setAttribute( 'role', 'application' );
+    shown.setAttribute( 'aria-label', 'Picture' );
     const shownContext = shown.getContext( '2d' );
     let drag = null;
 
@@ -176,10 +184,7 @@ export function createEditorCanvas( { stage, image, edits, getTool, getRedaction
         if ( kind === 'pen' && points.length > 1 ) {
             edits.add( { kind: 'pen', ...PEN, points } );
         } else if ( kind === 'box' && isLargeEnough( rect ) ) {
-            const isHighlight = getTool() === 'highlight';
-            edits.add( {
-                kind: 'rect', tool: isHighlight ? 'highlight' : 'redact', mode: isHighlight ? null : getRedactionStyle(), rect
-            } );
+            edits.add( createBox( getTool(), getRedactionStyle(), rect ) );
         } else {
             show();
         }
@@ -206,16 +211,39 @@ export function createEditorCanvas( { stage, image, edits, getTool, getRedaction
     shown.addEventListener( 'pointercancel', handleUp );
     shown.addEventListener( 'contextmenu', handleContextMenu );
 
-    return {
-        element: shown,
-        full,
-        draw,
-        fit,
-        show,
-        // Where an edit is on screen, in CSS pixels from the top left of the picture.
-        getShownRect( { x, y, width, height } ) {
-            const scale = getScale() / window.devicePixelRatio;
-            return { left: x * scale, top: y * scale, right: ( x + width ) * scale, bottom: ( y + height ) * scale };
-        }
-    };
+    // Where an edit is on screen, in CSS pixels from the top left of the picture.
+    function getShownRect( { x, y, width, height } ) {
+        const scale = getScale() / window.devicePixelRatio;
+        return { left: x * scale, top: y * scale, right: ( x + width ) * scale, bottom: ( y + height ) * scale };
+    }
+
+    // For a box added from the keyboard: the middle of the part of the picture that is on screen.
+    function getNewBoxRect() {
+        const box = shown.getBoundingClientRect();
+        const view = stage.getBoundingClientRect();
+        const place = ( start, end, viewStart, viewEnd, length, max ) => {
+            const middle = ( Math.max( start, viewStart ) + Math.min( end, viewEnd ) ) / 2 - start;
+            const size = Math.min( toPicture( length ), max );
+            return [ Math.max( 0, Math.min( toPicture( middle ) - size / 2, max - size ) ), size ];
+        };
+        const [ x, width ] = place( box.left, box.right, view.left, view.right, NEW_BOX.width, full.width );
+        const [ y, height ] = place( box.top, box.bottom, view.top, view.bottom, NEW_BOX.height, full.height );
+        return { x, y, width, height };
+    }
+
+    function reveal( rect ) {
+        const box = shown.getBoundingClientRect();
+        const view = stage.getBoundingClientRect();
+        const { left, top, right, bottom } = getShownRect( rect );
+        const getScroll = ( start, end, viewStart, viewEnd ) => {
+            const before = start - REVEAL_MARGIN - viewStart;
+            const after = end + REVEAL_MARGIN - viewEnd;
+            if ( before < 0 ) return before;
+            return after > 0 ? Math.min( after, before ) : 0;
+        };
+        stage.scrollLeft += getScroll( box.left + left, box.left + right, view.left, view.right );
+        stage.scrollTop += getScroll( box.top + top, box.top + bottom, view.top, view.bottom );
+    }
+
+    return { element: shown, full, draw, fit, show, toPicture, getShownRect, getNewBoxRect, reveal };
 }

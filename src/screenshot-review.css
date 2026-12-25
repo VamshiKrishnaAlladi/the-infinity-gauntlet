@@ -104,6 +104,15 @@ body {
     white-space: nowrap;
 }
 
+.ebar.with-keys {
+    flex-wrap: wrap;
+}
+
+.key-line {
+    flex-basis: 100%;
+    padding: 0 var(--s2) var(--s2);
+}
+
 .eproblem {
     padding: var(--s2) var(--s4);
     border-bottom: 1px solid var(--line);

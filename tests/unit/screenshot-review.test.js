@@ -291,6 +291,140 @@ describe( 'Screenshot editor', () => {
         } );
     } );
 
+    describe( 'drawing and changing from the keyboard', () => {
+        const key = ( name, options ) => press( name, options, picture() );
+        const keys = async ( name, count, options ) => { for ( let index = 0; index < count; index++ ) await key( name, options ); };
+        const said = () => document.getElementById( 'announcement' ).textContent.trim();
+        const rects = async () => { await waitForSave(); return ( await saved() ).edits.map( edit => edit.rect ); };
+        const isPressed = text => button( text ).getAttribute( 'aria-pressed' );
+
+        beforeEach( () => {
+            jest.spyOn( HTMLElement.prototype, 'getBoundingClientRect' ).mockReturnValue( { left: 0, top: 0, right: 500, bottom: 400, width: 500, height: 400 } );
+            HTMLCanvasElement.prototype.getBoundingClientRect.mockReturnValue( { left: 0, top: -100, right: 500, bottom: 900, width: 500, height: 1000 } );
+        } );
+
+        it( 'should be reachable, named and explained', async () => {
+            await openEditor();
+            expect( [ picture().tabIndex, picture().getAttribute( 'role' ), picture().getAttribute( 'aria-label' ) ] ).toEqual( [ 0, 'application', 'Picture' ] );
+            const help = document.getElementById( picture().getAttribute( 'aria-describedby' ) );
+            expect( help.textContent ).toContain( 'Enter: add a redaction' );
+            expect( help.hidden ).toBe( true );
+            picture().focus();
+            await key( 's' );
+            expect( help.hidden ).toBe( false );
+            expect( help.textContent ).toContain( 'Shift+arrows: resize' );
+            picture().blur();
+            expect( help.hidden ).toBe( true );
+        } );
+
+        it( 'should add a redaction in the middle of what is on screen, then move and resize it', async () => {
+            await openEditor( { settings: { screenshotRedactionStyle: 'blur' } } );
+            await key( 'Enter' );
+            expect( said() ).toBe( 'Redaction added. Arrow keys move it. Shift and arrow keys resize it.' );
+            expect( isPressed( 'Select' ) ).toBe( 'true' );
+            expect( await rects() ).toEqual( [ { x: 340, y: 540, width: 320, height: 120 } ] );
+            expect( ( await saved() ).edits[ 0 ].mode ).toBe( 'blur' );
+
+            await keys( 'ArrowRight', 3 );
+            await key( 'ArrowUp', { altKey: true } );
+            await keys( 'ArrowDown', 2, { shiftKey: true } );
+            await key( 'ArrowLeft', { shiftKey: true, altKey: true } );
+            expect( await rects() ).toEqual( [ { x: 400, y: 538, width: 318, height: 160 } ] );
+            expect( said() ).toBe( '318 wide, 160 high' );
+        } );
+
+        it( 'should undo a whole move and a whole resize at a time', async () => {
+            await openEditor( { item: { edits: [ REDACTION ] } } );
+            await key( 's' );
+            await key( 'Enter' );
+            await keys( 'ArrowRight', 5 );
+            await keys( 'ArrowRight', 5, { shiftKey: true } );
+            await key( 'z', { metaKey: true } );
+            expect( await rects() ).toEqual( [ { ...RECT, x: 200 } ] );
+            await key( 'z', { metaKey: true } );
+            expect( await rects() ).toEqual( [ RECT ] );
+            expect( byLabel( 'Undo' ).disabled ).toBe( true );
+            expect( said() ).toBe( 'Undone.' );
+        } );
+
+        it( 'should stay inside the picture and never turn inside out', async () => {
+            await openEditor( { item: { edits: [ REDACTION ] } } );
+            await key( 's' );
+            await key( 'Enter' );
+            await keys( 'ArrowLeft', 8 );
+            await keys( 'ArrowUp', 8 );
+            expect( await rects() ).toEqual( [ { x: 0, y: 0, width: 300, height: 200 } ] );
+            await keys( 'ArrowRight', 60, { shiftKey: true } );
+            await keys( 'ArrowUp', 20, { shiftKey: true } );
+            expect( await rects() ).toEqual( [ { x: 0, y: 0, width: 1000, height: 2 } ] );
+        } );
+
+        it( 'should not count a key press at the edge as a change', async () => {
+            await openEditor( { item: { edits: [ { ...REDACTION, rect: { ...RECT, x: 0 } } ] } } );
+            await key( 's' );
+            await key( 'Enter' );
+            await key( 'ArrowLeft' );
+            expect( [ byLabel( 'Undo' ).disabled, status() ] ).toEqual( [ true, 'Saved' ] );
+        } );
+
+        it( 'should go through the boxes in both directions, and remove one', async () => {
+            const lower = { ...REDACTION, id: 'low', tool: 'highlight', mode: null, rect: { ...RECT, y: 900 } };
+            await openEditor( { item: { edits: [ lower, REDACTION, { id: 'p', kind: 'pen', color: '#ef4444', width: 6, points: [ { x: 1, y: 1 }, { x: 9, y: 9 } ] } ] } } );
+            await key( 's' );
+            await key( 'Enter' );
+            expect( said() ).toBe( 'Redaction, Solid, 1 of 2' );
+            document.querySelector( '.stage' ).scrollTop = 0;
+            await key( 'Enter' );
+            expect( said() ).toBe( 'Highlight, 2 of 2' );
+            expect( document.querySelector( '.stage' ).scrollTop ).toBe( 114 );
+            await key( 'Enter' );
+            await key( 'Enter', { shiftKey: true } );
+            expect( said() ).toBe( 'Highlight, 2 of 2' );
+            await key( 'Delete' );
+            expect( said() ).toBe( 'Removed.' );
+            expect( await rects() ).toEqual( [ RECT, undefined ] );
+            await key( 'Enter' );
+            await key( 'Escape' );
+            expect( [ said(), box().hidden ] ).toEqual( [ 'Nothing selected.', true ] );
+        } );
+
+        it( 'should leave the arrow keys to scrolling unless a box can be moved', async () => {
+            await openEditor();
+            await drag( { x: 100, y: 100 }, { x: 400, y: 300 } );
+            expect( ( await key( 'ArrowDown' ) ).defaultPrevented ).toBe( false );
+            await key( 's' );
+            expect( ( await key( 'ArrowDown', { metaKey: true } ) ).defaultPrevented ).toBe( false );
+            await key( 'Escape' );
+            expect( ( await key( 'ArrowDown' ) ).defaultPrevented ).toBe( false );
+            expect( ( await rects() )[ 0 ].y ).toBe( 300 );
+        } );
+
+        it( 'should choose tools, say that the pen needs a mouse, and say when there is nothing to select', async () => {
+            await openEditor();
+            for ( const [ letter, name ] of [ [ 'h', 'Highlight' ], [ 'r', 'Redact' ], [ 'p', 'Pen' ], [ 's', 'Select' ] ] ) {
+                await key( letter );
+                expect( isPressed( name ) ).toBe( 'true' );
+                expect( said() ).toBe( `${name} tool` );
+            }
+            await key( 'Enter' );
+            expect( said() ).toBe( 'There are no boxes to select.' );
+            await key( 'p' );
+            await key( 'Enter' );
+            expect( said() ).toContain( 'The pen needs a mouse or trackpad' );
+            await key( 'h' );
+            await key( 'Enter' );
+            await waitForSave();
+            expect( ( await saved() ).edits ).toEqual( [ expect.objectContaining( { tool: 'highlight', mode: null } ) ] );
+        } );
+
+        it( 'should not take letters or arrows from the title', async () => {
+            await openEditor( { item: { edits: [ REDACTION ] } } );
+            for ( const name of [ 'h', 'Enter', 'ArrowDown' ] ) await press( name, {}, byLabel( 'Screenshot title' ) );
+            expect( isPressed( 'Redact' ) ).toBe( 'true' );
+            expect( await rects() ).toEqual( [ RECT ] );
+        } );
+    } );
+
     describe( 'saving', () => {
         it( 'should save the picture together with the edits', async () => {
             await openEditor();

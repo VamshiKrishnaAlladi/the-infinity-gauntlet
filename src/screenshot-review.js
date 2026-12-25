@@ -2,6 +2,7 @@ import './screenshot-store.js';
 import { createEditorCanvas } from './editor/canvas.js';
 import { createDraft } from './editor/draft.js';
 import { createEdits } from './editor/edits.js';
+import { setUpEditKeys, setUpPictureKeys } from './editor/keyboard.js';
 import { goTo, reload, replaceWith } from './editor/navigation.js';
 import { createSelectionBox } from './editor/selection-box.js';
 import { createToolbar } from './editor/toolbar.js';
@@ -18,8 +19,10 @@ import { createProblemLine } from './ui/page-parts.js';
 const screenshotStore = globalThis.InfinityGauntletScreenshotStore;
 const DELETED_TEXT = 'This screenshot was deleted in another tab, so changes can\u2019t be saved. You can still copy or export it.';
 
+// The same text twice in a row isn't read out again, so the second one is made to differ.
 function announce( message ) {
-    document.getElementById( 'announcement' ).textContent = message;
+    const element = document.getElementById( 'announcement' );
+    element.textContent = element.textContent === message ? `${message}\u00a0` : message;
 }
 
 function showParts( ...parts ) {
@@ -69,25 +72,6 @@ async function copyImage( canvas ) {
     }
     // The write has to start during the click, so it gets the image as a promise.
     await navigator.clipboard.write( [ new ClipboardItem( { 'image/png': canvasToBlob( canvas ) } ) ] );
-}
-
-function isTyping( target ) {
-    return target.matches?.( 'input, textarea' );
-}
-
-function setUpKeyboard( { edits, state } ) {
-    document.addEventListener( 'keydown', event => {
-        if ( isTyping( event.target ) || state.isDragging ) return;
-        const key = event.key.toLowerCase();
-        const hasCommand = event.metaKey || event.ctrlKey;
-        let action = null;
-        if ( key === 'delete' || key === 'backspace' ) action = edits.removeSelected;
-        else if ( hasCommand && ( key === 'y' || ( key === 'z' && event.shiftKey ) ) ) action = edits.redo;
-        else if ( hasCommand && key === 'z' ) action = edits.undo;
-        if ( !action ) return;
-        event.preventDefault();
-        action();
-    } );
 }
 
 function setUpLeaving( draft ) {
@@ -221,7 +205,8 @@ async function openEditor( item, image, { redactionStyle } ) {
         canvas.fit();
         selectionBox.update( canvas, state.isDragging );
     } );
-    setUpKeyboard( { edits, state } );
+    setUpEditKeys( { edits, state, announce } );
+    setUpPictureKeys( { canvas, edits, state, toolbar, announce } );
     setUpLeaving( draft );
 
     if ( !item.isThumbnailCurrent ) {

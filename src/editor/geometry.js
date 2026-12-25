@@ -1,4 +1,4 @@
-const MIN_SIZE = 2;
+export const MIN_SIZE = 2;
 
 export function getRectBetween( start, end ) {
     return {
@@ -38,6 +38,16 @@ export function resizeRect( rect, start, point, handle, bounds ) {
         { x: clamp( left, bounds.width ), y: clamp( top, bounds.height ) },
         { x: clamp( right, bounds.width ), y: clamp( bottom, bounds.height ) }
     );
+}
+
+// Moves only the right and bottom sides, and never turns the box inside out.
+export function growRect( rect, { x, y }, bounds ) {
+    const grow = ( start, length, change, max ) => Math.max( MIN_SIZE, Math.min( length + change, max - start ) );
+    return {
+        ...rect,
+        width: grow( rect.x, rect.width, x, bounds.width ),
+        height: grow( rect.y, rect.height, y, bounds.height )
+    };
 }
 
 // On a side shorter than minSide only the corners are offered, so the handles don't run into each other.

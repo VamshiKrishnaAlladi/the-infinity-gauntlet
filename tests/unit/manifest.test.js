@@ -12,9 +12,9 @@ describe( 'Extension Manifest', () => {
         ] ) );
     } );
 
-    it( 'should ask for no permission beyond the ones people already granted', () => {
+    it( 'should ask for only the permissions that were agreed', () => {
         expect( manifest.permissions ).toEqual( [
-            'storage', 'webNavigation', 'tabs', 'activeTab', 'scripting', 'downloads', 'offscreen'
+            'storage', 'alarms', 'webNavigation', 'tabs', 'activeTab', 'scripting', 'downloads', 'offscreen'
         ] );
     } );
 

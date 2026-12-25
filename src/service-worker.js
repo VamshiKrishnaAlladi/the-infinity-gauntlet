@@ -12,6 +12,8 @@ const CAPTURE_CANCELLED_MESSAGE = 'Capture cancelled. Nothing was saved.';
 const CAPTURE_STATUS_KEY = 'captureStatus';
 const DEFAULT_BYPASS_DURATION_MS = 10 * 60 * 1000;
 const UNDO_BLOCK_WINDOW_MS = 10000;
+const BYPASSES_KEY = 'allowedUntil';
+const BYPASS_ALARM = 'end-allowed-time';
 const TAB_CLOSED_MESSAGE = 'Capture stopped because the tab was closed. Nothing was saved.';
 let blockedUrlsCache = [];
 let bypassCache = {};
@@ -138,17 +140,54 @@ function hasActiveBypass( url ) {
     return getActiveBypass( url ) !== null;
 }
 
-function addBypass( url, duration ) {
+function isValidBypass( bypass ) {
+    return Number.isFinite( bypass?.expiresAt ) && Number.isFinite( bypass?.durationMs );
+}
+
+// Kept on this device only, so allowing a site here never opens it on another computer.
+async function loadBypasses() {
+    try {
+        const stored = await chrome.storage.local.get( [ BYPASSES_KEY ] );
+        for ( const [ pattern, bypass ] of Object.entries( stored?.[ BYPASSES_KEY ] || {} ) ) {
+            if ( isValidBypass( bypass ) ) bypassCache[ pattern ] = bypass;
+        }
+    } catch ( error ) {
+        console.error( 'Service Worker: Error loading allowed sites:', error );
+    }
+}
+
+async function saveBypasses() {
+    try {
+        await chrome.storage.local.set( { [ BYPASSES_KEY ]: bypassCache } );
+        await scheduleBypassAlarm();
+    } catch ( error ) {
+        console.error( 'Service Worker: Error saving allowed sites:', error );
+    }
+}
+
+// Timers stop with the worker. The alarm wakes it when the next allowance ends.
+async function scheduleBypassAlarm() {
+    const endTimes = Object.values( bypassCache ).map( bypass => bypass.expiresAt );
+    if ( endTimes.length === 0 ) {
+        await chrome.alarms.clear( BYPASS_ALARM );
+    } else {
+        await chrome.alarms.create( BYPASS_ALARM, { when: Math.min( ...endTimes ) } );
+    }
+}
+
+async function addBypass( url, duration ) {
     if ( typeof url !== 'string' || !url.trim() ) return false;
 
     bypassCache[ getBypassKey( url ) ] = { expiresAt: Date.now() + duration, durationMs: duration };
     startBypassExpirationChecker();
     startBadgeUpdate();
+    await saveBypasses();
     return true;
 }
 
 async function removeBypasses( url ) {
     for ( const pattern of getCoveringBypassKeys( url ) ) delete bypassCache[ pattern ];
+    await saveBypasses();
     await updateBadge();
 }
 
@@ -172,10 +211,20 @@ function removeExpiredBypasses() {
 
 async function cleanupExpiredBypassesAndBlockTabs() {
     if ( removeExpiredBypasses() ) {
+        await saveBypasses();
         const blockedUrls = await getBlockedUrls();
         await blockMatchingTabs( blockedUrls );
     }
     if ( Object.keys( bypassCache ).length === 0 ) stopBypassExpirationChecker();
+}
+
+async function resumeBypasses() {
+    await cleanupExpiredBypassesAndBlockTabs();
+    if ( Object.keys( bypassCache ).length === 0 ) return;
+
+    startBypassExpirationChecker();
+    startBadgeUpdate();
+    await saveBypasses();
 }
 
 function startBypassExpirationChecker() {
@@ -1279,6 +1328,7 @@ chrome.runtime.onMessage.addListener( ( message, sender, sendResponse ) => {
 } );
 
 async function handleMessage( message ) {
+    await bypassesReady;
     const { type, url, tabUrl, duration, mode, fallbackDownloadId } = message;
 
     switch ( type ) {
@@ -1301,7 +1351,7 @@ async function handleMessage( message ) {
             return undoBlock( url );
 
         case 'addBypass':
-            return { success: addBypass( url, duration || DEFAULT_BYPASS_DURATION_MS ) };
+            return { success: await addBypass( url, duration || DEFAULT_BYPASS_DURATION_MS ) };
 
         case 'endBypass':
             await endBypass( url );
@@ -1328,7 +1378,7 @@ async function handleNavigation( details ) {
         const targetUrl = details.url;
         if ( isInternalUrl( targetUrl ) ) return;
 
-        removeExpiredBypasses();
+        await bypassesReady;
         if ( hasActiveBypass( targetUrl ) ) return;
 
         const blockedUrls = await getBlockedUrls();
@@ -1356,11 +1406,23 @@ if ( chrome.tabs?.onRemoved ) {
     } );
 }
 
+chrome.alarms.onAlarm.addListener( async ( { name } ) => {
+    if ( name !== BYPASS_ALARM ) return;
+    await bypassesReady;
+    await cleanupExpiredBypassesAndBlockTabs();
+} );
+
+// Starts the worker with the browser, so `initialize` runs before anything else needs it.
+chrome.runtime.onStartup.addListener( () => { } );
+
 async function initialize() {
+    await bypassesReady;
+    await resumeBypasses();
     await getBlockedUrls();
     await clearDeadCaptureStatus();
 }
 
+const bypassesReady = loadBypasses();
 initialize();
 
 if ( typeof module !== 'undefined' && module.exports ) {
@@ -1376,6 +1438,7 @@ if ( typeof module !== 'undefined' && module.exports ) {
         initialize,
         hasActiveBypass,
         addBypass,
+        loadBypasses,
         removeExpiredBypasses,
         cleanupExpiredBypassesAndBlockTabs,
         blockMatchingTabs,

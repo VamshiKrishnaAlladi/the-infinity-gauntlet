@@ -28,7 +28,17 @@ global.chrome = {
         onMessage: {
             addListener: jest.fn()
         },
+        onStartup: {
+            addListener: jest.fn()
+        },
         lastError: null
+    },
+    alarms: {
+        create: jest.fn(),
+        clear: jest.fn(),
+        onAlarm: {
+            addListener: jest.fn()
+        }
     },
     webNavigation: {
         getAllFrames: jest.fn(),

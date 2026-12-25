@@ -90,6 +90,10 @@ A Blocked Entry such as `example.com` that covers a hostname, its subdomains, an
 
 A Blocked Entry prefixed with `page:` that covers one exact address. In-page anchors and extra query parameters do not get past it. This is what "Only this page" saves.
 
+### Allowance
+
+Temporary access to a blocked site and its subdomains. Its end time is kept in Chrome local storage under `allowedUntil`, on this device only, and an alarm ends it on time. If it runs out while the browser is closed, the block is back when the browser opens.
+
 ### Undo Window
 
 The 10 seconds after blocking from the popup in which Undo removes the new Blocked Entry and returns the tab to its page.

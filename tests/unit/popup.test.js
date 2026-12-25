@@ -277,7 +277,7 @@ describe( 'Popup', () => {
             await click( getButton( 'Appearance', 'On' ) );
             expect( chrome.scripting.executeScript ).toHaveBeenLastCalledWith( expect.objectContaining( {
                 target: { tabId: 7 },
-                files: [ 'src/dark-mode.js', 'src/dark-mode-content.js' ]
+                files: [ 'src/utils/tool-state.js', 'src/dark-mode.js', 'src/dark-mode-content.js' ]
             } ) );
         } );
 

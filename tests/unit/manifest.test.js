@@ -28,6 +28,7 @@ describe( 'Extension Manifest', () => {
             expect.objectContaining( {
                 matches: [ '<all_urls>' ],
                 js: [
+                    'src/utils/tool-state.js',
                     'src/dark-mode.js',
                     'src/dark-mode-content.js'
                 ],
@@ -41,7 +42,7 @@ describe( 'Extension Manifest', () => {
         );
         expect( entry ).toEqual( {
             matches: [ 'https://www.youtube.com/*', 'https://music.youtube.com/*' ],
-            js: [ 'src/youtube-settings.js', 'src/youtube-player.js' ],
+            js: [ 'src/utils/tool-state.js', 'src/youtube-settings.js', 'src/youtube-player.js' ],
             run_at: 'document_idle'
         } );
     } );

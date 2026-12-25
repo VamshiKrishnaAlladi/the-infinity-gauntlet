@@ -33,7 +33,7 @@ describe( 'YouTube homepage Shorts hiding', () => {
         await loadScript();
         expect( manifest.content_scripts ).toContainEqual( {
             matches: [ 'https://www.youtube.com/*' ],
-            js: [ 'src/youtube-settings.js', 'src/youtube-shorts.js' ],
+            js: [ 'src/utils/tool-state.js', 'src/youtube-settings.js', 'src/youtube-shorts.js' ],
             run_at: 'document_start'
         } );
     } );

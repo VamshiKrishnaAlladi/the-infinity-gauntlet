@@ -6,7 +6,9 @@ const {
     toPageEntry,
     getEntryLabel,
     hasScheme,
-    getEntryScope
+    getEntryScope,
+    getEntryHostname,
+    overlapsHostname
 } = require( '../../src/utils/site-rules' );
 
 describe( 'Site Rules', () => {
@@ -150,5 +152,27 @@ describe( 'Site Rules', () => {
     it( 'should recognise addresses that include a scheme', () => {
         expect( hasScheme( 'https://site.example' ) ).toBe( true );
         expect( hasScheme( 'localhost:3000' ) ).toBe( false );
+    } );
+
+    it.each( [
+        [ 'x.com', 'x.com' ],
+        [ '*.x.com', 'x.com' ],
+        [ 'youtube.com/shorts', 'youtube.com' ],
+        [ 'page:https://en.wikipedia.org/wiki/Gauntlet', 'en.wikipedia.org' ],
+        [ 'reddit', '' ],
+        [ '/watch?v=', '' ]
+    ] )( 'should read the hostname of entry %s as "%s"', ( entry, hostname ) => {
+        expect( getEntryHostname( entry ) ).toBe( hostname );
+    } );
+
+    it.each( [
+        [ 'reddit.com', 'www.reddit.com', true ],
+        [ 'old.reddit.com', 'reddit.com', true ],
+        [ 'reddit', 'www.reddit.com', true ],
+        [ '/watch?v=', 'youtube.com', true ],
+        [ 'x.com', 'reddit.com', false ],
+        [ 'reddit', 'x.com', false ]
+    ] )( 'should say whether entry %s can block something on %s: %s', ( entry, hostname, overlaps ) => {
+        expect( overlapsHostname( entry, hostname ) ).toBe( overlaps );
     } );
 } );

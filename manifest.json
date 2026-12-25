@@ -25,12 +25,12 @@
     "content_scripts": [
         {
             "matches": ["https://www.youtube.com/*"],
-            "js": ["src/youtube-settings.js", "src/youtube-shorts.js"],
+            "js": ["src/utils/tool-state.js", "src/youtube-settings.js", "src/youtube-shorts.js"],
             "run_at": "document_start"
         },
         {
             "matches": ["https://www.youtube.com/*", "https://music.youtube.com/*"],
-            "js": ["src/youtube-settings.js", "src/youtube-player.js"],
+            "js": ["src/utils/tool-state.js", "src/youtube-settings.js", "src/youtube-player.js"],
             "run_at": "document_idle"
         },
         {
@@ -38,6 +38,7 @@
                 "<all_urls>"
             ],
             "js": [
+                "src/utils/tool-state.js",
                 "src/dark-mode.js",
                 "src/dark-mode-content.js"
             ],
@@ -46,6 +47,11 @@
     ],
     "background": {
         "service_worker": "src/service-worker.js"
+    },
+    "commands": {
+        "capture-page": {
+            "description": "Capture the full page"
+        }
     },
     "action": {
         "default_popup": "src/popup.html",

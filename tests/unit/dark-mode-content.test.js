@@ -1,3 +1,4 @@
+require( '../../src/utils/tool-state' );
 require( '../../src/dark-mode' );
 
 const {
@@ -22,6 +23,17 @@ describe( 'Automatic Dark Mode', () => {
         await applyStoredDarkMode();
 
         expect( globalThis.InfinityGauntletDarkMode.getDarkModeState() ).toBe( true );
+    } );
+
+    it( 'should stop at once when the tool is switched off, even for a site set to On', async () => {
+        document.body.style.backgroundColor = 'rgb(255, 255, 255)';
+        const saved = { [ globalThis.InfinityGauntletDarkMode.getSitePreferenceKey( window.location.href ) ]: 'on' };
+        chrome.storage.sync.get.mockResolvedValue( saved );
+        await applyStoredDarkMode();
+        expect( globalThis.InfinityGauntletDarkMode.getDarkModeState() ).toBe( true );
+
+        await handleDarkModeSettingChange( { 'toolEnabled:appearance': { newValue: false } }, 'sync' );
+        expect( globalThis.InfinityGauntletDarkMode.getDarkModeState() ).toBe( false );
     } );
 
     it( 'should leave pages that are already dark unchanged', async () => {

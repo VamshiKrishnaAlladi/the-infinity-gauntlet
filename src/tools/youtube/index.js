@@ -1,3 +1,4 @@
+import '../../utils/tool-state.js';
 import '../../youtube-settings.js';
 import { createCheckMenu, createOpenLink } from '../../ui/controls.js';
 

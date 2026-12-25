@@ -1,10 +1,11 @@
 import '../../dark-mode.js';
 import '../../utils/time-format.js';
+import '../../utils/tool-state.js';
 import { createChoice, createOpenLink } from '../../ui/controls.js';
 
 const darkMode = globalThis.InfinityGauntletDarkMode;
 const { formatClockTime } = globalThis.InfinityGauntletTimeFormat;
-const CONTENT_SCRIPTS = [ 'src/dark-mode.js', 'src/dark-mode-content.js' ];
+const CONTENT_SCRIPTS = [ 'src/utils/tool-state.js', 'src/dark-mode.js', 'src/dark-mode-content.js' ];
 const PREFERENCE_OPTIONS = [
     { value: 'auto', label: 'Auto' },
     { value: 'on', label: 'On' },

@@ -52,4 +52,18 @@ describe( 'YouTube settings', () => {
         expect( console.error ).toHaveBeenCalled();
         console.error.mockRestore();
     } );
+
+    it( 'should switch the feature off with the whole tool, and back to its own setting', async () => {
+        const onChange = jest.fn();
+        chrome.storage.sync.get.mockResolvedValue( {} );
+        await watchFeature( HIDE_SHORTS_KEY, onChange );
+
+        emitChange( { 'toolEnabled:youtube': { newValue: false } } );
+        emitChange( { [ HIDE_SHORTS_KEY ]: { newValue: false } } );
+        emitChange( { [ HIDE_SHORTS_KEY ]: { newValue: true } } );
+        expect( onChange.mock.calls ).toEqual( [ [ true ], [ false ] ] );
+
+        emitChange( { 'toolEnabled:youtube': { oldValue: false } } );
+        expect( onChange ).toHaveBeenLastCalledWith( true );
+    } );
 } );

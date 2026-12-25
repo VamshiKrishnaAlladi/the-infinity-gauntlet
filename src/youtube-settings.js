@@ -1,12 +1,15 @@
 ( function ( root, factory ) {
-    const api = factory();
+    const toolState = root.InfinityGauntletToolState ||
+        ( typeof require !== 'undefined' ? require( './utils/tool-state' ) : null );
+    const api = factory( toolState );
 
     root.InfinityGauntletYouTube = api;
 
     if ( typeof module !== 'undefined' && module.exports ) {
         module.exports = api;
     }
-} )( typeof globalThis !== 'undefined' ? globalThis : this, function () {
+} )( typeof globalThis !== 'undefined' ? globalThis : this, function ( toolState ) {
+    const TOOL_ID = 'youtube';
     const HIDE_SHORTS_KEY = 'youtubeHideShorts';
     const MINI_PLAYER_KEY = 'youtubeMiniPlayer';
 
@@ -16,21 +19,35 @@
     }
 
     async function watchFeature( key, onChange ) {
-        let changedWhileLoading = false;
+        const keys = [ key, toolState.getToolKey( TOOL_ID ) ];
+        let settings = {};
+        let isLoaded = false;
+        let reported = null;
+
+        function report() {
+            const isEnabled = toolState.isToolEnabled( settings, TOOL_ID ) && isFeatureEnabled( settings, key );
+            if ( !isLoaded || isEnabled === reported ) return;
+            reported = isEnabled;
+            onChange( isEnabled );
+        }
 
         chrome.storage.onChanged.addListener( ( changes, areaName ) => {
-            if ( areaName !== 'sync' || !changes[ key ] ) return;
-            changedWhileLoading = true;
-            onChange( isFeatureEnabled( { [ key ]: changes[ key ].newValue }, key ) );
+            if ( areaName !== 'sync' ) return;
+            for ( const changedKey of keys ) {
+                if ( changes[ changedKey ] ) settings[ changedKey ] = changes[ changedKey ].newValue;
+            }
+            report();
         } );
 
-        let settings = {};
         try {
-            settings = await chrome.storage.sync.get( [ key ] );
+            const stored = await chrome.storage.sync.get( keys );
+            // A change that arrived during the read is newer than what the read returned.
+            settings = { ...stored, ...settings };
         } catch ( error ) {
             console.error( 'Failed to load YouTube settings:', error );
         }
-        if ( !changedWhileLoading ) onChange( isFeatureEnabled( settings, key ) );
+        isLoaded = true;
+        report();
     }
 
     return {

@@ -14,6 +14,9 @@ const DEFAULT_BYPASS_DURATION_MS = 10 * 60 * 1000;
 const UNDO_BLOCK_WINDOW_MS = 10000;
 const BYPASSES_KEY = 'allowedUntil';
 const BYPASS_ALARM = 'end-allowed-time';
+const BLOCKING_TOOL = 'blocking';
+const SCREENSHOTS_TOOL = 'screenshots';
+const CAPTURE_COMMAND = 'capture-page';
 const TAB_CLOSED_MESSAGE = 'Capture stopped because the tab was closed. Nothing was saved.';
 let blockedUrlsCache = [];
 let bypassCache = {};
@@ -56,6 +59,17 @@ if ( !siteRules && typeof require !== 'undefined' ) {
     siteRules = require( './utils/site-rules' );
 }
 
+let toolState = typeof globalThis !== 'undefined' ? globalThis.InfinityGauntletToolState : undefined;
+
+if ( !toolState && typeof importScripts === 'function' ) {
+    importScripts( 'utils/tool-state.js' );
+    toolState = globalThis.InfinityGauntletToolState;
+}
+
+if ( !toolState && typeof require !== 'undefined' ) {
+    toolState = require( './utils/tool-state' );
+}
+
 function isInternalUrl( url ) {
     return typeof url === 'string' && INTERNAL_URL_PREFIXES.some( prefix => url.startsWith( prefix ) );
 }
@@ -65,6 +79,15 @@ function isExpectedPermissionError( error ) {
     return message.includes( 'activeTab permission is not in effect' ) ||
         message.includes( 'Cannot access contents of url' ) ||
         message.includes( 'The extensions gallery cannot be scripted' );
+}
+
+async function isToolOn( toolId ) {
+    try {
+        return toolState.isToolEnabled( await chrome.storage.sync.get( [ toolState.getToolKey( toolId ) ] ), toolId );
+    } catch ( error ) {
+        console.error( 'Service Worker: Error reading whether a tool is on:', error );
+        return true;
+    }
 }
 
 async function getBlockedUrls() {
@@ -191,6 +214,26 @@ async function removeBypasses( url ) {
     await updateBadge();
 }
 
+function getAllowances() {
+    const now = Date.now();
+    return Object.entries( bypassCache )
+        .filter( ( [ , { expiresAt } ] ) => expiresAt > now )
+        .map( ( [ hostname, bypass ] ) => ( { hostname, ...bypass } ) )
+        .sort( ( a, b ) => a.expiresAt - b.expiresAt );
+}
+
+// An allowance with nothing left to allow would keep counting down on the toolbar icon.
+async function removeUnneededBypasses( blockedUrls ) {
+    const unneeded = Object.keys( bypassCache ).filter(
+        hostname => !blockedUrls.some( entry => validateUrl( entry ) && siteRules.overlapsHostname( entry.trim(), hostname ) )
+    );
+    if ( unneeded.length === 0 ) return;
+
+    for ( const hostname of unneeded ) delete bypassCache[ hostname ];
+    await saveBypasses();
+    await updateBadge();
+}
+
 async function endBypass( url ) {
     await removeBypasses( url );
     await blockMatchingTabs( await getBlockedUrls() );
@@ -295,6 +338,8 @@ function stopBadgeUpdate() {
 
 async function blockMatchingTabs( blockedUrls ) {
     try {
+        if ( !await isToolOn( BLOCKING_TOOL ) ) return;
+
         const tabs = await chrome.tabs.query( {} );
         const blockedPageUrl = chrome.runtime.getURL( 'src/blocked.html' );
 
@@ -330,6 +375,15 @@ async function unblockMatchingTabs( remainingBlockedUrls ) {
     }
 }
 
+async function handleBlockingSwitch( isOn ) {
+    if ( isOn ) {
+        await blockMatchingTabs( await getBlockedUrls() );
+    } else {
+        await removeUnneededBypasses( [] );
+        await unblockMatchingTabs( [] );
+    }
+}
+
 async function addBlockedUrl( url, { beforeBlocking = async () => { } } = {} ) {
     if ( !validateUrl( url ) ) return { success: false, error: 'Please enter a valid URL' };
 
@@ -353,6 +407,7 @@ async function removeBlockedUrl( url ) {
         existing => typeof existing === 'string' && existing.toLowerCase().trim() !== normalized
     );
     await saveBlockedUrls( updatedUrls );
+    await removeUnneededBypasses( updatedUrls );
     await unblockMatchingTabs( updatedUrls );
     return { success: true, urls: updatedUrls };
 }
@@ -1307,6 +1362,23 @@ async function captureScreenshot( mode ) {
     }
 }
 
+// Nothing is open to show the outcome of a shortcut, so a failure is reported on the page itself.
+async function captureFromShortcut() {
+    if ( activeCapture || !await isToolOn( SCREENSHOTS_TOOL ) ) return;
+
+    let failure = null;
+    try {
+        const result = await captureScreenshot( 'full-page' );
+        if ( result.storageError ) failure = `${result.error} Open the Infinity Gauntlet popup here to download it.`;
+    } catch ( error ) {
+        failure = error.message;
+    }
+    if ( !failure ) return;
+
+    const [ tab ] = await chrome.tabs.query( { active: true, currentWindow: true } );
+    if ( tab?.url && !isInternalUrl( tab.url ) ) await showCaptureNotice( tab.id, failure );
+}
+
 async function cancelCapture() {
     if ( !activeCapture?.tab ) return { success: false, error: 'No capture is running.' };
 
@@ -1353,6 +1425,9 @@ async function handleMessage( message ) {
         case 'addBypass':
             return { success: await addBypass( url, duration || DEFAULT_BYPASS_DURATION_MS ) };
 
+        case 'getAllowances':
+            return { success: true, allowances: getAllowances() };
+
         case 'endBypass':
             await endBypass( url );
             return { success: true };
@@ -1382,7 +1457,7 @@ async function handleNavigation( details ) {
         if ( hasActiveBypass( targetUrl ) ) return;
 
         const blockedUrls = await getBlockedUrls();
-        if ( isUrlBlocked( targetUrl, blockedUrls ) ) {
+        if ( isUrlBlocked( targetUrl, blockedUrls ) && await isToolOn( BLOCKING_TOOL ) ) {
             const redirectUrl = `${chrome.runtime.getURL( 'src/blocked.html' )}?url=${encodeURIComponent( targetUrl )}`;
             await chrome.tabs.update( details.tabId, { url: redirectUrl } );
         }
@@ -1410,6 +1485,17 @@ chrome.alarms.onAlarm.addListener( async ( { name } ) => {
     if ( name !== BYPASS_ALARM ) return;
     await bypassesReady;
     await cleanupExpiredBypassesAndBlockTabs();
+} );
+
+chrome.storage.onChanged.addListener( async ( changes, areaName ) => {
+    const change = changes[ toolState.getToolKey( BLOCKING_TOOL ) ];
+    if ( areaName !== 'sync' || !change ) return;
+    await bypassesReady;
+    await handleBlockingSwitch( change.newValue !== false );
+} );
+
+chrome.commands.onCommand.addListener( async command => {
+    if ( command === CAPTURE_COMMAND ) await captureFromShortcut();
 } );
 
 // Starts the worker with the browser, so `initialize` runs before anything else needs it.

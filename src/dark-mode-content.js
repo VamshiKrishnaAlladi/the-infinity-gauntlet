@@ -1,9 +1,11 @@
 const darkMode = globalThis.InfinityGauntletDarkMode;
+const toolState = globalThis.InfinityGauntletToolState;
+const TOOL_ID = 'appearance';
 let appearanceRequestId = 0;
 let scheduleRefreshTimer = null;
 
 const sitePreferenceKey = darkMode.getSitePreferenceKey( window.location.href );
-const DARK_MODE_KEYS = [ ...darkMode.AUTOMATIC_DARK_MODE_KEYS, sitePreferenceKey ];
+const DARK_MODE_KEYS = [ ...darkMode.AUTOMATIC_DARK_MODE_KEYS, sitePreferenceKey, toolState.getToolKey( TOOL_ID ) ];
 
 async function waitForPageAppearance() {
     if ( document.readyState === 'loading' ) {
@@ -43,7 +45,8 @@ async function getAutomaticDarkModeSettings() {
 async function applyStoredDarkMode( date = new Date(), overrides = {} ) {
     const storedSettings = await getAutomaticDarkModeSettings();
     const settings = { ...storedSettings, ...overrides };
-    const enabled = darkMode.shouldUseDarkMode( settings, settings[ sitePreferenceKey ], date );
+    const enabled = toolState.isToolEnabled( settings, TOOL_ID ) &&
+        darkMode.shouldUseDarkMode( settings, settings[ sitePreferenceKey ], date );
     const applied = await applyDarkModeWhenReady( enabled );
     return { applied, settings };
 }

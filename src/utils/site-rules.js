@@ -100,6 +100,20 @@
         return matchesAddress( target, rule, { exactPage: false } );
     }
 
+    // Empty for an entry that isn't tied to one site, such as a single word.
+    function getEntryHostname( entry ) {
+        if ( isPageEntry( entry ) ) return parseAddress( entry.slice( PAGE_RULE_PREFIX.length ) )?.hostname || '';
+        if ( HOSTNAME_KEYWORD_PATTERN.test( entry ) || URL_FRAGMENT_PATTERN.test( entry ) ) return '';
+        return parseAddress( entry.replace( /^\*?\./, '' ) )?.hostname || '';
+    }
+
+    // Whether the entry can block anything on this hostname or its subdomains.
+    function overlapsHostname( entry, hostname ) {
+        if ( HOSTNAME_KEYWORD_PATTERN.test( entry ) ) return hostname.includes( entry.toLowerCase() );
+        const entryHostname = getEntryHostname( entry );
+        return !entryHostname || matchesHostname( entryHostname, hostname ) || matchesHostname( hostname, entryHostname );
+    }
+
     function toSiteEntry( value ) {
         const url = parseUrl( value );
         if ( !url || !isWebUrl( url ) ) return value;
@@ -142,6 +156,8 @@
         toSiteEntry,
         toPageUrl,
         toPageEntry,
+        getEntryHostname,
+        overlapsHostname,
         getEntryScope,
         getEntryLabel
     };

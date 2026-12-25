@@ -33,6 +33,11 @@ global.chrome = {
         },
         lastError: null
     },
+    commands: {
+        onCommand: {
+            addListener: jest.fn()
+        }
+    },
     alarms: {
         create: jest.fn(),
         clear: jest.fn(),

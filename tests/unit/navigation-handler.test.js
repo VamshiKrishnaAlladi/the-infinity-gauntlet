@@ -86,6 +86,18 @@ describe( 'Navigation handling', () => {
         expect( chrome.tabs.update ).toHaveBeenCalledTimes( 1 );
     } );
 
+    it( 'should leave a tab alone when it has moved on before its page is replaced', async () => {
+        chrome.scripting.executeScript.mockImplementation( async ( { func, args } ) => [ { result: func( ...args ) } ] );
+        showInTab( OPEN_VIDEO );
+        await navigate( 'onCommitted', VIDEO );
+        expect( chrome.tabs.update ).not.toHaveBeenCalled();
+        expect( console.error ).not.toHaveBeenCalled();
+
+        showInTab( VIDEO );
+        await navigate( 'onCommitted', VIDEO );
+        expect( chrome.tabs.update ).toHaveBeenCalledWith( 7, { url: getBlockedPage( VIDEO ) } );
+    } );
+
     it( 'should block the other open tabs when one of them fails', async () => {
         chrome.tabs.query.mockResolvedValue( [ { id: 1, url: VIDEO }, { id: 2, url: VIDEO } ] );
         chrome.scripting.executeScript.mockRejectedValueOnce( new Error( 'Tab closed' ) );

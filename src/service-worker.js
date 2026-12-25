@@ -390,7 +390,14 @@ function getBlockedPageUrl( url, endedBypass ) {
     return endedBypass ? `${address}&ended=${Math.round( endedBypass.durationMs / 1000 )}` : address;
 }
 
-async function replaceInTab( tabId, url ) {
+// Runs in the page, which may have moved on since it was found to be blocked.
+function replacePage( from, to ) {
+    if ( window.location.href !== from ) return false;
+    window.location.replace( to );
+    return true;
+}
+
+async function replaceInTab( tabId, from, to ) {
     let timer;
     const limit = new Promise( ( resolve, reject ) => {
         timer = setTimeout( () => reject( new Error( 'The page did not answer' ) ), PAGE_ANSWER_LIMIT_MS );
@@ -398,11 +405,12 @@ async function replaceInTab( tabId, url ) {
     const script = chrome.scripting.executeScript( {
         target: { tabId },
         injectImmediately: true,
-        func: address => window.location.replace( address ),
-        args: [ url ]
+        func: replacePage,
+        args: [ from, to ]
     } );
     try {
-        await Promise.race( [ script, limit ] );
+        const results = await Promise.race( [ script, limit ] );
+        if ( results?.[ 0 ]?.result === false ) throw new Error( 'The page has moved on' );
     } finally {
         clearTimeout( timer );
     }
@@ -412,7 +420,7 @@ async function replaceInTab( tabId, url ) {
 async function replaceWithBlockedPage( tabId, url, endedBypass ) {
     const blockedPageUrl = getBlockedPageUrl( url, endedBypass );
     try {
-        await replaceInTab( tabId, blockedPageUrl );
+        await replaceInTab( tabId, url, blockedPageUrl );
     } catch {
         // A page that is asleep, busy or closed to extensions can still be sent elsewhere.
         const tab = await chrome.tabs.get( tabId );
@@ -1580,12 +1588,11 @@ async function handleNavigation( { frameId, tabId, url } ) {
 
     try {
         await bypassesReady;
-        const goingBack = getGoingBack( tabId );
         if ( !await isStillBlocked( url ) ) {
             tabsGoingBack.delete( tabId );
             return;
         }
-        if ( isBlockedPage( url ) || goingBack?.skippedUrl === url ) return;
+        if ( isBlockedPage( url ) || getGoingBack( tabId )?.skippedUrl === url ) return;
         await replaceWithBlockedPage( tabId, url );
     } catch ( error ) {
         console.error( 'Service Worker: Navigation handler error:', error );

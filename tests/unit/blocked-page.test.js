@@ -195,7 +195,7 @@ describe( 'Blocked page', () => {
             await pass( 10 );
             page.answers.addBypass = async () => ( { success: false, error: 'Storage full' } );
             await press( 'Open reddit.com' );
-            expect( getText( '#problem [role="alert"]' ) ).toBe( 'Couldn\u2019t open it. Storage full' );
+            expect( getText( '[role="alert"]' ) ).toBe( 'Couldn\u2019t open it. Storage full' );
             expect( page.openInPlace ).not.toHaveBeenCalled();
             expect( getButton( 'Open reddit.com' ).disabled ).toBe( false );
         } );
@@ -249,7 +249,7 @@ describe( 'Blocked page', () => {
             await open();
             page.answers.getBlockingStatus = async () => { throw new Error( 'No answer' ); };
             await page.change( { blockedUrls: {} } );
-            expect( getText( '#problem' ) ).toContain( 'Couldn\u2019t check this block' );
+            expect( getText( '[role="alert"]' ) ).toContain( 'Couldn\u2019t check this block' );
             expect( page.openInPlace ).not.toHaveBeenCalled();
         } );
     } );
@@ -261,7 +261,7 @@ describe( 'Blocked page', () => {
 
         page.answers.goBack = async () => ( { success: false, error: 'No tab' } );
         await press( 'Go back' );
-        expect( getText( '#problem [role="alert"]' ) ).toBe( 'Couldn\u2019t go back. No tab' );
+        expect( getText( '[role="alert"]' ) ).toBe( 'Couldn\u2019t go back. No tab' );
     } );
 } );
 

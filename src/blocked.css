@@ -75,8 +75,7 @@ main {
     gap: var(--s3);
 }
 
-#step:empty,
-#problem:empty {
+#step:empty {
     display: none;
 }
 

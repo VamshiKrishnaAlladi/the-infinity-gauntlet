@@ -258,7 +258,7 @@ async function goBack() {
 }
 
 async function start() {
-    document.getElementById( 'problem' ).append( problem.element );
+    document.getElementById( 'problem' ).replaceWith( problem.element );
     document.getElementById( 'go-back' ).addEventListener( 'click', goBack );
     if ( !isWebAddress( address ) && !address.startsWith( 'file:' ) ) {
         showHeading( 'This page is blocked', [ 'The address you were opening is missing.' ] );

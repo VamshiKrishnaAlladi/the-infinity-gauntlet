@@ -307,7 +307,7 @@ main {
 }
 
 .phead ~ .pending {
-    margin-top: var(--s3);
+    margin-top: var(--s6);
 }
 
 .pick {

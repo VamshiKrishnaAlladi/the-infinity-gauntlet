@@ -4,15 +4,31 @@
 
 ### Screenshot Review Tab
 
-An extension-owned browser tab opened after a full-page screenshot is captured into the Screenshot Library. It loads the persistent Screenshot Library Item, keeps edits active, and opens as an active tab next to the captured source tab.
+An extension-owned browser tab opened after a screenshot is captured into the Screenshot Library. It loads the persistent Screenshot Library Item, keeps edits active, and opens as an active tab next to the captured source tab.
 
 ### Temporary Screenshot
 
 Legacy name for the pre-library review handoff. Temporary screenshots are no longer the normal capture flow; captured PNGs are now stored as Screenshot Library Items.
 
+### Full Page Capture
+
+Scrolls the page and joins the pieces into one image. This is what "Capture" does. Only one capture runs at a time.
+
+### Visible Area Capture
+
+One image of what the tab shows now, without scrolling.
+
+### Capture Status
+
+The progress or failure of the latest capture, kept in Chrome session storage under `captureStatus` so the popup shows the same thing after it is closed and opened again.
+
 ### Interrupted Capture
 
-A full-page capture records only the tab it started on. If that tab stops being the active tab, the capture stops, saves nothing, restores the page, and leaves a notice on it.
+A capture records only the tab it started on. If that tab stops being the active tab, the capture stops, saves nothing, restores the page, and leaves a notice on it.
+
+### Cancelled Capture
+
+A capture the user stopped from the popup. It saves nothing, restores the page, and leaves no failure behind.
 
 ### Screenshot Library
 
@@ -68,11 +84,23 @@ One line of the block list, stored as a string in Chrome sync storage under `blo
 
 ### Site Rule
 
-A Blocked Entry such as `example.com` that covers a hostname, its subdomains, and every page on them. Adding a path, as in `example.com/news`, narrows it to that section. This is what "Block Site" saves.
+A Blocked Entry such as `example.com` that covers a hostname, its subdomains, and every page on them. Adding a path, as in `example.com/news`, narrows it to that section. This is what "Block site" saves.
 
 ### Page Rule
 
 A Blocked Entry prefixed with `page:` that covers one exact address. In-page anchors and extra query parameters do not get past it. This is what "Only this page" saves.
+
+### Undo Window
+
+The 10 seconds after blocking from the popup in which Undo removes the new Blocked Entry and returns the tab to its page.
+
+### Tool
+
+One feature area with a row in the popup: Blocking, Appearance, Screenshots, or YouTube. Each lives in `src/tools/<id>/` and is listed in `src/tools/registry.js`, which sets the order of the rows.
+
+### Site Dark Mode Choice
+
+Auto, On, or Off for one hostname, set from the popup. On and Off are stored in Chrome sync storage under `darkModeSite:<hostname>` and win over the all-sites settings. Auto stores nothing.
 
 ## Flagged Ambiguities
 

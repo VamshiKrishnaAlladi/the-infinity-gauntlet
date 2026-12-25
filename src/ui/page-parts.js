@@ -1,0 +1,145 @@
+import { createElement, createIcon } from './elements.js';
+
+export function createSection( { title, description, action, children } ) {
+    const heading = createElement( 'div', { children: [ createElement( 'h2', { children: [ title ] } ) ] } );
+    if ( description ) heading.append( createElement( 'p', { className: 'muted', children: [ description ] } ) );
+    return createElement( 'section', {
+        className: 'sec',
+        children: [
+            createElement( 'div', { className: 'shead', children: [ heading, ...( action ? [ action ] : [] ) ] } ),
+            ...children
+        ]
+    } );
+}
+
+export function createSiteMark( letter, { isLarge = false } = {} ) {
+    return createElement( 'span', {
+        className: isLarge ? 'site-mark' : 'site-mark small-mark',
+        attributes: { 'aria-hidden': 'true' },
+        children: [ letter ]
+    } );
+}
+
+export function createTextBlock( title, detail, titleTag = 'h3' ) {
+    const block = createElement( 'div', {
+        className: 'grow',
+        children: [ createElement( titleTag, { className: 'cut', children: [ title ].flat() } ) ]
+    } );
+    if ( detail ) block.append( createElement( 'p', { className: 'small muted', children: [ detail ].flat() } ) );
+    return block;
+}
+
+// Each onChange resolves to whether the change was saved, so a switch never shows more than what was stored.
+export function createSwitch( { label, checked, onChange } ) {
+    const input = createElement( 'input', {
+        className: 'switch',
+        attributes: { type: 'checkbox', role: 'switch', 'aria-label': label }
+    } );
+    input.checked = checked;
+    input.addEventListener( 'change', async () => {
+        const wanted = input.checked;
+        if ( !await onChange( wanted ) ) input.checked = !wanted;
+    } );
+    return input;
+}
+
+export function createSettingRow( { title, description, control } ) {
+    const text = createElement( 'span', { className: 'grow', children: [ createElement( 'b', { children: [ title ] } ) ] } );
+    if ( description ) text.append( createElement( 'span', { className: 'small muted detail', children: [ description ] } ) );
+    return createElement( 'label', { children: [ text, control ] } );
+}
+
+export function createField( { id, label, type = 'text', attributes = {} } ) {
+    const input = createElement( 'input', { className: 'field', attributes: { id, type, ...attributes } } );
+    const element = createElement( 'div', {
+        children: [ createElement( 'label', { className: 'lbl', attributes: { for: id }, children: [ label ] } ), input ]
+    } );
+    return { element, input };
+}
+
+// A line under the control it belongs to. It stays until the next try succeeds.
+export function createProblemLine( id ) {
+    const element = createElement( 'div', { attributes: { role: 'alert', ...( id && { id } ) } } );
+    element.hidden = true;
+
+    function show( text ) {
+        element.hidden = false;
+        element.replaceChildren( createElement( 'p', {
+            className: 'error',
+            children: [ createIcon( 'alert' ), createElement( 'span', { children: [ text ] } ) ]
+        } ) );
+    }
+
+    function clear() {
+        element.hidden = true;
+        element.replaceChildren();
+    }
+
+    async function guard( action, failureText ) {
+        try {
+            await action();
+            clear();
+            return true;
+        } catch ( error ) {
+            console.error( `Main page: ${failureText}`, error );
+            show( `${failureText} ${error.message}` );
+            return false;
+        }
+    }
+
+    return { element, show, clear, guard };
+}
+
+function getControlName( element ) {
+    return element.getAttribute( 'aria-label' ) || element.textContent;
+}
+
+// Draws a list again without losing the person's place. If the control they were on is gone, the list
+// itself takes the focus, so pressing Enter again can't act on the row that moved up.
+export function replaceRows( list, rows ) {
+    const focused = list.contains( document.activeElement ) ? document.activeElement : null;
+    const focusedKey = focused?.closest( '[data-key]' )?.dataset.key;
+    const focusedName = focused && getControlName( focused );
+    list.replaceChildren( ...rows );
+    if ( !focused || focused.isConnected ) return;
+
+    const row = rows.find( candidate => focusedKey !== undefined && candidate.dataset.key === focusedKey );
+    const controls = row ? [ ...row.querySelectorAll( 'button, a, input' ) ] : [];
+    const sameControl = controls.find( control => getControlName( control ) === focusedName && !control.disabled );
+    if ( sameControl ) {
+        sameControl.focus();
+    } else {
+        list.tabIndex = -1;
+        list.focus();
+    }
+}
+
+export function createRow( key, children ) {
+    const row = createElement( 'li', { children } );
+    row.dataset.key = key;
+    return row;
+}
+
+export function createEmptyRow( text ) {
+    return createElement( 'li', { children: [ createElement( 'span', { className: 'muted', children: [ text ] } ) ] } );
+}
+
+// Runs one refresh at a time. Asking again meanwhile leads to one more, so the last answer wins.
+export function createRefresher( refresh ) {
+    let isRunning = false;
+    let isStale = false;
+
+    return async function run() {
+        isStale = true;
+        if ( isRunning ) return;
+        isRunning = true;
+        try {
+            while ( isStale ) {
+                isStale = false;
+                await refresh();
+            }
+        } finally {
+            isRunning = false;
+        }
+    };
+}

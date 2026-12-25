@@ -98,13 +98,21 @@ Temporary access to a blocked site and its subdomains. Its end time is kept in C
 
 The 10 seconds after blocking from the popup in which Undo removes the new Blocked Entry and returns the tab to its page.
 
+### Main Page
+
+`src/main.html`, one page for every setting, also used as Chrome's Options page. Its address names the page inside it, such as `#/blocking`. An address without one opens the page used last on this device, kept in Chrome local storage under `lastPage`, or Overview.
+
 ### Tool
 
-One feature area with a row in the popup: Blocking, Appearance, Screenshots, or YouTube. Each lives in `src/tools/<id>/` and is listed in `src/tools/registry.js`, which sets the order of the rows.
+One feature area with a row in the popup and a page on the Main Page: Blocking, Appearance, Screenshots, or YouTube. Each lives in `src/tools/<id>/` and is listed in `src/tools/registry.js`. The person's own order is kept in Chrome sync storage under `toolOrder`.
+
+### Switched-Off Tool
+
+A tool with `toolEnabled:<id>` set to false in Chrome sync storage. It leaves the popup and stops working on websites right away, and its saved data stays. A missing value means on.
 
 ### Site Dark Mode Choice
 
-Auto, On, or Off for one hostname, set from the popup. On and Off are stored in Chrome sync storage under `darkModeSite:<hostname>` and win over the all-sites settings. Auto stores nothing.
+Auto, On, or Off for one hostname, set from the popup or the Appearance page. On and Off are stored in Chrome sync storage under `darkModeSite:<hostname>` and win over the all-sites settings. Auto stores nothing.
 
 ## Flagged Ambiguities
 

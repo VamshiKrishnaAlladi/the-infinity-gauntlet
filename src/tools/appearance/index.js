@@ -1,45 +1,14 @@
-import '../../dark-mode.js';
-import '../../utils/time-format.js';
 import '../../utils/tool-state.js';
+import '../../dark-mode.js';
 import { createChoice, createOpenLink } from '../../ui/controls.js';
-import { readSettings, saveSettings } from '../../utils/settings-store.js';
+import { readSettings } from '../../utils/settings-store.js';
+import { mountPage } from './page.js';
+import {
+    DEFAULT_SETTINGS, PREFERENCE_OPTIONS, describeAllSites, describeStatus, getSchedule, savePreference
+} from './settings.js';
 
 const darkMode = globalThis.InfinityGauntletDarkMode;
-const { formatClockTime } = globalThis.InfinityGauntletTimeFormat;
 const CONTENT_SCRIPTS = [ 'src/utils/tool-state.js', 'src/dark-mode.js', 'src/dark-mode-content.js' ];
-const PREFERENCE_OPTIONS = [
-    { value: 'auto', label: 'Auto' },
-    { value: 'on', label: 'On' },
-    { value: 'off', label: 'Off' }
-];
-
-const DEFAULT_SETTINGS = {
-    [ darkMode.ALWAYS_DARK_MODE_KEY ]: false,
-    [ darkMode.DARK_MODE_SCHEDULE_KEY ]: false,
-    [ darkMode.DARK_MODE_START_TIME_KEY ]: darkMode.DEFAULT_DARK_MODE_START_TIME,
-    [ darkMode.DARK_MODE_END_TIME_KEY ]: darkMode.DEFAULT_DARK_MODE_END_TIME
-};
-
-function getSchedule( settings ) {
-    if ( settings[ darkMode.ALWAYS_DARK_MODE_KEY ] === true ) return { isAlways: true };
-    if ( settings[ darkMode.DARK_MODE_SCHEDULE_KEY ] !== true ) return null;
-
-    const start = darkMode.normalizeTime(
-        settings[ darkMode.DARK_MODE_START_TIME_KEY ],
-        darkMode.DEFAULT_DARK_MODE_START_TIME
-    );
-    const end = darkMode.normalizeTime(
-        settings[ darkMode.DARK_MODE_END_TIME_KEY ],
-        darkMode.DEFAULT_DARK_MODE_END_TIME
-    );
-    return { isAlways: start === end, start: formatClockTime( start ), end: formatClockTime( end ) };
-}
-
-export function describeAllSites( settings ) {
-    const schedule = getSchedule( settings );
-    if ( !schedule ) return 'Only when you turn it on';
-    return schedule.isAlways ? 'Dark on every site' : `Dark from ${schedule.start} to ${schedule.end}`;
-}
 
 export function describeSitePreference( settings, preference, date = new Date() ) {
     if ( preference === 'on' ) return 'Always dark here';
@@ -64,10 +33,6 @@ async function ensureContentScript( tabId ) {
     } );
     if ( check?.result ) return;
     await chrome.scripting.executeScript( { target, injectImmediately: true, files: CONTENT_SCRIPTS } );
-}
-
-function savePreference( key, preference ) {
-    return saveSettings( { [ key ]: preference === 'auto' ? undefined : preference } );
 }
 
 async function mountPopupRow( view, context ) {
@@ -115,7 +80,11 @@ export const appearance = {
     name: 'Appearance',
     stone: 'azure',
     shapes: '<path class="solid" d="M20.500 14.300A9 9 0 1 1 9.700 3.500a7.200 7.200 0 0 0 10.800 10.800z"/><circle class="solid" cx="18" cy="6" r="1.500" stroke="none" opacity=".6"/>',
-    page: 'src/settings.html#appearance',
+    page: 'src/main.html#/appearance',
+    description: 'Turn light pages dark. Pages that are already dark stay as they are.',
+    contentScripts: [ { matches: [ '<all_urls>' ], js: CONTENT_SCRIPTS } ],
     isAvailable: () => true,
-    mountPopupRow
+    mountPopupRow,
+    describeStatus,
+    mountPage
 };

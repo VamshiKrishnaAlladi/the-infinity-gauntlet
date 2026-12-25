@@ -23,7 +23,7 @@ describe( 'Page context', () => {
         'chrome://extensions/',
         'brave://settings/',
         'about:blank',
-        'chrome-extension://test/src/settings.html',
+        'chrome-extension://test/src/main.html',
         'chrome-extension://test/src/blocked.html',
         'https://chromewebstore.google.com/detail/x',
         undefined

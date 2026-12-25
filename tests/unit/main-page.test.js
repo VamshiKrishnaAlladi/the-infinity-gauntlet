@@ -1,0 +1,440 @@
+const { BODY, createExtension, settle } = require( '../helpers/main-page' );
+
+const minutes = count => count * 60000;
+
+describe( 'Main page', () => {
+    let extension;
+    let addedListeners;
+
+    async function openMainPage( { hash = '', before = () => { }, ...saved } = {} ) {
+        history.replaceState( null, '', `/${hash}` );
+        extension = createExtension( saved );
+        document.body.innerHTML = BODY;
+        await jest.isolateModulesAsync( async () => {
+            await before( require( '../../src/screenshot-store' ), require( '../../src/tools/registry' ).TOOLS );
+            await require( '../../src/main' ).ready;
+        } );
+        await settle();
+    }
+
+    async function follow( hash ) {
+        location.hash = hash;
+        await settle();
+    }
+
+    async function click( element ) {
+        element.focus();
+        element.click();
+        await settle();
+    }
+
+    async function change( input, value ) {
+        if ( input.type === 'checkbox' || input.type === 'radio' ) {
+            input.focus();
+            input.click();
+        } else {
+            input.value = value;
+            input.dispatchEvent( new Event( 'change', { bubbles: true } ) );
+        }
+        await settle();
+    }
+
+    const heading = () => document.querySelector( 'h1' ).textContent;
+    const named = name => document.querySelector( `[aria-label="${name}"]` );
+    const byText = ( selector, text ) => [ ...document.querySelectorAll( selector ) ]
+        .find( element => element.textContent.includes( text ) );
+    const rowsOf = name => [ ...named( name ).children ];
+    const menuNames = () => [ ...document.querySelectorAll( '#menu a' ) ].map( link => link.textContent );
+    const problem = () => [ ...document.querySelectorAll( '[role="alert"]:not([hidden])' ) ]
+        .map( element => element.textContent ).join();
+    const sent = type => chrome.runtime.sendMessage.mock.calls
+        .map( ( [ message ] ) => message ).filter( message => message.type === type );
+
+    beforeEach( () => {
+        addedListeners = [];
+        for ( const target of [ window, document ] ) {
+            const add = target.addEventListener.bind( target );
+            jest.spyOn( target, 'addEventListener' ).mockImplementation( ( type, listener, options ) => {
+                addedListeners.push( [ target, type, listener ] );
+                add( type, listener, options );
+            } );
+        }
+        jest.spyOn( console, 'error' ).mockImplementation( () => { } );
+        window.scrollTo = jest.fn();
+        URL.createObjectURL = jest.fn( () => 'blob:picture' );
+        URL.revokeObjectURL = jest.fn();
+    } );
+
+    afterEach( () => {
+        for ( const [ target, type, listener ] of addedListeners ) target.removeEventListener( type, listener );
+        jest.restoreAllMocks();
+        document.body.innerHTML = '';
+    } );
+
+    describe( 'which page opens', () => {
+        it( 'should open Overview the first time', async () => {
+            await openMainPage();
+            expect( [ heading(), location.hash ] ).toEqual( [ 'Overview', '#/overview' ] );
+        } );
+
+        it( 'should open the page used last on this device', async () => {
+            await openMainPage( { local: { lastPage: 'youtube' } } );
+            expect( [ heading(), location.hash ] ).toEqual( [ 'YouTube', '#/youtube' ] );
+        } );
+
+        it( 'should open Overview when the last page no longer exists', async () => {
+            await openMainPage( { local: { lastPage: 'notes' } } );
+            expect( heading() ).toBe( 'Overview' );
+        } );
+
+        it( 'should follow a direct link over the last page, and remember it on this device only', async () => {
+            await openMainPage( { hash: '#/blocking', local: { lastPage: 'youtube' } } );
+            expect( heading() ).toBe( 'Blocking' );
+            expect( extension.state.local.lastPage ).toBe( 'blocking' );
+            expect( extension.state.synced ).not.toHaveProperty( 'lastPage' );
+        } );
+
+        it( 'should open Overview for a direct link to a page that does not exist', async () => {
+            await openMainPage( { hash: '#/notes', local: { lastPage: 'youtube' } } );
+            expect( [ heading(), location.hash ] ).toEqual( [ 'Overview', '#/overview' ] );
+        } );
+
+        it( 'should still open when the last page cannot be read', async () => {
+            await openMainPage( { before: () => chrome.storage.local.get.mockRejectedValue( new Error( 'No storage' ) ) } );
+            expect( heading() ).toBe( 'Overview' );
+        } );
+
+        it( 'should move to the new page, its title and its heading', async () => {
+            await openMainPage();
+            await follow( '#/general' );
+            expect( [ heading(), document.title ] ).toEqual( [ 'General', 'General - Infinity Gauntlet' ] );
+            expect( document.activeElement ).toBe( document.querySelector( 'h1' ) );
+            expect( document.querySelector( '#menu [aria-current]' ).textContent ).toBe( 'General' );
+        } );
+
+        it( 'should explain a page that cannot load, and offer another try', async () => {
+            await openMainPage();
+            chrome.storage.sync.get.mockRejectedValueOnce( new Error( 'Storage unavailable' ) );
+            await follow( '#/youtube' );
+            expect( problem() ).toContain( 'Storage unavailable' );
+            await click( byText( 'button', 'Try again' ) );
+            expect( named( 'Hide Shorts on the Home page' ) ).not.toBeNull();
+        } );
+    } );
+
+    describe( 'menu and switches', () => {
+        it( 'should list the tools in the chosen order and mark the ones that are off', async () => {
+            await openMainPage( { synced: { toolOrder: [ 'youtube' ], 'toolEnabled:appearance': false } } );
+            expect( menuNames() ).toEqual( [
+                'Overview', 'YouTube', 'Blocking', 'AppearanceOff', 'Screenshots', 'General'
+            ] );
+        } );
+
+        it( 'should switch a tool from its own page', async () => {
+            await openMainPage( { hash: '#/youtube' } );
+            await change( named( 'YouTube' ) );
+            expect( extension.state.synced[ 'toolEnabled:youtube' ] ).toBe( false );
+            expect( document.querySelector( '.phead .on' ).textContent ).toBe( 'Off' );
+            expect( document.querySelector( '.phead .stone' ).classList ).toContain( 'is-off' );
+            expect( menuNames() ).toContain( 'YouTubeOff' );
+        } );
+
+        it( 'should put the switch back when it cannot be saved', async () => {
+            await openMainPage( { hash: '#/youtube' } );
+            chrome.storage.sync.set.mockRejectedValue( new Error( 'Quota reached' ) );
+            await change( named( 'YouTube' ) );
+            expect( named( 'YouTube' ).checked ).toBe( true );
+            expect( problem() ).toContain( 'Quota reached' );
+        } );
+    } );
+
+    describe( 'Overview', () => {
+        it( 'should say when nothing is allowed, and when Blocking is off', async () => {
+            await openMainPage();
+            expect( named( 'Allowed right now' ).textContent ).toBe( 'Nothing. Every block is in place.' );
+            await change( named( 'Blocking' ) );
+            expect( named( 'Allowed right now' ).textContent ).toBe( 'Blocking is off, so every site is open.' );
+        } );
+
+        it( 'should count down each allowance and end it', async () => {
+            await openMainPage( {
+                allowances: [ { hostname: 'www.reddit.com', expiresAt: Date.now() + 522000, durationMs: minutes( 15 ) } ]
+            } );
+            expect( named( 'Allowed right now' ).textContent ).toContain( 'reddit.comBlocked again in 8:42' );
+            await click( named( 'End access to reddit.com now' ) );
+            expect( sent( 'endBypass' ) ).toEqual( [ { type: 'endBypass', url: 'https://www.reddit.com/' } ] );
+            expect( named( 'Allowed right now' ).textContent ).toBe( 'Nothing. Every block is in place.' );
+        } );
+
+        it( 'should end access when the time runs out', async () => {
+            await openMainPage( { allowances: [ { hostname: 'x.com', expiresAt: Date.now() - 1, durationMs: 1000 } ] } );
+            expect( sent( 'endBypass' ) ).toHaveLength( 1 );
+            expect( named( 'Allowed right now' ).textContent ).toContain( 'Nothing.' );
+        } );
+
+        it( 'should describe each tool, and only say Off for one that is off', async () => {
+            await openMainPage( {
+                synced: {
+                    blockedUrls: [ 'a.com', 'b.com', 'page:https://c.com/x' ],
+                    darkModeScheduleEnabled: true,
+                    'darkModeSite:github.com': 'off',
+                    'toolEnabled:youtube': false
+                },
+                before: store => store.createScreenshotLibraryItem( { title: 'Map', originalBlob: new Blob( [ 'x' ] ) } )
+            } );
+            expect( rowsOf( 'Tools' ).map( row => row.querySelector( 'p' ).textContent ) ).toEqual( [
+                '2 sites and 1 page blocked',
+                'Dark from 7 PM to 7 AM, 1 site set differently',
+                '1 saved, less than 1 MB on this computer',
+                'Off'
+            ] );
+        } );
+
+        it( 'should keep the focus on a switch after using it', async () => {
+            await openMainPage();
+            await change( named( 'YouTube' ) );
+            expect( document.activeElement ).toBe( named( 'YouTube' ) );
+        } );
+
+        it( 'should show the three newest screenshots, linked to the editor', async () => {
+            await openMainPage( {
+                before: async store => {
+                    for ( const day of [ 1, 4, 2, 3 ] ) {
+                        await store.createScreenshotLibraryItem( {
+                            id: `shot-${day}`, title: `<b>Day ${day}</b>`, originalBlob: new Blob( [ 'x' ] ), createdAt: Date.UTC( 2026, 0, day )
+                        } );
+                    }
+                }
+            } );
+            const shots = [ ...document.querySelectorAll( '.shot' ) ];
+            expect( shots.map( shot => shot.querySelector( 'b' ).textContent ) ).toEqual( [ '<b>Day 4</b>', '<b>Day 3</b>', '<b>Day 2</b>' ] );
+            expect( shots[ 0 ].getAttribute( 'href' ) ).toBe( 'chrome-extension://test/src/screenshot-review.html?id=shot-4' );
+        } );
+    } );
+
+    describe( 'Blocking', () => {
+        const titles = () => rowsOf( 'Blocked sites' ).map( row => row.querySelector( 'h3' )?.textContent );
+        const tags = () => rowsOf( 'Blocked sites' ).map( row => row.querySelector( '.tag' )?.textContent );
+
+        async function add( address, scope = 'site' ) {
+            document.getElementById( 'site-address' ).value = address;
+            document.getElementById( 'block-scope' ).value = scope;
+            document.querySelector( 'form' ).dispatchEvent( new Event( 'submit', { cancelable: true, bubbles: true } ) );
+            await settle();
+        }
+
+        it( 'should show entries of every kind with the newest first', async () => {
+            await openMainPage( {
+                hash: '#/blocking',
+                synced: { blockedUrls: [ 'reddit', 'x.com', 'youtube.com/shorts', 'page:https://en.wikipedia.org/wiki/Gauntlet' ] }
+            } );
+            expect( titles() ).toEqual( [ 'en.wikipedia.org/wiki/Gauntlet', 'youtube.com/shorts', 'x.com', 'reddit' ] );
+            expect( tags() ).toEqual( [ 'One page', 'One section', 'Whole site', 'Whole site' ] );
+        } );
+
+        it.each( [
+            [ 'https://www.reddit.com/r/all', 'site', 'reddit.com' ],
+            [ 'youtube.com/shorts/', 'section', 'youtube.com/shorts' ],
+            [ 'example.com', 'section', 'example.com' ],
+            [ 'example.com/news?id=2', 'page', 'page:http://example.com/news?id=2' ],
+            [ 'localhost:3000', 'site', 'localhost:3000' ]
+        ] )( 'should turn %s with "%s" into the entry %s', async ( address, scope, entry ) => {
+            await openMainPage( { hash: '#/blocking' } );
+            await add( address, scope );
+            expect( extension.state.synced.blockedUrls ).toEqual( [ entry ] );
+            expect( document.getElementById( 'site-address' ).value ).toBe( '' );
+        } );
+
+        it.each( [ '', 'reddit', 'two words.com', 'ftp://example.com', 'chrome://settings' ] )(
+            'should refuse "%s" and keep what was typed', async address => {
+                await openMainPage( { hash: '#/blocking' } );
+                await add( address );
+                expect( problem() ).toBe( 'Enter an address such as example.com.' );
+                expect( document.getElementById( 'site-address' ).getAttribute( 'aria-invalid' ) ).toBe( 'true' );
+                expect( sent( 'addUrl' ) ).toEqual( [] );
+            }
+        );
+
+        it( 'should say when a site is already blocked', async () => {
+            await openMainPage( { hash: '#/blocking', synced: { blockedUrls: [ 'X.com' ] } } );
+            await add( 'https://x.com/home' );
+            expect( problem() ).toBe( 'x.com is already blocked.' );
+        } );
+
+        it( 'should remove by the stored value, and not leave the focus on another remove button', async () => {
+            await openMainPage( { hash: '#/blocking', synced: { blockedUrls: [ 'a.com', 'page:https://b.com/x' ] } } );
+            await click( named( 'Remove b.com/x' ) );
+            expect( extension.state.synced.blockedUrls ).toEqual( [ 'a.com' ] );
+            expect( document.activeElement ).toBe( document.querySelector( 'ul[aria-label="Blocked sites"]' ) );
+        } );
+
+        it( 'should keep the entry and explain when removing fails', async () => {
+            await openMainPage( { hash: '#/blocking', synced: { blockedUrls: [ 'a.com' ] } } );
+            extension.state.failures.removeUrl = 'Storage full';
+            await click( named( 'Remove a.com' ) );
+            expect( titles() ).toEqual( [ 'a.com' ] );
+            expect( problem() ).toContain( 'Storage full' );
+        } );
+
+        it( 'should show an allowance on the entries it opens, and end it there', async () => {
+            await openMainPage( {
+                hash: '#/blocking',
+                synced: { blockedUrls: [ 'reddit.com', 'x.com' ] },
+                allowances: [ { hostname: 'www.reddit.com', expiresAt: Date.now() + 522000, durationMs: minutes( 10 ) } ]
+            } );
+            const [ x, reddit ] = rowsOf( 'Blocked sites' );
+            expect( reddit.textContent ).toContain( 'Allowed for 8:42 more' );
+            expect( x.textContent ).not.toContain( 'Allowed' );
+
+            await click( named( 'End access to reddit.com now' ) );
+            expect( named( 'Blocked sites' ).textContent ).not.toContain( 'Allowed' );
+        } );
+
+        it( 'should name the site when only part of an entry is open', async () => {
+            await openMainPage( {
+                hash: '#/blocking',
+                synced: { blockedUrls: [ 'reddit.com' ] },
+                allowances: [ { hostname: 'old.reddit.com', expiresAt: Date.now() + 60000, durationMs: 60000 } ]
+            } );
+            expect( rowsOf( 'Blocked sites' )[ 0 ].textContent ).toContain( 'old.reddit.com is allowed for 1:00 more' );
+        } );
+
+        it( 'should follow a change made in the popup', async () => {
+            await openMainPage( { hash: '#/blocking' } );
+            extension.write( extension.state.synced, 'sync', { blockedUrls: [ 'x.com' ] } );
+            await settle();
+            expect( titles() ).toEqual( [ 'x.com' ] );
+        } );
+
+        it.each( [ [ '5', 10 ], [ '5000', 3600 ], [ '300', 300 ], [ '', 900 ] ] )(
+            'should save an allowed time of "%s" as %i seconds', async ( typed, seconds ) => {
+                await openMainPage( { hash: '#/blocking', synced: { bypassDuration: 900 } } );
+                const field = document.getElementById( 'allowed-duration' );
+                expect( field.value ).toBe( '900' );
+                await change( field, typed );
+                expect( extension.state.synced.bypassDuration ).toBe( seconds );
+                expect( field.value ).toBe( String( seconds ) );
+            }
+        );
+    } );
+
+    describe( 'Appearance', () => {
+        const chosen = () => document.querySelector( 'input[type="radio"]:checked' ).value;
+        const mode = value => document.querySelector( `input[value="${value}"]` );
+        const areTimesShown = () => !document.querySelector( '.joined' ).hidden;
+
+        it.each( [
+            [ {}, 'manual' ],
+            [ { alwaysDarkMode: true, darkModeScheduleEnabled: true }, 'always' ],
+            [ { darkModeScheduleEnabled: true }, 'night' ]
+        ] )( 'should read the saved switches %j as "%s"', async ( synced, value ) => {
+            await openMainPage( { hash: '#/appearance', synced } );
+            expect( chosen() ).toBe( value );
+            expect( areTimesShown() ).toBe( value === 'night' );
+        } );
+
+        it( 'should save a choice at once and keep the hours', async () => {
+            await openMainPage( { hash: '#/appearance', synced: { alwaysDarkMode: true, darkModeStartTime: '20:30' } } );
+            await change( mode( 'night' ) );
+            expect( extension.state.synced ).toMatchObject( {
+                alwaysDarkMode: false, darkModeScheduleEnabled: true, darkModeStartTime: '20:30'
+            } );
+            expect( document.getElementById( 'dark-mode-start' ).value ).toBe( '20:30' );
+
+            await change( document.getElementById( 'dark-mode-end' ), '06:15' );
+            expect( extension.state.synced.darkModeEndTime ).toBe( '06:15' );
+        } );
+
+        it( 'should put back an empty time instead of saving it', async () => {
+            await openMainPage( { hash: '#/appearance', synced: { darkModeScheduleEnabled: true } } );
+            await change( document.getElementById( 'dark-mode-start' ), '' );
+            expect( document.getElementById( 'dark-mode-start' ).value ).toBe( '19:00' );
+            expect( chrome.storage.sync.set ).not.toHaveBeenCalled();
+        } );
+
+        it( 'should go back to the saved choice when saving fails', async () => {
+            await openMainPage( { hash: '#/appearance' } );
+            chrome.storage.sync.set.mockRejectedValue( new Error( 'Quota reached' ) );
+            await change( mode( 'always' ) );
+            expect( chosen() ).toBe( 'manual' );
+            expect( problem() ).toContain( 'Quota reached' );
+        } );
+
+        it( 'should change a site, and keep it in the list when set to Auto', async () => {
+            await openMainPage( {
+                hash: '#/appearance',
+                synced: { 'darkModeSite:github.com': 'off', 'darkModeSite:en.wikipedia.org': 'on', 'darkModeSite:file:': 'on' }
+            } );
+            const names = () => rowsOf( 'Sites set differently' ).map( row => row.querySelector( 'h3' ).textContent );
+            expect( names() ).toEqual( [ 'en.wikipedia.org', 'github.com', 'Local files' ] );
+
+            const group = () => named( 'Dark mode on github.com' );
+            await click( [ ...group().children ].find( button => button.textContent === 'Auto' ) );
+            expect( extension.state.synced ).not.toHaveProperty( 'darkModeSite:github.com' );
+            expect( names() ).toHaveLength( 3 );
+            expect( group().querySelector( '[aria-pressed="true"]' ).textContent ).toBe( 'Auto' );
+            expect( document.activeElement.textContent ).toBe( 'Auto' );
+        } );
+
+        it( 'should say when no site is set differently', async () => {
+            await openMainPage( { hash: '#/appearance' } );
+            expect( named( 'Sites set differently' ).textContent ).toBe( 'Every site is set to Auto.' );
+        } );
+    } );
+
+    describe( 'YouTube', () => {
+        it( 'should show both features on by default and save only the one changed', async () => {
+            await openMainPage( { hash: '#/youtube' } );
+            expect( named( 'Hide Shorts on the Home page' ).checked ).toBe( true );
+            await change( named( 'Show the mini player button' ) );
+            expect( extension.state.synced ).toEqual( { youtubeMiniPlayer: false } );
+        } );
+
+        it( 'should follow a change made in the popup', async () => {
+            await openMainPage( { hash: '#/youtube' } );
+            extension.write( extension.state.synced, 'sync', { youtubeHideShorts: false } );
+            expect( named( 'Hide Shorts on the Home page' ).checked ).toBe( false );
+        } );
+    } );
+
+    describe( 'Screenshots', () => {
+        it( 'should lead to the library', async () => {
+            await openMainPage( { hash: '#/screenshots' } );
+            expect( byText( 'main a', 'Open library' ).getAttribute( 'href' ) )
+                .toBe( 'chrome-extension://test/src/screenshot-library.html' );
+        } );
+    } );
+
+    describe( 'General', () => {
+        const order = () => rowsOf( 'Order in the popup' ).map( row => row.dataset.key );
+
+        it( 'should move a tool, save the order, and keep the focus on it', async () => {
+            await openMainPage( { hash: '#/general' } );
+            expect( named( 'Move Blocking up' ).disabled ).toBe( true );
+
+            await click( named( 'Move Screenshots up' ) );
+            expect( order() ).toEqual( [ 'blocking', 'screenshots', 'appearance', 'youtube' ] );
+            expect( document.activeElement ).toBe( named( 'Move Screenshots up' ) );
+
+            await click( named( 'Move Screenshots up' ) );
+            expect( extension.state.synced.toolOrder ).toEqual( [ 'screenshots', 'blocking', 'appearance', 'youtube' ] );
+            expect( document.activeElement ).toBe( named( 'Move Screenshots down' ) );
+            expect( document.getElementById( 'announcement' ).textContent ).toBe( 'Screenshots moved to place 1 of 4.' );
+            expect( menuNames()[ 1 ] ).toBe( 'Screenshots' );
+        } );
+
+        it( 'should put the order back when it cannot be saved', async () => {
+            await openMainPage( { hash: '#/general' } );
+            chrome.storage.sync.set.mockRejectedValue( new Error( 'Quota reached' ) );
+            await click( named( 'Move YouTube up' ) );
+            expect( order() ).toEqual( [ 'blocking', 'appearance', 'screenshots', 'youtube' ] );
+            expect( problem() ).toContain( 'Quota reached' );
+        } );
+
+        it( 'should open the shortcuts page of the browser', async () => {
+            await openMainPage( { hash: '#/general' } );
+            await click( byText( 'button', 'Open Chrome shortcuts' ) );
+            expect( chrome.tabs.create ).toHaveBeenCalledWith( { url: 'chrome://extensions/shortcuts' } );
+        } );
+    } );
+} );

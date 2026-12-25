@@ -103,10 +103,10 @@ describe( 'Popup', () => {
                 '1 site, 1 page blocked', 'Dark from 7 PM to 7 AM', 'No screenshots yet', 'No Shorts, mini player on'
             ] );
             expect( [ ...document.querySelectorAll( '.ctl a' ) ].map( link => link.getAttribute( 'href' ) ) ).toEqual( [
-                'chrome-extension://test/src/settings.html#blocking',
-                'chrome-extension://test/src/settings.html#appearance',
+                'chrome-extension://test/src/main.html#/blocking',
+                'chrome-extension://test/src/main.html#/appearance',
                 'chrome-extension://test/src/screenshot-library.html',
-                'chrome-extension://test/src/settings.html#youtube'
+                'chrome-extension://test/src/main.html#/youtube'
             ] );
             expect( document.querySelectorAll( '.trow button' ) ).toHaveLength( 0 );
         } );

@@ -3,6 +3,7 @@ import '../../utils/ui-helpers.js';
 import { createButton, createOpenLink, createSplitButton } from '../../ui/controls.js';
 import { createElement } from '../../ui/elements.js';
 import { requestFromWorker } from '../worker-request.js';
+import { describeStatus, mountPage } from './page.js';
 
 const screenshotStore = globalThis.InfinityGauntletScreenshotStore;
 const { sendMessageWithRetry } = window.URLBlockerUI;
@@ -136,6 +137,9 @@ export const screenshots = {
     stone: 'turquoise',
     shapes: '<path class="faint" d="M8.500 4.500h7L17.300 7H20a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h2.700z"/><circle class="solid" cx="12" cy="13" r="3" stroke="none"/>',
     page: 'src/screenshot-library.html',
+    description: 'Capture pages, hide private details and keep them on this computer.',
     isAvailable: () => true,
-    mountPopupRow
+    mountPopupRow,
+    describeStatus,
+    mountPage
 };

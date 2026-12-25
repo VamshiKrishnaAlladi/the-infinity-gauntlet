@@ -36,6 +36,21 @@
         return `${( hours % 12 ) || 12}${minutesPart} ${hours < 12 ? 'AM' : 'PM'}`;
     }
 
+    function formatCaptureDate( timestamp, now = new Date() ) {
+        const date = new Date( timestamp );
+        if ( Number.isNaN( date.getTime() ) ) return 'Unknown date';
+
+        const yesterday = new Date( now );
+        yesterday.setDate( now.getDate() - 1 );
+        if ( date.toDateString() === now.toDateString() ) {
+            return `Today, ${formatClockTime( `${date.getHours()}:${date.getMinutes()}` )}`;
+        }
+        if ( date.toDateString() === yesterday.toDateString() ) return 'Yesterday';
+
+        const day = `${date.getDate()} ${MONTH_NAMES[ date.getMonth() ]}`;
+        return date.getFullYear() === now.getFullYear() ? day : `${day} ${date.getFullYear()}`;
+    }
+
     function getLocalTimestampPrefix( date = new Date() ) {
         const period = date.getHours() < 12 ? 'AM' : 'PM';
         const hours = padDatePart( ( date.getHours() % 12 ) || 12 );
@@ -85,6 +100,7 @@
         getOrdinalSuffix,
         padDatePart,
         formatClockTime,
+        formatCaptureDate,
         getLocalTimestampPrefix,
         sanitizeFilenamePart,
         getScreenshotFilename

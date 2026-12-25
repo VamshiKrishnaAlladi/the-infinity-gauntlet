@@ -1,9 +1,12 @@
 const fs = require( 'fs' );
 const path = require( 'path' );
 const { TOOLS } = require( '../../src/tools/registry' );
-const { describeBlock, describeBlockList } = require( '../../src/tools/blocking' );
-const { describeAllSites, describeSitePreference } = require( '../../src/tools/appearance' );
+const { describeBlock } = require( '../../src/tools/blocking' );
+const { describeBlockList } = require( '../../src/tools/blocking/entries' );
+const { describeSitePreference } = require( '../../src/tools/appearance' );
+const { describeAllSites } = require( '../../src/tools/appearance/settings' );
 const { describeLibrary } = require( '../../src/tools/screenshots' );
+const { formatSize } = require( '../../src/tools/screenshots/page' );
 const { describeFeatures } = require( '../../src/tools/youtube' );
 
 const ROOT = path.join( __dirname, '../..' );
@@ -20,12 +23,25 @@ describe( 'Tool registry', () => {
         for ( const tool of TOOLS ) expect( tokens ).toContain( `--stone-${tool.stone}:` );
     } );
 
-    it( 'should link every tool to a page and section that exist', () => {
+    it( 'should link every tool to a page that exists', () => {
         for ( const tool of TOOLS ) {
-            const [ file, section ] = tool.page.split( '#' );
-            const html = fs.readFileSync( path.join( ROOT, file ), 'utf8' );
-            if ( section ) expect( html ).toContain( `id="${section}"` );
+            const [ file, address ] = tool.page.split( '#' );
+            expect( fs.existsSync( path.join( ROOT, file ) ) ).toBe( true );
+            if ( address ) expect( address ).toBe( `/${tool.id}` );
         }
+    } );
+
+    it( 'should give every tool a description, a status and a page', () => {
+        for ( const tool of TOOLS ) {
+            expect( tool.description ).toMatch( /\.$/ );
+            expect( [ typeof tool.describeStatus, typeof tool.mountPage ] ).toEqual( [ 'function', 'function' ] );
+        }
+    } );
+
+    it.each( [
+        [ 900, 'less than 1 MB' ], [ 52.4 * 1024 ** 2, '52 MB' ], [ 1.5 * 1024 ** 3, '1.5 GB' ]
+    ] )( 'should show %i bytes as "%s"', ( bytes, text ) => {
+        expect( formatSize( bytes ) ).toBe( text );
     } );
 
     it.each( [

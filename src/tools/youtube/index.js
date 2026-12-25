@@ -2,14 +2,15 @@ import '../../utils/tool-state.js';
 import '../../youtube-settings.js';
 import { createCheckMenu, createOpenLink } from '../../ui/controls.js';
 import { readSettings, saveSettings } from '../../utils/settings-store.js';
+import { DEFAULT_SETTINGS, describeStatus, mountPage } from './page.js';
 
 const { HIDE_SHORTS_KEY, MINI_PLAYER_KEY, isFeatureEnabled } = globalThis.InfinityGauntletYouTube;
+const SHARED_SCRIPTS = [ 'src/utils/tool-state.js', 'src/youtube-settings.js' ];
 const YOUTUBE_HOSTNAMES = [ 'www.youtube.com', 'youtube.com', 'music.youtube.com' ];
 const FEATURES = [
     { key: HIDE_SHORTS_KEY, label: 'Hide Shorts' },
     { key: MINI_PLAYER_KEY, label: 'Mini player button' }
 ];
-const DEFAULT_SETTINGS = { [ HIDE_SHORTS_KEY ]: true, [ MINI_PLAYER_KEY ]: true };
 
 export function describeFeatures( settings ) {
     const hidesShorts = isFeatureEnabled( settings, HIDE_SHORTS_KEY );
@@ -57,7 +58,17 @@ export const youtube = {
     name: 'YouTube',
     stone: 'red',
     shapes: '<path class="solid" d="M7 4.500v15L20 12z"/>',
-    page: 'src/settings.html#youtube',
+    page: 'src/main.html#/youtube',
+    description: 'Changes for youtube.com and music.youtube.com.',
+    contentScripts: [
+        { matches: [ 'https://www.youtube.com/*' ], js: [ ...SHARED_SCRIPTS, 'src/youtube-shorts.js' ] },
+        {
+            matches: [ 'https://www.youtube.com/*', 'https://music.youtube.com/*' ],
+            js: [ ...SHARED_SCRIPTS, 'src/youtube-player.js' ]
+        }
+    ],
     isAvailable: context => context.kind === 'browser' || YOUTUBE_HOSTNAMES.includes( context.hostname ),
-    mountPopupRow
+    mountPopupRow,
+    describeStatus,
+    mountPage
 };

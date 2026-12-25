@@ -6,7 +6,8 @@ const {
     getLocalTimestampPrefix,
     sanitizeFilenamePart,
     getScreenshotFilename,
-    formatClockTime
+    formatClockTime,
+    formatCaptureDate
 } = require( '../../src/utils/time-format' );
 
 describe( 'Time Format Utilities', () => {
@@ -115,5 +116,16 @@ describe( 'Time Format Utilities', () => {
             expect( getScreenshotFilename( 'Library Capture', { date, suffix: 'original' } ) )
                 .toBe( '[2026-05-25 11.26.07 AM] Library Capture - original.png' );
         } );
+    } );
+
+    it.each( [
+        [ new Date( 2026, 11, 25, 18, 42 ), 'Today, 6:42 PM' ],
+        [ new Date( 2026, 11, 25, 0, 5 ), 'Today, 12:05 AM' ],
+        [ new Date( 2026, 11, 24, 23, 59 ), 'Yesterday' ],
+        [ new Date( 2026, 11, 21, 9, 0 ), '21 Dec' ],
+        [ new Date( 2025, 11, 25, 9, 0 ), '25 Dec 2025' ],
+        [ undefined, 'Unknown date' ]
+    ] )( 'should show a capture from %s as "%s"', ( date, text ) => {
+        expect( formatCaptureDate( date, new Date( 2026, 11, 25, 20, 0 ) ) ).toBe( text );
     } );
 } );

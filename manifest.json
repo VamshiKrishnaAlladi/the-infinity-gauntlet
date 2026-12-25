@@ -45,6 +45,10 @@
             "run_at": "document_start"
         }
     ],
+    "options_ui": {
+        "page": "src/main.html",
+        "open_in_tab": true
+    },
     "background": {
         "service_worker": "src/service-worker.js"
     },

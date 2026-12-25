@@ -76,7 +76,7 @@ async function handleBypassClick() {
 }
 
 function openSettings() {
-    chrome.tabs.create( { url: chrome.runtime.getURL( 'src/settings.html' ) } );
+    chrome.tabs.create( { url: chrome.runtime.getURL( 'src/main.html#/blocking' ) } );
 }
 
 function setupEventListeners() {

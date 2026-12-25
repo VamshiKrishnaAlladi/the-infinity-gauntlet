@@ -8,6 +8,8 @@ const MAX_SCREENSHOT_AREA = 120000000;
 const SCREENSHOT_REVIEW_PAGE = 'src/screenshot-review.html';
 const CAPTURE_NOTICE_ID = 'infinity-gauntlet-capture-notice';
 const TAB_SWITCHED_MESSAGE = 'Capture stopped because you switched tabs. Nothing was saved. To try again, stay on this tab until the screenshot opens.';
+const CAPTURE_CANCELLED_MESSAGE = 'Capture cancelled. Nothing was saved.';
+const CAPTURE_STATUS_KEY = 'captureStatus';
 const DEFAULT_BYPASS_DURATION_MS = 10 * 60 * 1000;
 const UNDO_BLOCK_WINDOW_MS = 10000;
 const TAB_CLOSED_MESSAGE = 'Capture stopped because the tab was closed. Nothing was saved.';
@@ -16,6 +18,7 @@ let bypassCache = {};
 let bypassCheckInterval = null;
 let badgeUpdateInterval = null;
 let recentBlock = null;
+let activeCapture = null;
 const reviewTabScreenshotIds = {};
 const fallbackCapturedScreenshots = {};
 let screenshotStore = typeof globalThis !== 'undefined' ? globalThis.InfinityGauntletScreenshotStore : undefined;
@@ -850,7 +853,7 @@ function validateScreenshotDimensions( metrics ) {
         metrics.scrollHeight > MAX_SCREENSHOT_DIMENSION ||
         metrics.scrollWidth * metrics.scrollHeight > MAX_SCREENSHOT_AREA
     ) {
-        throw new Error( 'Page is too large to capture as a single screenshot' );
+        throw new CaptureError( 'Page is too large to capture as a single screenshot', 'too-large' );
     }
 }
 
@@ -868,7 +871,53 @@ async function getActiveCaptureTab() {
     return tab;
 }
 
-class CaptureInterruptedError extends Error { }
+class CaptureError extends Error {
+    constructor( message, reason, options ) {
+        super( message, options );
+        this.reason = reason;
+    }
+}
+
+class CaptureInterruptedError extends CaptureError { }
+
+function throwIfCancelled( capture ) {
+    if ( capture.isCancelled ) throw new CaptureInterruptedError( CAPTURE_CANCELLED_MESSAGE, 'cancelled' );
+}
+
+async function saveCaptureStatus( captureStatus ) {
+    try {
+        if ( captureStatus ) {
+            await chrome.storage.session.set( { [ CAPTURE_STATUS_KEY ]: captureStatus } );
+        } else {
+            await chrome.storage.session.remove( CAPTURE_STATUS_KEY );
+        }
+    } catch ( error ) {
+        console.error( 'Service Worker: Error saving capture status:', error );
+    }
+}
+
+async function reportCaptureProgress( capture, progress ) {
+    if ( capture.isCancelled ) return;
+    await saveCaptureStatus( { state: 'running', tabId: capture.tab.id, ...progress } );
+}
+
+function getCaptureFailureReason( error ) {
+    if ( error instanceof CaptureError ) return error.reason;
+    return isExpectedPermissionError( error ) ? 'not-allowed' : 'failed';
+}
+
+// Running captures and images waiting to be downloaded live in the worker's memory, so a status that
+// describes either one is out of date when the worker starts.
+async function clearDeadCaptureStatus() {
+    try {
+        const stored = await chrome.storage.session.get( [ CAPTURE_STATUS_KEY ] );
+        const { state, fallbackDownloadId } = stored?.[ CAPTURE_STATUS_KEY ] || {};
+        const isDead = state === 'running' || Boolean( fallbackDownloadId );
+        if ( isDead && !activeCapture ) await saveCaptureStatus( null );
+    } catch ( error ) {
+        console.error( 'Service Worker: Error reading capture status:', error );
+    }
+}
 
 function watchCaptureTab( tab ) {
     let wasSwitched = false;
@@ -883,11 +932,11 @@ function watchCaptureTab( tab ) {
             try {
                 currentTab = await chrome.tabs.get( tab.id );
             } catch ( error ) {
-                throw new CaptureInterruptedError( TAB_CLOSED_MESSAGE, { cause: error } );
+                throw new CaptureInterruptedError( TAB_CLOSED_MESSAGE, 'tab-closed', { cause: error } );
             }
 
             if ( wasSwitched || !currentTab.active || currentTab.windowId !== tab.windowId ) {
-                throw new CaptureInterruptedError( TAB_SWITCHED_MESSAGE );
+                throw new CaptureInterruptedError( TAB_SWITCHED_MESSAGE, 'tab-switched' );
             }
         },
         stop() {
@@ -1035,11 +1084,12 @@ async function downloadCapturedScreenshotFallback( fallbackDownloadId ) {
 
     await downloadScreenshot( fallback.dataUrl, fallback.title );
     delete fallbackCapturedScreenshots[ fallbackDownloadId ];
+    await saveCaptureStatus( null );
     return { success: true };
 }
 
-async function captureFullPageScreenshot() {
-    const tab = await getActiveCaptureTab();
+async function captureFullPage( capture ) {
+    const { tab } = capture;
     await executeInTab( tab.id, removeCaptureNotice, [ CAPTURE_NOTICE_ID ] );
     const metrics = await getScreenshotFrameMetrics( tab.id );
     const captureFrameId = metrics.captureFrameId || 0;
@@ -1059,6 +1109,11 @@ async function captureFullPageScreenshot() {
         await executeInTab( tab.id, prepareStickyElementsForScreenshot, [], captureFrameId );
 
         for ( let index = 0; index < scrollPositions.length; index++ ) {
+            await reportCaptureProgress( capture, {
+                phase: 'capturing',
+                position: index + 1,
+                total: scrollPositions.length
+            } );
             const y = scrollPositions[ index ];
             const mode = scrollPositions.length === 1
                 ? 'single'
@@ -1073,6 +1128,7 @@ async function captureFullPageScreenshot() {
             await wait( SCREENSHOT_CAPTURE_DELAY_MS );
 
             const captureScrollResult = await executeInTab( tab.id, getScreenshotScrollPosition, [], captureFrameId );
+            throwIfCancelled( capture );
             const dataUrl = await captureTabTile( tab, captureTabWatcher );
             tiles.push( {
                 dataUrl,
@@ -1094,24 +1150,40 @@ async function captureFullPageScreenshot() {
         }
     }
 
-    if ( interruption ) {
-        await showCaptureNotice( tab.id, interruption.message );
-        return { success: false, error: interruption.message };
-    }
+    if ( interruption ) throw interruption;
 
+    await reportCaptureProgress( capture, { phase: 'saving' } );
     const dataUrl = await stitchScreenshotTiles( {
         metrics,
         tiles
     } );
+    return saveCapture( capture, { dataUrl, title: metrics.title, tileCount: tiles.length } );
+}
+
+async function captureVisibleArea( capture ) {
+    const { tab } = capture;
+    await executeInTab( tab.id, removeCaptureNotice, [ CAPTURE_NOTICE_ID ] );
+    const captureTabWatcher = watchCaptureTab( tab );
+    let dataUrl;
+    try {
+        dataUrl = await captureTabTile( tab, captureTabWatcher );
+    } finally {
+        captureTabWatcher.stop();
+    }
+    return saveCapture( capture, { dataUrl, title: tab.title || 'page', tileCount: 1 } );
+}
+
+async function saveCapture( capture, { dataUrl, title, tileCount } ) {
+    throwIfCancelled( capture );
     let screenshotId;
     try {
-        screenshotId = await storeScreenshotForReview( dataUrl, metrics.title );
+        screenshotId = await storeScreenshotForReview( dataUrl, title );
     } catch ( error ) {
         console.error( 'Service Worker: Error saving screenshot to library:', error );
         const fallbackDownloadId = createFallbackDownloadId();
         fallbackCapturedScreenshots[ fallbackDownloadId ] = {
             dataUrl,
-            title: metrics.title,
+            title,
             createdAt: Date.now()
         };
         return {
@@ -1120,18 +1192,78 @@ async function captureFullPageScreenshot() {
             storageError: true,
             canDownloadCapturedPng: true,
             fallbackDownloadId,
-            tileCount: tiles.length
+            tileCount
         };
     }
 
-    const reviewTab = await openScreenshotReviewTab( tab, screenshotId );
+    const reviewTab = await openScreenshotReviewTab( capture.tab, screenshotId );
 
     return {
         success: true,
         screenshotId,
         reviewTabId: reviewTab?.id,
-        tileCount: tiles.length
+        tileCount
     };
+}
+
+const CAPTURE_MODES = {
+    'full-page': captureFullPage,
+    'visible-area': captureVisibleArea
+};
+
+async function saveCaptureFailure( { tab, mode }, failure ) {
+    await saveCaptureStatus( { state: 'failed', tabId: tab.id, url: tab.url, mode, ...failure } );
+}
+
+async function handleCaptureError( capture, error ) {
+    const isCancelled = error instanceof CaptureError && error.reason === 'cancelled';
+    if ( isCancelled ) {
+        await saveCaptureStatus( null );
+    } else {
+        await saveCaptureFailure( capture, { reason: getCaptureFailureReason( error ), message: error.message } );
+    }
+
+    if ( !( error instanceof CaptureInterruptedError ) ) throw error;
+    if ( !isCancelled ) await showCaptureNotice( capture.tab.id, error.message );
+    return { success: false, error: error.message };
+}
+
+async function runCapture( capture ) {
+    try {
+        await reportCaptureProgress( capture, { phase: 'starting' } );
+        const result = await CAPTURE_MODES[ capture.mode ]( capture );
+        if ( result.success ) {
+            await saveCaptureStatus( null );
+        } else {
+            const { error, fallbackDownloadId } = result;
+            await saveCaptureFailure( capture, { reason: 'not-saved', message: error, fallbackDownloadId } );
+        }
+        return result;
+    } catch ( error ) {
+        return handleCaptureError( capture, error );
+    }
+}
+
+async function captureScreenshot( mode ) {
+    if ( !Object.hasOwn( CAPTURE_MODES, mode ) ) return { success: false, error: 'Unknown capture mode' };
+    if ( activeCapture ) return { success: false, error: 'Another capture is already running.' };
+
+    const capture = { mode, tab: null, isCancelled: false };
+    activeCapture = capture;
+    try {
+        capture.tab = await getActiveCaptureTab();
+        return await runCapture( capture );
+    } finally {
+        activeCapture = null;
+    }
+}
+
+async function cancelCapture() {
+    if ( !activeCapture?.tab ) return { success: false, error: 'No capture is running.' };
+
+    activeCapture.isCancelled = true;
+    await saveCaptureStatus( { state: 'running', tabId: activeCapture.tab.id, phase: 'cancelling' } );
+    return { success: true };
 }
 
 chrome.runtime.onMessage.addListener( ( message, sender, sendResponse ) => {
@@ -1147,7 +1279,7 @@ chrome.runtime.onMessage.addListener( ( message, sender, sendResponse ) => {
 } );
 
 async function handleMessage( message ) {
-    const { type, url, tabUrl, duration, fallbackDownloadId } = message;
+    const { type, url, tabUrl, duration, mode, fallbackDownloadId } = message;
 
     switch ( type ) {
         case 'getBlockedUrls':
@@ -1175,8 +1307,11 @@ async function handleMessage( message ) {
             await endBypass( url );
             return { success: true };
 
-        case 'captureFullPageScreenshot':
-            return captureFullPageScreenshot();
+        case 'captureScreenshot':
+            return captureScreenshot( mode );
+
+        case 'cancelCapture':
+            return cancelCapture();
 
         case 'downloadCapturedScreenshotFallback':
             return downloadCapturedScreenshotFallback( fallbackDownloadId );
@@ -1223,6 +1358,7 @@ if ( chrome.tabs?.onRemoved ) {
 
 async function initialize() {
     await getBlockedUrls();
+    await clearDeadCaptureStatus();
 }
 
 initialize();
@@ -1253,7 +1389,7 @@ if ( typeof module !== 'undefined' && module.exports ) {
         stopBadgeUpdate,
         buildScrollPositions,
         getScreenshotFilename,
-        captureFullPageScreenshot,
+        captureScreenshot,
         storeScreenshotForReview,
         openScreenshotReviewTab,
         downloadScreenshot,

@@ -270,7 +270,7 @@ async function captureFullPageScreenshot() {
 
     try {
         const response = await sendMessageWithRetry( {
-            type: 'captureFullPageScreenshot'
+            type: 'captureScreenshot', mode: 'full-page'
         } );
 
         if ( response?.success ) {

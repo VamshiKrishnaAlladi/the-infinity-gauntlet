@@ -1,5 +1,6 @@
 const {
     __clearMemoryScreenshotLibrary,
+    countScreenshotLibraryItems,
     createScreenshotLibraryItem,
     deleteScreenshotLibraryItem,
     getScreenshotLibraryItem,
@@ -11,6 +12,12 @@ const {
 describe( 'Screenshot Store Library', () => {
     beforeEach( () => {
         __clearMemoryScreenshotLibrary();
+    } );
+
+    it( 'should count library items', async () => {
+        await expect( countScreenshotLibraryItems() ).resolves.toBe( 0 );
+        await createScreenshotLibraryItem( { id: 'shot-1', title: 'One', dataUrl: 'data:image/png;base64,test' } );
+        await expect( countScreenshotLibraryItems() ).resolves.toBe( 1 );
     } );
 
     it( 'should create and read a persistent screenshot library item', async () => {

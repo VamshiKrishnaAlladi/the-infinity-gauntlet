@@ -222,7 +222,7 @@ describe( 'Service Worker Module', () => {
             } );
         } );
 
-        describe( 'captureFullPageScreenshot message', () => {
+        describe( 'captureScreenshot message', () => {
             function mockScreenshotExecution( metricsOverride = {}, captureScrollPositions = [] ) {
                 const metrics = {
                     scrollWidth: 800,
@@ -287,7 +287,7 @@ describe( 'Service Worker Module', () => {
             it( 'should capture, stitch, store, and open screenshot review tab', async () => {
                 mockScreenshotExecution();
 
-                const response = await handleMessage( { type: 'captureFullPageScreenshot' } );
+                const response = await handleMessage( { type: 'captureScreenshot', mode: 'full-page' } );
 
                 expect( response ).toEqual( expect.objectContaining( {
                     success: true,
@@ -324,7 +324,7 @@ describe( 'Service Worker Module', () => {
             it( 'should store scroll positions observed at capture time', async () => {
                 mockScreenshotExecution( {}, [ 0, 245, 500 ] );
 
-                await handleMessage( { type: 'captureFullPageScreenshot' } );
+                await handleMessage( { type: 'captureScreenshot', mode: 'full-page' } );
 
                 expect( chrome.runtime.sendMessage ).toHaveBeenCalledWith( {
                     type: 'stitchScreenshotTiles',
@@ -341,7 +341,7 @@ describe( 'Service Worker Module', () => {
             it( 'should not inject screenshot helpers into iframe frames', async () => {
                 mockScreenshotExecution();
 
-                await handleMessage( { type: 'captureFullPageScreenshot' } );
+                await handleMessage( { type: 'captureScreenshot', mode: 'full-page' } );
 
                 expect( chrome.scripting.executeScript ).not.toHaveBeenCalledWith(
                     expect.objectContaining( {
@@ -422,7 +422,7 @@ describe( 'Service Worker Module', () => {
                 } );
                 chrome.tabs.create.mockResolvedValue( { id: 789 } );
 
-                const response = await handleMessage( { type: 'captureFullPageScreenshot' } );
+                const response = await handleMessage( { type: 'captureScreenshot', mode: 'full-page' } );
 
                 expect( response ).toEqual( expect.objectContaining( {
                     success: true,
@@ -463,7 +463,7 @@ describe( 'Service Worker Module', () => {
                     .mockResolvedValueOnce( { id: 123, windowId: 456, active: true } )
                     .mockResolvedValue( { id: 123, windowId: 456, active: false } );
 
-                const response = await handleMessage( { type: 'captureFullPageScreenshot' } );
+                const response = await handleMessage( { type: 'captureScreenshot', mode: 'full-page' } );
 
                 expectStoppedCapture( response, 'you switched tabs' );
                 expect( chrome.tabs.captureVisibleTab ).toHaveBeenCalledTimes( 1 );
@@ -491,7 +491,7 @@ describe( 'Service Worker Module', () => {
                     return 'data:image/png;base64,other-tab';
                 } );
 
-                const response = await handleMessage( { type: 'captureFullPageScreenshot' } );
+                const response = await handleMessage( { type: 'captureScreenshot', mode: 'full-page' } );
 
                 expectStoppedCapture( response, 'you switched tabs' );
                 expect( chrome.tabs.captureVisibleTab ).toHaveBeenCalledTimes( 1 );
@@ -504,7 +504,7 @@ describe( 'Service Worker Module', () => {
                     .mockResolvedValue( { id: 123, windowId: 456, active: false } );
                 chrome.tabs.captureVisibleTab.mockRejectedValue( new Error( 'Cannot access contents of url' ) );
 
-                const response = await handleMessage( { type: 'captureFullPageScreenshot' } );
+                const response = await handleMessage( { type: 'captureScreenshot', mode: 'full-page' } );
 
                 expectStoppedCapture( response, 'you switched tabs' );
             } );
@@ -513,7 +513,7 @@ describe( 'Service Worker Module', () => {
                 mockScreenshotExecution();
                 chrome.tabs.get.mockResolvedValue( { id: 123, windowId: 789, active: true } );
 
-                const response = await handleMessage( { type: 'captureFullPageScreenshot' } );
+                const response = await handleMessage( { type: 'captureScreenshot', mode: 'full-page' } );
 
                 expectStoppedCapture( response, 'you switched tabs' );
                 expect( chrome.tabs.captureVisibleTab ).not.toHaveBeenCalled();
@@ -523,7 +523,7 @@ describe( 'Service Worker Module', () => {
                 mockScreenshotExecution();
                 chrome.tabs.get.mockRejectedValue( new Error( 'No tab with id: 123.' ) );
 
-                const response = await handleMessage( { type: 'captureFullPageScreenshot' } );
+                const response = await handleMessage( { type: 'captureScreenshot', mode: 'full-page' } );
 
                 expectStoppedCapture( response, 'the tab was closed' );
                 expect( chrome.tabs.captureVisibleTab ).not.toHaveBeenCalled();
@@ -537,7 +537,7 @@ describe( 'Service Worker Module', () => {
                     return 'data:image/png;base64,tile';
                 } );
 
-                const response = await handleMessage( { type: 'captureFullPageScreenshot' } );
+                const response = await handleMessage( { type: 'captureScreenshot', mode: 'full-page' } );
 
                 expect( response ).toEqual( expect.objectContaining( { success: true, tileCount: 3 } ) );
             } );
@@ -546,10 +546,129 @@ describe( 'Service Worker Module', () => {
                 mockScreenshotExecution();
                 chrome.tabs.captureVisibleTab.mockRejectedValue( new Error( 'Image readback failed' ) );
 
-                await expect( handleMessage( { type: 'captureFullPageScreenshot' } ) )
+                await expect( handleMessage( { type: 'captureScreenshot', mode: 'full-page' } ) )
                     .rejects.toThrow( 'Image readback failed' );
                 expect( getExecutedFunctionNames() ).toContain( 'restoreStickyElementsForScreenshot' );
                 expect( getExecutedFunctionNames() ).not.toContain( 'renderCaptureNotice' );
+            } );
+
+            function getSavedCaptureStatuses() {
+                return chrome.storage.session.set.mock.calls.map( ( [ { captureStatus } ] ) => captureStatus );
+            }
+
+            it( 'should report progress for each tile and clear it when the capture is saved', async () => {
+                mockScreenshotExecution();
+
+                await handleMessage( { type: 'captureScreenshot', mode: 'full-page' } );
+
+                const running = { state: 'running', tabId: 123 };
+                expect( getSavedCaptureStatuses() ).toEqual( [
+                    { ...running, phase: 'starting' },
+                    { ...running, phase: 'capturing', position: 1, total: 3 },
+                    { ...running, phase: 'capturing', position: 2, total: 3 },
+                    { ...running, phase: 'capturing', position: 3, total: 3 },
+                    { ...running, phase: 'saving' }
+                ] );
+                expect( chrome.storage.session.remove ).toHaveBeenCalledWith( 'captureStatus' );
+            } );
+
+            it( 'should keep the reason a capture stopped for the popup', async () => {
+                mockScreenshotExecution();
+                chrome.tabs.get.mockResolvedValue( { id: 123, windowId: 456, active: false } );
+
+                const response = await handleMessage( { type: 'captureScreenshot', mode: 'full-page' } );
+
+                expect( getSavedCaptureStatuses().at( -1 ) ).toEqual( {
+                    state: 'failed',
+                    tabId: 123,
+                    url: 'https://example.com/page',
+                    mode: 'full-page',
+                    reason: 'tab-switched',
+                    message: response.error
+                } );
+            } );
+
+            it.each( [
+                [ 'too-large', { scrollHeight: 40000 }, null ],
+                [ 'not-allowed', {}, 'Cannot access contents of url' ],
+                [ 'failed', {}, 'Image readback failed' ]
+            ] )( 'should record %s as the reason for a failure', async ( reason, metrics, captureError ) => {
+                mockScreenshotExecution( metrics );
+                if ( captureError ) chrome.tabs.captureVisibleTab.mockRejectedValue( new Error( captureError ) );
+
+                await expect( handleMessage( { type: 'captureScreenshot', mode: 'full-page' } ) ).rejects.toThrow();
+
+                expect( getSavedCaptureStatuses().at( -1 ) ).toEqual( expect.objectContaining( { state: 'failed', reason } ) );
+            } );
+
+            it( 'should stop when cancelled, restore the page, and save nothing', async () => {
+                mockScreenshotExecution();
+                let cancelResponse;
+                chrome.tabs.captureVisibleTab.mockImplementation( async () => {
+                    cancelResponse = await handleMessage( { type: 'cancelCapture' } );
+                    return 'data:image/png;base64,tile';
+                } );
+
+                const response = await handleMessage( { type: 'captureScreenshot', mode: 'full-page' } );
+
+                expect( cancelResponse ).toEqual( { success: true } );
+                expectStoppedCapture( response, 'cancelled' );
+                expect( chrome.tabs.captureVisibleTab ).toHaveBeenCalledTimes( 1 );
+                expect( getExecutedFunctionNames() ).toContain( 'restoreStickyElementsForScreenshot' );
+                expect( getExecutedFunctionNames() ).not.toContain( 'renderCaptureNotice' );
+                expect( getSavedCaptureStatuses().at( -1 ).phase ).toBe( 'cancelling' );
+                expect( chrome.storage.session.remove ).toHaveBeenCalledWith( 'captureStatus' );
+            } );
+
+            it( 'should refuse to cancel when nothing is being captured', async () => {
+                await expect( handleMessage( { type: 'cancelCapture' } ) )
+                    .resolves.toEqual( { success: false, error: 'No capture is running.' } );
+            } );
+
+            it( 'should refuse a second capture while one is running', async () => {
+                mockScreenshotExecution();
+                let secondResponse;
+                chrome.tabs.captureVisibleTab.mockImplementationOnce( async () => {
+                    secondResponse = await handleMessage( { type: 'captureScreenshot', mode: 'visible-area' } );
+                    return 'data:image/png;base64,tile';
+                } );
+
+                const response = await handleMessage( { type: 'captureScreenshot', mode: 'full-page' } );
+
+                expect( response.success ).toBe( true );
+                expect( secondResponse ).toEqual( { success: false, error: 'Another capture is already running.' } );
+            } );
+
+            it( 'should capture only the visible area without scrolling or joining', async () => {
+                mockScreenshotExecution();
+                chrome.tabs.query.mockResolvedValue( [
+                    { id: 123, windowId: 456, index: 4, url: 'https://example.com/page', title: 'Visible Page' }
+                ] );
+
+                const response = await handleMessage( { type: 'captureScreenshot', mode: 'visible-area' } );
+
+                expect( response ).toEqual( expect.objectContaining( { success: true, tileCount: 1 } ) );
+                expect( chrome.tabs.captureVisibleTab ).toHaveBeenCalledTimes( 1 );
+                expect( getExecutedFunctionNames() ).toEqual( [ 'removeCaptureNotice' ] );
+                expect( chrome.runtime.sendMessage ).not.toHaveBeenCalled();
+                await expect( getTemporaryScreenshot( response.screenshotId ) )
+                    .resolves.toEqual( expect.objectContaining( { title: 'Visible Page' } ) );
+            } );
+
+            it( 'should discard a visible area capture when the user switches tabs', async () => {
+                mockScreenshotExecution();
+                chrome.tabs.get
+                    .mockResolvedValueOnce( { id: 123, windowId: 456, active: true } )
+                    .mockResolvedValue( { id: 123, windowId: 456, active: false } );
+
+                const response = await handleMessage( { type: 'captureScreenshot', mode: 'visible-area' } );
+
+                expectStoppedCapture( response, 'you switched tabs' );
+            } );
+
+            it( 'should reject an unknown capture mode', async () => {
+                await expect( handleMessage( { type: 'captureScreenshot', mode: 'toString' } ) )
+                    .resolves.toEqual( { success: false, error: 'Unknown capture mode' } );
             } );
 
             it( 'should reject browser pages before capture', async () => {
@@ -557,7 +676,7 @@ describe( 'Service Worker Module', () => {
                     { id: 123, windowId: 456, url: 'chrome://extensions' }
                 ] );
 
-                await expect( handleMessage( { type: 'captureFullPageScreenshot' } ) )
+                await expect( handleMessage( { type: 'captureScreenshot', mode: 'full-page' } ) )
                     .rejects.toThrow( 'Cannot capture browser pages' );
                 expect( chrome.tabs.captureVisibleTab ).not.toHaveBeenCalled();
             } );
@@ -788,6 +907,19 @@ describe( 'Service Worker Module', () => {
             await initialize();
 
             expect( chrome.storage.sync.get ).toHaveBeenCalledWith( [ 'blockedUrls' ] );
+        } );
+
+        it.each( [
+            [ 'a running capture', { state: 'running' }, 1 ],
+            [ 'an image waiting to be downloaded', { state: 'failed', fallbackDownloadId: 'lost' }, 1 ],
+            [ 'an ordinary failure', { state: 'failed' }, 0 ]
+        ] )( 'should handle the leftover status of %s on start', async ( _name, captureStatus, times ) => {
+            chrome.storage.sync.get.mockResolvedValue( {} );
+            chrome.storage.session.get.mockResolvedValue( { captureStatus } );
+
+            await initialize();
+
+            expect( chrome.storage.session.remove ).toHaveBeenCalledTimes( times );
         } );
 
         it( 'should handle storage error during initialization gracefully', async () => {

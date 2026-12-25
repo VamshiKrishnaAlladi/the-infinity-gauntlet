@@ -241,6 +241,12 @@
         } );
     }
 
+    async function countScreenshotLibraryItems() {
+        return withStore( LIBRARY_STORE_NAME, 'readonly', store => (
+            store ? requestToPromise( store.count() ) : memoryLibraryStore.size
+        ) );
+    }
+
     async function listScreenshotLibraryItems( { search = '' } = {} ) {
         const normalizedSearch = search.toLowerCase().trim();
         const records = await withStore( LIBRARY_STORE_NAME, 'readonly', async store => {
@@ -372,6 +378,7 @@
     const api = {
         createScreenshotLibraryItem,
         getScreenshotLibraryItem,
+        countScreenshotLibraryItems,
         listScreenshotLibraryItems,
         updateScreenshotLibraryItem,
         deleteScreenshotLibraryItem,

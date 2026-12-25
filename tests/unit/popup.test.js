@@ -295,7 +295,7 @@ describe( 'Popup UI Module', () => {
             await captureFullPageScreenshot();
 
             expect( chrome.runtime.sendMessage ).toHaveBeenCalledWith( {
-                type: 'captureFullPageScreenshot'
+                type: 'captureScreenshot', mode: 'full-page'
             } );
         } );
 

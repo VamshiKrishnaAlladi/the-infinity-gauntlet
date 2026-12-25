@@ -213,7 +213,7 @@ button {
     filter: none;
 }
 
-.split > .btn.primary + .btn.primary {
+.split > .btn.primary + .btn.primary:enabled {
     border-left-color: color-mix(in srgb, var(--on-accent) 30%, var(--accent));
 }
 

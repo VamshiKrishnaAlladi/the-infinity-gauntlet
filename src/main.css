@@ -441,7 +441,7 @@ main {
 .library {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: var(--s5);
+    gap: var(--s6);
 }
 
 .finder {

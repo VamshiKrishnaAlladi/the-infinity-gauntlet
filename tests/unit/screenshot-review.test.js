@@ -1,499 +1,417 @@
+jest.mock( '../../src/editor/navigation', () => ( { goTo: jest.fn(), replaceWith: jest.fn(), reload: jest.fn() } ) );
+
 const fs = require( 'fs' );
 const path = require( 'path' );
-const {
-    MAX_HISTORY_STATES,
-    getScreenshotFilename,
-    formatSavedAtMessage,
-    formatDisplayTimestamp,
-    changeSelectedRedactionMode,
-    clampRectToCanvas,
-    getAvailableRedactionModes,
-    normalizeRect,
-    resizeRect,
-    sanitizeFilenamePart,
-    setActiveTool,
-    setRedactMode,
-    updateBlurWarning,
-    copyScreenshot,
-    createCanvasSnapshot,
-    handleKeyboardShortcuts,
-    handlePointerDown,
-    handlePointerMove,
-    handlePointerUp,
-    loadIncludeTimestampPreference,
-    persistTitleChange,
-    renderVisibleCanvas,
-    removeSelectedEdit,
-    saveIncludeTimestampPreference,
-    createDraftSnapshot,
-    trimHistory,
-    state
-} = require( '../../src/screenshot-review' );
+const { installCanvas } = require( '../helpers/canvas' );
 
-describe( 'Screenshot Review Module', () => {
+const BODY = fs.readFileSync( path.join( __dirname, '../../src/screenshot-review.html' ), 'utf8' )
+    .match( /<body>([\s\S]*)<\/body>/ )[ 1 ]
+    .replace( /<script[\s\S]*<\/script>/, '' );
+const ORIGINAL = new Blob( [ 'original' ], { type: 'image/png' } );
+const LIBRARY = 'chrome-extension://test/src/main.html#/screenshots';
+const RECT = { x: 100, y: 100, width: 300, height: 200 };
+const REDACTION = { id: 'r1', kind: 'rect', tool: 'redact', mode: 'solid', rect: RECT };
+
+describe( 'Screenshot editor', () => {
+    let store;
+    let navigation;
+    let canvas;
+    let addedListeners;
+    let stageWidth;
+
+    const settle = async () => { for ( let turn = 0; turn < 60; turn++ ) await Promise.resolve(); };
+    const waitForSave = async () => { await jest.advanceTimersByTimeAsync( 1000 ); await settle(); };
+    const saved = ( id = 'shot' ) => store.getScreenshotLibraryItem( id );
+
+    async function openEditor( { item = {}, others = [], id = 'shot', settings = {}, before = () => { } } = {} ) {
+        history.replaceState( null, '', id ? `/?id=${id}` : '/' );
+        document.body.innerHTML = BODY;
+        chrome.storage.sync.get.mockResolvedValue( settings );
+        chrome.storage.local.get.mockResolvedValue( {} );
+        await jest.isolateModulesAsync( async () => {
+            store = require( '../../src/screenshot-store' );
+            navigation = require( '../../src/editor/navigation' );
+            for ( const entry of [ { id: 'shot', title: 'Plans', createdAt: new Date( 2026, 0, 2, 9 ).getTime(), ...item }, ...others ] ) {
+                await store.createScreenshotLibraryItem( { originalBlob: ORIGINAL, ...entry } );
+            }
+            before();
+            await require( '../../src/screenshot-review' ).ready;
+        } );
+        await settle();
+    }
+
+    const picture = () => document.querySelector( '.picture' );
+    const byLabel = label => document.querySelector( `[aria-label="${label}"]` );
+    const button = ( text, root = document ) => [ ...root.querySelectorAll( 'button' ) ].find( element => element.textContent.startsWith( text ) );
+    const status = () => document.querySelector( '.save-status' ).textContent;
+    const box = () => document.querySelector( '.selection-box' );
+    const problem = () => document.querySelector( '.eproblem' ).textContent;
+
+    async function click( element ) {
+        element.focus();
+        element.click();
+        await settle();
+    }
+
+    // The picture is 1000 px wide and shown at 500 px, so one pixel on screen is two in the picture.
+    function point( type, { x, y }, options = {} ) {
+        const event = new MouseEvent( type, { bubbles: true, cancelable: true, clientX: x / 2, clientY: y / 2, button: 0, ...options } );
+        picture().dispatchEvent( event );
+        return event;
+    }
+
+    async function drag( from, to, options ) {
+        point( 'pointerdown', from, options );
+        point( 'pointermove', to, options );
+        point( 'pointerup', to, options );
+        await settle();
+    }
+
+    async function press( key, options = {}, target = document.body ) {
+        const event = new KeyboardEvent( 'keydown', { key, bubbles: true, cancelable: true, ...options } );
+        target.dispatchEvent( event );
+        await settle();
+        return event;
+    }
+
     beforeEach( () => {
-        document.body.innerHTML = '';
-        state.tool = 'redact';
-        state.redactMode = 'mosaic';
-        state.undoStack = [];
-        state.id = null;
-        state.originalBlob = null;
-        state.createdAt = null;
-        state.updatedAt = null;
-        state.backingCanvas = null;
-        state.includeTimestamp = true;
-        state.edits = [];
-        state.selectedEditId = null;
-        state.contextMenuEditId = null;
-        clearTimeout( state.autosaveTimeout );
-        clearTimeout( state.thumbnailTimeout );
-        state.autosaveTimeout = null;
-        state.thumbnailTimeout = null;
-        state.autosavePromise = null;
-        state.thumbnailSavePromise = null;
-        state.lastSavedDraft = null;
-        jest.clearAllMocks();
+        jest.useFakeTimers();
+        addedListeners = [];
+        for ( const target of [ window, document ] ) {
+            const add = target.addEventListener.bind( target );
+            jest.spyOn( target, 'addEventListener' ).mockImplementation( ( type, listener, options ) => {
+                addedListeners.push( [ target, type, listener ] );
+                add( type, listener, options );
+            } );
+        }
+        jest.spyOn( console, 'error' ).mockImplementation( () => { } );
+        canvas = installCanvas( { width: 1000, height: 2000 } );
+        stageWidth = 500;
+        jest.spyOn( Element.prototype, 'clientWidth', 'get' ).mockImplementation( () => stageWidth );
+        jest.spyOn( HTMLCanvasElement.prototype, 'getBoundingClientRect' ).mockReturnValue( { left: 0, top: 0, width: 500, height: 1000 } );
+        URL.createObjectURL = jest.fn( () => 'blob:image' );
+        URL.revokeObjectURL = jest.fn();
+        window.confirm = jest.fn( () => true );
+        chrome.downloads.download.mockResolvedValue( 1 );
     } );
 
     afterEach( () => {
-        document.body.innerHTML = '';
-    } );
-
-    it( 'should build filenames with local timestamp and sanitized title', () => {
-        const filename = getScreenshotFilename(
-            'Cluster: Backup/Policy?',
-            new Date( 2026, 4, 25, 12, 15, 9 )
-        );
-
-        expect( filename ).toBe( '[2026-05-25 12.15.09 PM] Cluster Backup Policy.png' );
-    } );
-
-    it( 'should build filenames without timestamp when disabled', () => {
-        const filename = getScreenshotFilename(
-            'Cluster: Backup/Policy?',
-            new Date( 2026, 4, 25, 12, 15, 9 ),
-            false
-        );
-
-        expect( filename ).toBe( 'Cluster Backup Policy.png' );
-    } );
-
-    it( 'should format relative and absolute timestamps', () => {
-        const now = new Date( 2026, 5, 7, 22, 31 ).getTime();
-
-        expect( formatDisplayTimestamp( now - 30 * 1000, now ) ).toBe( 'just now' );
-        expect( formatDisplayTimestamp( now - 3 * 24 * 60 * 60 * 1000, now ) ).toBe( '3d ago' );
-        expect( formatDisplayTimestamp( new Date( 2025, 5, 25 ).getTime(), now ) ).toBe( 'Jun 25th 2025' );
-        expect( formatSavedAtMessage( now - 30 * 1000, now ) ).toBe( 'Saved - just now' );
-    } );
-
-    it( 'should load saved timestamp preference', async () => {
-        const checkbox = document.createElement( 'input' );
-        checkbox.id = 'include-timestamp-checkbox';
-        checkbox.type = 'checkbox';
-        document.body.appendChild( checkbox );
-        chrome.storage.local.get.mockResolvedValue( {
-            screenshotIncludeTimestamp: false
-        } );
-
-        await loadIncludeTimestampPreference();
-
-        expect( state.includeTimestamp ).toBe( false );
-        expect( checkbox.checked ).toBe( false );
-    } );
-
-    it( 'should save timestamp preference changes', async () => {
-        chrome.storage.local.set.mockResolvedValue( undefined );
-
-        await saveIncludeTimestampPreference( false );
-
-        expect( state.includeTimestamp ).toBe( false );
-        expect( chrome.storage.local.set ).toHaveBeenCalledWith( {
-            screenshotIncludeTimestamp: false
-        } );
-    } );
-
-    it( 'should fall back to untitled page for unsafe or empty titles', () => {
-        expect( sanitizeFilenamePart( '  ' ) ).toBe( 'Untitled Page' );
-        expect( sanitizeFilenamePart( 'a/b:c*d?e' ) ).toBe( 'a b c d e' );
-    } );
-
-    it( 'should normalize rectangle coordinates regardless of drag direction', () => {
-        expect( normalizeRect( { x: 30, y: 40 }, { x: 10, y: 5 } ) ).toEqual( {
-            x: 10,
-            y: 5,
-            width: 20,
-            height: 35
-        } );
-    } );
-
-    it( 'should resize rectangles from handles and clamp to canvas', () => {
-        state.backingCanvas = { width: 100, height: 100 };
-
-        expect( resizeRect(
-            { x: 20, y: 20, width: 30, height: 30 },
-            { x: 50, y: 50 },
-            { x: 80, y: 90 },
-            'se'
-        ) ).toEqual( {
-            x: 20,
-            y: 20,
-            width: 60,
-            height: 70
-        } );
-
-        expect( clampRectToCanvas( { x: -10, y: 5, width: 30, height: 110 } ) ).toEqual( {
-            x: 0,
-            y: 5,
-            width: 20,
-            height: 95
-        } );
-    } );
-
-    it( 'should cap undo history at 100 states', () => {
-        state.undoStack = Array.from( { length: MAX_HISTORY_STATES + 5 }, ( _, index ) => index );
-
-        trimHistory();
-
-        expect( state.undoStack ).toHaveLength( MAX_HISTORY_STATES );
-        expect( state.undoStack[ 0 ] ).toBe( 5 );
-    } );
-
-    it( 'should create undo snapshots without canvas readback', () => {
-        const toDataURL = jest.fn( () => 'data:image/png;base64,snapshot' );
-        state.backingCanvas = { toDataURL };
-
-        expect( createCanvasSnapshot() ).toBe( 'data:image/png;base64,snapshot' );
-        expect( toDataURL ).toHaveBeenCalledWith( 'image/png' );
-    } );
-
-    it( 'should copy the full-resolution edited PNG without downloading a file', async () => {
-        const editedPng = new Blob( [ 'edited image' ], { type: 'image/png' } );
-        state.originalBlob = new Blob( [ 'original image' ], { type: 'image/png' } );
-        state.backingCanvas = {
-            toBlob: jest.fn( callback => callback( editedPng ) )
-        };
-        const write = jest.fn().mockResolvedValue( undefined );
-        const clipboardItem = jest.fn();
-        const originalClipboard = Object.getOwnPropertyDescriptor( navigator, 'clipboard' );
-        const originalClipboardItem = Object.getOwnPropertyDescriptor( globalThis, 'ClipboardItem' );
-        Object.defineProperty( navigator, 'clipboard', { configurable: true, value: { write } } );
-        Object.defineProperty( globalThis, 'ClipboardItem', { configurable: true, value: clipboardItem } );
-
-        try {
-            await copyScreenshot();
-
-            expect( state.backingCanvas.toBlob ).toHaveBeenCalledWith( expect.any( Function ), 'image/png' );
-            const [ representations ] = clipboardItem.mock.calls[ 0 ];
-            await expect( representations[ 'image/png' ] ).resolves.toBe( editedPng );
-            expect( write ).toHaveBeenCalledWith( [ clipboardItem.mock.instances[ 0 ] ] );
-            expect( chrome.downloads.download ).not.toHaveBeenCalled();
-        } finally {
-            if ( originalClipboard ) Object.defineProperty( navigator, 'clipboard', originalClipboard );
-            else delete navigator.clipboard;
-            if ( originalClipboardItem ) Object.defineProperty( globalThis, 'ClipboardItem', originalClipboardItem );
-            else delete globalThis.ClipboardItem;
-        }
-    } );
-
-    it( 'should show Gaussian blur warning only for redact blur mode', () => {
-        const warning = document.createElement( 'div' );
-        warning.id = 'blur-warning';
-        warning.className = 'hidden';
-        document.body.appendChild( warning );
-
-        state.redactMode = 'blur';
-        setActiveTool( 'redact' );
-        updateBlurWarning();
-        expect( warning.classList.contains( 'hidden' ) ).toBe( false );
-
-        setActiveTool( 'highlight' );
-        updateBlurWarning();
-        expect( warning.classList.contains( 'hidden' ) ).toBe( true );
-    } );
-
-    it( 'should set redact mode and mark selected menu item active', () => {
-        const warning = document.createElement( 'div' );
-        warning.id = 'blur-warning';
-        warning.className = 'hidden';
-        const toggle = document.createElement( 'button' );
-        toggle.id = 'redact-mode-toggle';
-        const mosaicItem = document.createElement( 'button' );
-        mosaicItem.dataset.redactMode = 'mosaic';
-        const blurItem = document.createElement( 'button' );
-        blurItem.dataset.redactMode = 'blur';
-        const solidItem = document.createElement( 'button' );
-        solidItem.dataset.redactMode = 'solid';
-        document.body.appendChild( warning );
-        document.body.appendChild( toggle );
-        document.body.appendChild( mosaicItem );
-        document.body.appendChild( blurItem );
-        document.body.appendChild( solidItem );
-
-        setRedactMode( 'blur' );
-
-        expect( state.redactMode ).toBe( 'blur' );
-        expect( blurItem.classList.contains( 'active' ) ).toBe( true );
-        expect( mosaicItem.classList.contains( 'active' ) ).toBe( false );
-        expect( solidItem.classList.contains( 'active' ) ).toBe( false );
-        expect( warning.classList.contains( 'hidden' ) ).toBe( false );
-
-        setRedactMode( 'solid' );
-
-        expect( state.redactMode ).toBe( 'solid' );
-        expect( solidItem.classList.contains( 'active' ) ).toBe( true );
-        expect( blurItem.classList.contains( 'active' ) ).toBe( false );
-        expect( warning.classList.contains( 'hidden' ) ).toBe( true );
-    } );
-
-    it( 'should update edited title and schedule draft autosave', async () => {
-        jest.useFakeTimers();
-        state.id = 'shot-1';
-        state.createdAt = 1234;
-        state.title = 'Old Screenshot Title';
-        state.lastSavedDraft = createDraftSnapshot();
-
-        await persistTitleChange( '  New   Screenshot   Title  ' );
-
-        expect( state.title ).toBe( 'New Screenshot Title' );
-        expect( state.autosaveTimeout ).not.toBeNull();
-        clearTimeout( state.autosaveTimeout );
-        state.autosaveTimeout = null;
+        store.__clearMemoryScreenshotLibrary();
+        for ( const [ target, type, listener ] of addedListeners ) target.removeEventListener( type, listener );
+        jest.restoreAllMocks();
         jest.useRealTimers();
+        document.body.innerHTML = '';
+        delete navigator.clipboard;
+        delete globalThis.ClipboardItem;
     } );
 
-    it( 'should prevent default for command undo shortcuts outside text editing', () => {
-        const event = {
-            key: 'z',
-            metaKey: true,
-            ctrlKey: false,
-            shiftKey: false,
-            target: document.body,
-            preventDefault: jest.fn()
-        };
-
-        handleKeyboardShortcuts( event );
-
-        expect( event.preventDefault ).toHaveBeenCalled();
-    } );
-
-    it( 'should remove selected rectangle edits', () => {
-        state.edits = [
-            {
-                id: 'redaction-1',
-                kind: 'rect',
-                tool: 'redact',
-                mode: 'solid',
-                rect: { x: 0, y: 0, width: 10, height: 10 }
-            }
-        ];
-        state.selectedEditId = 'redaction-1';
-
-        expect( removeSelectedEdit() ).toBe( true );
-
-        expect( state.edits ).toEqual( [] );
-        expect( state.selectedEditId ).toBeNull();
-        expect( state.undoStack ).toHaveLength( 1 );
-    } );
-
-    it( 'should list alternate redaction modes for context menu actions', () => {
-        expect( getAvailableRedactionModes( {
-            id: 'redaction-1',
-            kind: 'rect',
-            tool: 'redact',
-            mode: 'solid'
-        } ) ).toEqual( [ 'mosaic', 'blur' ] );
-
-        expect( getAvailableRedactionModes( {
-            id: 'highlight-1',
-            kind: 'rect',
-            tool: 'highlight',
-            mode: null
-        } ) ).toEqual( [] );
-    } );
-
-    it( 'should change selected redaction mode', () => {
-        state.edits = [
-            {
-                id: 'redaction-1',
-                kind: 'rect',
-                tool: 'redact',
-                mode: 'solid',
-                rect: { x: 0, y: 0, width: 10, height: 10 }
-            }
-        ];
-        state.selectedEditId = 'redaction-1';
-
-        expect( changeSelectedRedactionMode( 'blur' ) ).toBe( true );
-
-        expect( state.edits[ 0 ].mode ).toBe( 'blur' );
-        expect( state.undoStack ).toHaveLength( 1 );
-    } );
-
-    it( 'should delete selected edits with Delete key', () => {
-        state.edits = [
-            {
-                id: 'redaction-1',
-                kind: 'rect',
-                tool: 'redact',
-                mode: 'solid',
-                rect: { x: 0, y: 0, width: 10, height: 10 }
-            }
-        ];
-        state.selectedEditId = 'redaction-1';
-        const event = {
-            key: 'Delete',
-            target: document.body,
-            preventDefault: jest.fn()
-        };
-
-        handleKeyboardShortcuts( event );
-
-        expect( event.preventDefault ).toHaveBeenCalled();
-        expect( state.edits ).toEqual( [] );
-    } );
-
-    it( 'should default new redactions to solid', () => {
-        jest.isolateModules( () => {
-            const { state: initialState } = require( '../../src/screenshot-review' );
-            expect( initialState.redactMode ).toBe( 'solid' );
+    describe( 'opening', () => {
+        it( 'should show the title, its place in the library and the tools', async () => {
+            await openEditor( { others: [ { id: 'new', title: 'New', createdAt: Date.UTC( 2026, 5, 1 ) }, { id: 'old', title: 'Old', createdAt: 5, updatedAt: Date.now() } ] } );
+            expect( document.title ).toBe( 'Plans - Infinity Gauntlet' );
+            expect( byLabel( 'Screenshot title' ).value ).toBe( 'Plans' );
+            expect( status() ).toBe( 'Saved' );
+            expect( document.querySelector( '.num' ).textContent ).toBe( '2 of 3' );
+            expect( [ byLabel( 'Undo' ).disabled, byLabel( 'Redo' ).disabled, button( 'Reset' ).disabled ] ).toEqual( [ true, true, true ] );
+            expect( button( 'Redact' ).getAttribute( 'aria-pressed' ) ).toBe( 'true' );
         } );
 
-        const html = fs.readFileSync( path.join( __dirname, '../../src/screenshot-review.html' ), 'utf8' );
-        const page = new DOMParser().parseFromString( html, 'text/html' );
-        const activeModes = [ ...page.querySelectorAll( '[data-redact-mode].active' ) ]
-            .map( item => item.dataset.redactMode );
-        expect( activeModes ).toEqual( [ 'solid' ] );
+        it( 'should draw saved edits of every kind, including one without a style', async () => {
+            const edits = [
+                REDACTION, { ...REDACTION, id: 'r2', mode: 'mosaic' }, { ...REDACTION, id: 'r3', mode: 'blur' }, { ...REDACTION, id: 'r4', mode: undefined },
+                { ...REDACTION, id: 'h1', tool: 'highlight', mode: null }, { id: 'p1', kind: 'pen', color: '#ef4444', width: 6, points: [ { x: 1, y: 1 }, { x: 9, y: 9 } ] }
+            ];
+            await openEditor( { item: { edits } } );
+            expect( canvas.called( 'fillRect' ).map( call => call.fillStyle ) ).toEqual( [ '#000000', 'rgba(250, 204, 21, 0.35)' ] );
+            expect( canvas.called( 'drawImage' ).filter( call => call.filter ) ).toHaveLength( 1 );
+            expect( canvas.called( 'stroke' ) ).toHaveLength( 1 );
+            expect( ( await saved() ).edits ).toEqual( JSON.parse( JSON.stringify( edits ) ) );
+        } );
+
+        it( 'should save a small picture for a new capture without marking it as changed', async () => {
+            await openEditor( { item: { updatedAt: 1234 } } );
+            expect( await saved() ).toMatchObject( { isThumbnailCurrent: true, updatedAt: 1234 } );
+        } );
+
+        it.each( [ [ 'no longer there', 'gone' ], [ 'missing from the address', '' ] ] )( 'should say so when the screenshot is %s', async ( name, id ) => {
+            await openEditor( { id } );
+            expect( document.querySelector( 'h1' ).textContent ).toBe( 'This screenshot isn\u2019t in the library' );
+            expect( document.querySelector( '.stage a' ).getAttribute( 'href' ) ).toBe( LIBRARY );
+            expect( [ ...document.querySelectorAll( '.ebar .btn' ) ].filter( element => element.tagName === 'BUTTON' && !element.disabled ) ).toEqual( [] );
+        } );
+
+        it( 'should offer another try when the picture does not open', async () => {
+            await openEditor( { before: () => { globalThis.createImageBitmap.mockRejectedValue( new Error( 'Broken' ) ); } } );
+            expect( document.querySelector( 'h1' ).textContent ).toBe( 'This screenshot didn\u2019t open' );
+            await click( button( 'Try again' ) );
+            expect( navigation.reload ).toHaveBeenCalled();
+        } );
     } );
 
-    describe( 'pointer editing', () => {
-        const CANVAS_SIZE = 200;
-        const REDACTION_RECT = { x: 20, y: 20, width: 100, height: 60 };
-
-        function createContextStub() {
-            return new Proxy( {}, {
-                get: ( target, property ) => target[ property ] ?? ( () => { } ),
-                set: ( target, property, value ) => {
-                    target[ property ] = value;
-                    return true;
-                }
-            } );
-        }
-
-        function pointerEvent( x, y, overrides = {} ) {
-            return { button: 0, ctrlKey: false, pointerId: 1, clientX: x, clientY: y, ...overrides };
-        }
-
-        function drag( from, to, overrides ) {
-            handlePointerDown( pointerEvent( from.x, from.y, overrides ) );
-            handlePointerMove( pointerEvent( to.x, to.y, overrides ) );
-            handlePointerUp( pointerEvent( to.x, to.y, overrides ) );
-        }
-
-        beforeEach( () => {
-            const parent = document.createElement( 'main' );
-            Object.defineProperty( parent, 'clientWidth', { value: CANVAS_SIZE } );
-            const canvas = document.createElement( 'canvas' );
-            canvas.id = 'review-canvas';
-            canvas.getBoundingClientRect = () => ( { left: 0, top: 0, width: CANVAS_SIZE, height: CANVAS_SIZE } );
-            parent.appendChild( canvas );
-            document.body.appendChild( parent );
-
-            state.visibleCanvas = canvas;
-            state.visibleContext = createContextStub();
-            state.backingCanvas = { width: CANVAS_SIZE, height: CANVAS_SIZE };
-            state.backingContext = createContextStub();
-            state.image = {};
-            state.redactMode = 'solid';
-            state.edits = [ {
-                id: 'redaction-1',
-                kind: 'rect',
-                tool: 'redact',
-                mode: 'solid',
-                rect: { ...REDACTION_RECT }
-            } ];
-        } );
-
-        afterEach( () => {
-            state.visibleCanvas = null;
-            state.visibleContext = null;
-            state.backingContext = null;
-            state.image = null;
-        } );
-
-        it.each( [ [ 1024, 16 ], [ 640, 16 ], [ 280, 16 ], [ 1024, 0 ] ] )(
-            'should keep the proportions of an image wider than a %i px window with %i px of padding',
-            ( clientWidth, padding ) => {
-                const parent = document.createElement( 'main' );
-                parent.style.padding = `0 ${padding}px`;
-                Object.defineProperty( parent, 'clientWidth', { value: clientWidth } );
-                document.body.append( parent );
-                parent.append( state.visibleCanvas );
-                state.backingCanvas = { width: 2000, height: 1000 };
-
-                renderVisibleCanvas();
-
-                const width = clientWidth - padding * 2;
-                expect( state.visibleCanvas.style.width ).toBe( `${width}px` );
-                expect( state.visibleCanvas.style.height ).toBe( `${width / 2}px` );
+    describe( 'size on screen', () => {
+        it.each( [ [ 1024, 24, 976 ], [ 640, 16, 608 ], [ 280, 16, 248 ], [ 2000, 24, 1000 ] ] )(
+            'should keep the proportions in a stage of %i px with %i px of padding', async ( width, padding, expected ) => {
+                await openEditor();
+                stageWidth = width;
+                document.querySelector( '.stage' ).style.padding = `${padding}px`;
+                window.dispatchEvent( new Event( 'resize' ) );
+                expect( picture().style.width ).toBe( `${expected}px` );
+                expect( picture().style.height ).toBe( `${expected * 2}px` );
             }
         );
+    } );
 
-        it.each( [
-            [ 'pen', 'pen', undefined ],
-            [ 'highlight', 'rect', 'highlight' ],
-            [ 'redact', 'rect', 'redact' ]
-        ] )( 'should draw a new %s edit over a selected redaction without moving it', ( tool, kind, editTool ) => {
-            const bodyPoint = { x: 60, y: 50 };
-            const resizeHandlePoint = { x: 120, y: 80 };
+    describe( 'drawing', () => {
+        it( 'should cover with the style from Options', async () => {
+            await openEditor( { settings: { screenshotRedactionStyle: 'mosaic' } } );
+            await drag( { x: 100, y: 100 }, { x: 400, y: 300 } );
+            await waitForSave();
+            expect( ( await saved() ).edits ).toEqual( [ { id: expect.any( String ), kind: 'rect', tool: 'redact', mode: 'mosaic', rect: RECT } ] );
+        } );
 
-            for ( const startPoint of [ bodyPoint, resizeHandlePoint ] ) {
-                state.edits = state.edits.slice( 0, 1 );
-                state.selectedEditId = 'redaction-1';
-                setActiveTool( tool );
+        it( 'should start with Solid, and use another style once chosen', async () => {
+            await openEditor();
+            expect( byLabel( 'Redaction style: Solid' ) ).not.toBeNull();
+            await click( button( 'Pen' ) );
+            await click( byLabel( 'Redaction style: Solid' ) );
+            const menu = byLabel( 'Redaction style' );
+            expect( [ ...menu.children ].map( item => item.getAttribute( 'aria-checked' ) ) ).toEqual( [ 'true', 'false', 'false' ] );
+            expect( menu.parentElement.textContent ).toContain( 'Solid is safest. Text under Mosaic or Blur may still be readable.' );
+            await click( button( 'Blur', menu ) );
+            expect( byLabel( 'Redaction style: Blur' ) ).not.toBeNull();
+            expect( button( 'Redact' ).getAttribute( 'aria-pressed' ) ).toBe( 'true' );
+            await drag( { x: 100, y: 100 }, { x: 400, y: 300 } );
+            await waitForSave();
+            expect( ( await saved() ).edits[ 0 ].mode ).toBe( 'blur' );
+            expect( chrome.storage.sync.set ).not.toHaveBeenCalled();
+        } );
 
-                drag( startPoint, { x: 160, y: 150 } );
+        it.each( [ 'Pen', 'Highlight', 'Redact' ] )( 'should not move a redaction when drawing over it with %s', async tool => {
+            await openEditor( { item: { edits: [ REDACTION ] } } );
+            await click( button( tool ) );
+            for ( const start of [ { x: 200, y: 200 }, { x: 400, y: 300 } ] ) await drag( start, { x: 700, y: 900 } );
+            await waitForSave();
+            const { edits } = await saved();
+            expect( edits ).toHaveLength( 3 );
+            expect( edits[ 0 ].rect ).toEqual( RECT );
+        } );
 
-                expect( state.edits ).toHaveLength( 2 );
-                expect( state.edits[ 0 ].rect ).toEqual( REDACTION_RECT );
-                expect( state.edits[ 1 ].kind ).toBe( kind );
-                expect( state.edits[ 1 ].tool ).toBe( editTool );
+        it.each( [ [ 'right-click', { button: 2 } ], [ 'Ctrl+click', { ctrlKey: true } ] ] )( 'should not draw on %s', async ( name, options ) => {
+            await openEditor();
+            await drag( { x: 100, y: 100 }, { x: 400, y: 300 }, options );
+            expect( byLabel( 'Undo' ).disabled ).toBe( true );
+        } );
+
+        it( 'should ignore a click that draws nothing', async () => {
+            await openEditor();
+            for ( const tool of [ 'Redact', 'Pen' ] ) {
+                await click( button( tool ) );
+                point( 'pointerdown', { x: 100, y: 100 } );
+                point( 'pointerup', { x: 100, y: 100 } );
             }
+            expect( byLabel( 'Undo' ).disabled ).toBe( true );
+        } );
+    } );
+
+    describe( 'changing', () => {
+        it( 'should move and resize only with Select, as one undo step each', async () => {
+            await openEditor( { item: { edits: [ REDACTION ] } } );
+            await click( button( 'Select' ) );
+            await drag( { x: 200, y: 200 }, { x: 220, y: 230 } );
+            await drag( { x: 420, y: 330 }, { x: 520, y: 430 } );
+            await waitForSave();
+            expect( ( await saved() ).edits[ 0 ].rect ).toEqual( { x: 120, y: 130, width: 400, height: 300 } );
+            await click( byLabel( 'Undo' ) );
+            await click( byLabel( 'Undo' ) );
+            expect( byLabel( 'Undo' ).disabled ).toBe( true );
+            await waitForSave();
+            expect( ( await saved() ).edits[ 0 ].rect ).toEqual( RECT );
         } );
 
-        it( 'should move and resize a redaction only with the select tool', () => {
-            setActiveTool( 'select' );
-            expect( state.visibleCanvas.classList.contains( 'selecting' ) ).toBe( true );
+        it( 'should change the style of a selected redaction and remove it', async () => {
+            await openEditor( { item: { edits: [ REDACTION ] } } );
+            expect( box().hidden ).toBe( true );
+            const event = point( 'contextmenu', { x: 200, y: 200 } );
+            expect( event.defaultPrevented ).toBe( true );
+            expect( box().hidden ).toBe( false );
+            await click( button( 'Style: Solid' ) );
+            await click( button( 'Mosaic', box() ) );
+            await waitForSave();
+            expect( ( await saved() ).edits[ 0 ].mode ).toBe( 'mosaic' );
+            expect( button( 'Style: Mosaic' ) ).toBeDefined();
 
-            drag( { x: 60, y: 50 }, { x: 70, y: 65 } );
-            expect( state.selectedEditId ).toBe( 'redaction-1' );
-            expect( state.edits[ 0 ].rect ).toEqual( { x: 30, y: 35, width: 100, height: 60 } );
-
-            drag( { x: 130, y: 95 }, { x: 150, y: 105 } );
-            expect( state.edits ).toHaveLength( 1 );
-            expect( state.edits[ 0 ].rect ).toEqual( { x: 30, y: 35, width: 120, height: 70 } );
-            expect( state.undoStack ).toHaveLength( 2 );
+            await click( byLabel( 'Remove redaction' ) );
+            expect( box().hidden ).toBe( true );
+            expect( document.activeElement ).toBe( button( 'Redact' ) );
+            await waitForSave();
+            expect( ( await saved() ).edits ).toEqual( [] );
         } );
 
-        it( 'should deselect without drawing when the select tool presses empty space', () => {
-            state.selectedEditId = 'redaction-1';
-            setActiveTool( 'select' );
-
-            drag( { x: 160, y: 160 }, { x: 190, y: 190 } );
-
-            expect( state.selectedEditId ).toBeNull();
-            expect( state.edits ).toHaveLength( 1 );
+        it( 'should offer no style for a highlight, and nothing on an empty spot', async () => {
+            await openEditor( { item: { edits: [ { ...REDACTION, tool: 'highlight', mode: null } ] } } );
+            expect( point( 'contextmenu', { x: 900, y: 900 } ).defaultPrevented ).toBe( false );
+            point( 'contextmenu', { x: 200, y: 200 } );
+            expect( button( 'Style' ).parentElement.hidden ).toBe( true );
+            expect( byLabel( 'Remove highlight' ) ).not.toBeNull();
         } );
 
-        it.each( [ [ 'right-click', { button: 2 } ], [ 'Ctrl+click', { ctrlKey: true } ] ] )(
-            'should not start a stroke on %s', ( name, overrides ) => {
-                setActiveTool( 'pen' );
-                drag( { x: 60, y: 50 }, { x: 90, y: 70 }, overrides );
+        it( 'should undo, redo and remove from the keyboard, but not while typing', async () => {
+            await openEditor();
+            await drag( { x: 100, y: 100 }, { x: 400, y: 300 } );
+            expect( ( await press( 'Backspace', {}, byLabel( 'Screenshot title' ) ) ).defaultPrevented ).toBe( false );
+            expect( box().hidden ).toBe( false );
 
-                expect( state.edits ).toHaveLength( 1 );
-                expect( state.edits[ 0 ].rect ).toEqual( REDACTION_RECT );
-                expect( state.undoStack ).toHaveLength( 0 );
-            }
-        );
+            await press( 'Backspace' );
+            expect( button( 'Reset' ).disabled ).toBe( true );
+            await press( 'z', { metaKey: true } );
+            expect( button( 'Reset' ).disabled ).toBe( false );
+            await press( 'z', { metaKey: true, shiftKey: true } );
+            expect( button( 'Reset' ).disabled ).toBe( true );
+            await press( 'z', { ctrlKey: true } );
+            await press( 'y', { ctrlKey: true } );
+            expect( button( 'Reset' ).disabled ).toBe( true );
+        } );
+
+        it( 'should reset everything, and undo that', async () => {
+            await openEditor( { item: { edits: [ REDACTION ] } } );
+            await click( button( 'Reset' ) );
+            await waitForSave();
+            expect( ( await saved() ).edits ).toEqual( [] );
+            await click( byLabel( 'Undo' ) );
+            await waitForSave();
+            expect( ( await saved() ).edits ).toEqual( [ REDACTION ] );
+        } );
+
+        it( 'should keep 100 undo steps', async () => {
+            await openEditor();
+            for ( let step = 0; step < 105; step++ ) await drag( { x: 100, y: 100 }, { x: 400, y: 300 } );
+            let count = 0;
+            for ( ; !byLabel( 'Undo' ).disabled; count++ ) await click( byLabel( 'Undo' ) );
+            expect( count ).toBe( 100 );
+        } );
+    } );
+
+    describe( 'saving', () => {
+        it( 'should save the picture together with the edits', async () => {
+            await openEditor();
+            await drag( { x: 100, y: 100 }, { x: 400, y: 300 } );
+            expect( status() ).toBe( 'Saving\u2026' );
+            await waitForSave();
+            expect( status() ).toBe( 'Saved' );
+            expect( ( await saved() ).isThumbnailCurrent ).toBe( true );
+        } );
+
+        it( 'should save a cleaned-up title, and put it back on Escape', async () => {
+            await openEditor();
+            const title = byLabel( 'Screenshot title' );
+            title.value = '  New   name ';
+            title.dispatchEvent( new Event( 'change' ) );
+            await waitForSave();
+            expect( [ title.value, ( await saved() ).title, document.title ] ).toEqual( [ 'New name', 'New name', 'New name - Infinity Gauntlet' ] );
+            title.value = 'Oops';
+            await press( 'Escape', {}, title );
+            expect( title.value ).toBe( 'New name' );
+        } );
+
+        it( 'should say when it could not save, warn before closing, and recover', async () => {
+            await openEditor();
+            const { updateScreenshotLibraryItem } = store;
+            store.updateScreenshotLibraryItem = async () => { throw new Error( 'Disk full' ); };
+            await drag( { x: 100, y: 100 }, { x: 400, y: 300 } );
+            await waitForSave();
+            expect( [ status(), problem() ] ).toEqual( [ 'Not saved', 'Couldn\u2019t save your changes. Disk full' ] );
+
+            store.updateScreenshotLibraryItem = updateScreenshotLibraryItem;
+            const closing = new Event( 'beforeunload', { cancelable: true } );
+            window.dispatchEvent( closing );
+            expect( closing.defaultPrevented ).toBe( true );
+            await settle();
+            expect( [ status(), problem() ] ).toEqual( [ 'Saved', '' ] );
+            const closingAgain = new Event( 'beforeunload', { cancelable: true } );
+            window.dispatchEvent( closingAgain );
+            expect( closingAgain.defaultPrevented ).toBe( false );
+        } );
+
+        it( 'should explain that a screenshot deleted elsewhere cannot be saved', async () => {
+            await openEditor();
+            await store.deleteScreenshotLibraryItem( 'shot' );
+            await drag( { x: 100, y: 100 }, { x: 400, y: 300 } );
+            await waitForSave();
+            expect( problem() ).toContain( 'deleted in another tab' );
+        } );
+    } );
+
+    describe( 'leaving', () => {
+        const others = [ { id: 'new', title: 'New', createdAt: Date.UTC( 2026, 5, 1 ) }, { id: 'old', title: 'Old', createdAt: 5 } ];
+
+        it( 'should save before going back to the library', async () => {
+            await openEditor();
+            const back = document.querySelector( '.ebar a' );
+            expect( back.getAttribute( 'href' ) ).toBe( LIBRARY );
+            await drag( { x: 100, y: 100 }, { x: 400, y: 300 } );
+            await click( back );
+            expect( navigation.goTo ).toHaveBeenCalledWith( LIBRARY );
+            expect( ( await saved() ).edits ).toHaveLength( 1 );
+        } );
+
+        it( 'should go to the newer and older screenshot by capture time', async () => {
+            await openEditor( { others } );
+            await drag( { x: 100, y: 100 }, { x: 400, y: 300 } );
+            await click( byLabel( 'Newer screenshot' ) );
+            await click( byLabel( 'Older screenshot' ) );
+            expect( navigation.goTo.mock.calls.map( ( [ address ] ) => address.split( '=' )[ 1 ] ) ).toEqual( [ 'new', 'old' ] );
+            expect( ( await saved() ).edits ).toHaveLength( 1 );
+        } );
+
+        it( 'should delete only after asking, then return to the library', async () => {
+            await openEditor();
+            window.confirm.mockReturnValueOnce( false );
+            await click( byLabel( 'Delete screenshot' ) );
+            expect( await saved() ).not.toBeNull();
+            await drag( { x: 100, y: 100 }, { x: 400, y: 300 } );
+            await click( byLabel( 'Delete screenshot' ) );
+            await waitForSave();
+            expect( await saved() ).toBeNull();
+            expect( navigation.replaceWith ).toHaveBeenCalledWith( LIBRARY );
+        } );
+    } );
+
+    describe( 'copying and exporting', () => {
+        it( 'should copy the edited picture at full size', async () => {
+            const write = jest.fn().mockResolvedValue();
+            Object.defineProperty( navigator, 'clipboard', { configurable: true, value: { write } } );
+            globalThis.ClipboardItem = jest.fn( function( parts ) { this.parts = parts; } );
+            await openEditor( { item: { edits: [ REDACTION ] } } );
+            await click( button( 'Copy' ) );
+            const blob = await write.mock.calls[ 0 ][ 0 ][ 0 ].parts[ 'image/png' ];
+            expect( blob.size ).toBe( '1000x2000'.length );
+            expect( button( 'Copied' ) ).toBeDefined();
+            await jest.advanceTimersByTimeAsync( 2000 );
+            expect( button( 'Copied' ) ).toBeUndefined();
+            expect( chrome.downloads.download ).not.toHaveBeenCalled();
+        } );
+
+        it( 'should say when the browser cannot copy images', async () => {
+            await openEditor();
+            await click( button( 'Copy' ) );
+            expect( problem() ).toContain( 'can\u2019t copy images' );
+        } );
+
+        it( 'should export with the capture time and the title as it is now', async () => {
+            await openEditor( { item: { edits: [ REDACTION ] } } );
+            const title = byLabel( 'Screenshot title' );
+            title.value = 'Final';
+            title.dispatchEvent( new Event( 'change' ) );
+            await click( button( 'Export' ) );
+            await click( byLabel( 'More export options' ) );
+            window.confirm.mockReturnValueOnce( false );
+            await click( button( 'Original image' ) );
+            expect( window.confirm ).toHaveBeenCalledWith( expect.stringContaining( 'shows everything you covered' ) );
+            await click( byLabel( 'More export options' ) );
+            await click( button( 'Original image' ) );
+            expect( chrome.downloads.download.mock.calls.map( ( [ { filename } ] ) => filename ) )
+                .toEqual( [ '[2026-01-02 09.00.00 AM] Final.png', '[2026-01-02 09.00.00 AM] Final - original.png' ] );
+            expect( URL.createObjectURL.mock.calls[ 1 ][ 0 ] ).toBe( ORIGINAL );
+        } );
     } );
 } );

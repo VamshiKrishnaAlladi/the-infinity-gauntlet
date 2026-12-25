@@ -81,7 +81,7 @@ export function createProblemLine( id ) {
             clear();
             return true;
         } catch ( error ) {
-            console.error( `Main page: ${failureText}`, error );
+            console.error( `Infinity Gauntlet: ${failureText}`, error );
             show( `${failureText} ${error.message}` );
             return false;
         }

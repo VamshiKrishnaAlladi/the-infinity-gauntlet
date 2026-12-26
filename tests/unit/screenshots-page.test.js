@@ -1,5 +1,6 @@
 const { BODY, createExtension, settle } = require( '../helpers/main-page' );
 const { installCanvas } = require( '../helpers/canvas' );
+const { getHiddenFocusable } = require( '../helpers/hidden-focus' );
 
 const PICTURE = new Blob( [ 'picture' ], { type: 'image/png' } );
 const COVERED = [ { id: 'e1', kind: 'rect', tool: 'redact', mode: 'solid', rect: { x: 0, y: 0, width: 9, height: 9 } } ];
@@ -73,6 +74,8 @@ describe( 'Screenshots page', () => {
         chrome.downloads.download.mockResolvedValue( 1 );
     } );
 
+    afterEach( () => expect( getHiddenFocusable() ).toEqual( [] ) );
+
     afterEach( () => {
         store.__clearMemoryScreenshotLibrary();
         for ( const [ target, eventName, listener ] of addedListeners ) target.removeEventListener( eventName, listener );
@@ -114,6 +117,13 @@ describe( 'Screenshots page', () => {
             const link = cards()[ 0 ].querySelector( '.meta a' );
             expect( link.getAttribute( 'href' ) ).toBe( 'chrome-extension://test/src/screenshot-review.html?id=b' );
             expect( link.hasAttribute( 'target' ) ).toBe( false );
+        } );
+
+        it( 'should give each screenshot one link, named by its title', async () => {
+            await openPage( { items: THREE } );
+            expect( cards().map( card => [ ...card.querySelectorAll( 'a' ) ].map( link => link.textContent ) ) )
+                .toEqual( [ [ 'Map' ], [ 'Alps' ], [ 'Budget' ] ] );
+            expect( cards().every( card => card.querySelector( '.pic img' ).alt === '' ) ).toBe( true );
         } );
 
         it( 'should sort, and search titles and sites', async () => {

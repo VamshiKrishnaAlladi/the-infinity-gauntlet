@@ -93,8 +93,7 @@ function createCard( item, { createPicture, actions } ) {
     const card = createElement( 'li', {
         className: 'shot',
         children: [
-            // The title is the same link, so screen readers and the Tab key skip this one.
-            createElement( 'a', { attributes: { href, tabindex: '-1', 'aria-hidden': 'true' }, children: [ createPicture( item ) ] } ),
+            createPicture( item ),
             createElement( 'div', {
                 className: 'meta',
                 children: [

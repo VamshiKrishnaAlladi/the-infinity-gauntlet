@@ -1,4 +1,5 @@
 const { openBlockedPage, settle } = require( '../helpers/blocked-page' );
+const { getHiddenFocusable } = require( '../helpers/hidden-focus' );
 
 const ADDRESS = 'https://www.reddit.com/r/mechanicalkeyboards/';
 const SEARCH = `?url=${encodeURIComponent( ADDRESS )}`;
@@ -33,6 +34,8 @@ describe( 'Blocked page', () => {
         jest.spyOn( console, 'error' ).mockImplementation( () => { } );
         setVisibility( 'visible' );
     } );
+
+    afterEach( () => expect( getHiddenFocusable() ).toEqual( [] ) );
 
     afterEach( () => {
         jest.useRealTimers();

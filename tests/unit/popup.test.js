@@ -1,3 +1,4 @@
+const { getHiddenFocusable } = require( '../helpers/hidden-focus' );
 const fs = require( 'fs' );
 const path = require( 'path' );
 
@@ -78,6 +79,8 @@ describe( 'Popup', () => {
         chrome.tabs.query.mockImplementation( async () => [ tab ] );
         chrome.scripting.executeScript.mockResolvedValue( [ { result: true } ] );
     } );
+
+    afterEach( () => expect( getHiddenFocusable() ).toEqual( [] ) );
 
     afterEach( () => {
         jest.useRealTimers();

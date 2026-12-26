@@ -3,6 +3,7 @@ jest.mock( '../../src/editor/navigation', () => ( { goTo: jest.fn(), replaceWith
 const fs = require( 'fs' );
 const path = require( 'path' );
 const { installCanvas } = require( '../helpers/canvas' );
+const { getHiddenFocusable } = require( '../helpers/hidden-focus' );
 
 const BODY = fs.readFileSync( path.join( __dirname, '../../src/screenshot-review.html' ), 'utf8' )
     .match( /<body>([\s\S]*)<\/body>/ )[ 1 ]
@@ -94,6 +95,8 @@ describe( 'Screenshot editor', () => {
         window.confirm = jest.fn( () => true );
         chrome.downloads.download.mockResolvedValue( 1 );
     } );
+
+    afterEach( () => expect( getHiddenFocusable() ).toEqual( [] ) );
 
     afterEach( () => {
         store.__clearMemoryScreenshotLibrary();

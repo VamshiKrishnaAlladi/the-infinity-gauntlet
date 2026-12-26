@@ -1,5 +1,6 @@
 const { BODY, createExtension, settle } = require( '../helpers/main-page' );
 const { installCanvas } = require( '../helpers/canvas' );
+const { getHiddenFocusable } = require( '../helpers/hidden-focus' );
 
 const minutes = count => count * 60000;
 const allow = ( entry, remainingMs ) => (
@@ -69,6 +70,8 @@ describe( 'Main page', () => {
         URL.createObjectURL = jest.fn( () => 'blob:picture' );
         URL.revokeObjectURL = jest.fn();
     } );
+
+    afterEach( () => expect( getHiddenFocusable() ).toEqual( [] ) );
 
     afterEach( () => {
         for ( const [ target, type, listener ] of addedListeners ) target.removeEventListener( type, listener );

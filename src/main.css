@@ -446,6 +446,18 @@ main {
     text-decoration: none;
 }
 
+/* The title's link also covers the picture above it, so a card has one link and not two. */
+.library .shot {
+    position: relative;
+}
+
+.meta a::after {
+    content: '';
+    position: absolute;
+    inset: 0 0 auto;
+    aspect-ratio: 16 / 10;
+}
+
 .meta .menu {
     width: 200px;
 }

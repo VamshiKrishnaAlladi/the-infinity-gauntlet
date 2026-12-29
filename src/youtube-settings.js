@@ -13,12 +13,14 @@
     const HIDE_SHORTS_KEY = 'youtubeHideShorts';
     const HIDE_OTHER_SHORTS_KEY = 'youtubeHideShortsElsewhere';
     const MINI_PLAYER_KEY = 'youtubeMiniPlayer';
+    const LINKEDIN_MINI_PLAYER_KEY = 'linkedinLearningMiniPlayer';
     // In Chrome local storage, because a place on one computer's screen means nothing on another's.
     const MINI_PLAYER_LAYOUT_KEY = 'miniPlayerLayout';
     const DEFAULT_SETTINGS = {
         [ HIDE_SHORTS_KEY ]: true,
         [ HIDE_OTHER_SHORTS_KEY ]: false,
-        [ MINI_PLAYER_KEY ]: true
+        [ MINI_PLAYER_KEY ]: true,
+        [ LINKEDIN_MINI_PLAYER_KEY ]: true
     };
 
     function isFeatureEnabled( settings, key ) {
@@ -62,6 +64,7 @@
         HIDE_OTHER_SHORTS_KEY,
         DEFAULT_SETTINGS,
         MINI_PLAYER_KEY,
+        LINKEDIN_MINI_PLAYER_KEY,
         MINI_PLAYER_LAYOUT_KEY,
         isFeatureEnabled,
         watchFeature

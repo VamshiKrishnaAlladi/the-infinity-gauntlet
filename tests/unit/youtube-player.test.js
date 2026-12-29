@@ -1,7 +1,8 @@
 const fs = require('fs');
 const path = require('path');
 require('../../src/youtube-settings');
-const source = fs.readFileSync(path.join(__dirname, '../../src/youtube-player.js'), 'utf8');
+const source = ['mini-player.js', 'youtube-player.js']
+    .map(file => fs.readFileSync(path.join(__dirname, '../../src', file), 'utf8')).join('\n');
 
 describe.each(['YouTube', 'YouTube Music'])('%s mini player', service => {
     const isMusic = service === 'YouTube Music';
@@ -50,7 +51,7 @@ describe.each(['YouTube', 'YouTube Music'])('%s mini player', service => {
         });
         window.eval(source);
         await flush();
-        launcher = document.getElementById('infinity-youtube-popout');
+        launcher = document.getElementById('infinity-mini-player-button');
     });
 
     afterEach(() => {
@@ -64,18 +65,18 @@ describe.each(['YouTube', 'YouTube Music'])('%s mini player', service => {
 
     it('adds one launcher and reattaches when YouTube replaces its controls', () => {
         refresh();
-        expect(document.querySelectorAll('#infinity-youtube-popout')).toHaveLength(1);
+        expect(document.querySelectorAll('#infinity-mini-player-button')).toHaveLength(1);
         document.querySelector('.ytp-right-controls').innerHTML = '';
         refresh();
-        expect(document.querySelectorAll('#infinity-youtube-popout')).toHaveLength(1);
+        expect(document.querySelectorAll('#infinity-mini-player-button')).toHaveLength(1);
     });
 
     it('removes the launcher when switched off and adds it back when switched on', () => {
         setMiniPlayer(false);
-        expect(document.getElementById('infinity-youtube-popout')).toBeNull();
+        expect(document.getElementById('infinity-mini-player-button')).toBeNull();
         expect(disconnect).toHaveBeenCalledTimes(1);
         setMiniPlayer(true);
-        expect(document.querySelectorAll('#infinity-youtube-popout')).toHaveLength(1);
+        expect(document.querySelectorAll('#infinity-mini-player-button')).toHaveLength(1);
     });
 
     it('stays off on load when it was switched off', async () => {
@@ -83,7 +84,7 @@ describe.each(['YouTube', 'YouTube Music'])('%s mini player', service => {
         chrome.storage.sync.get.mockResolvedValue({ youtubeMiniPlayer: false });
         window.eval(source);
         await flush();
-        expect(document.getElementById('infinity-youtube-popout')).toBeNull();
+        expect(document.getElementById('infinity-mini-player-button')).toBeNull();
     });
 
     it('returns the video when switched off with the mini player open', async () => {

@@ -395,6 +395,23 @@ describe( 'Main page', () => {
             expect( extension.state.synced ).toEqual( { youtubeMiniPlayer: false, youtubeHideShortsElsewhere: true } );
         } );
 
+        it( 'should switch the LinkedIn Learning button by itself', async () => {
+            await openMainPage( { hash: '#/youtube' } );
+            expect( named( 'Show it on LinkedIn Learning' ).checked ).toBe( true );
+            await change( named( 'Show it on LinkedIn Learning' ) );
+            expect( extension.state.synced ).toEqual( { linkedinLearningMiniPlayer: false } );
+        } );
+
+        it.each( [
+            [ {}, 'on' ],
+            [ { linkedinLearningMiniPlayer: false }, 'only on YouTube' ],
+            [ { youtubeMiniPlayer: false }, 'only on LinkedIn Learning' ],
+            [ { youtubeMiniPlayer: false, linkedinLearningMiniPlayer: false }, 'off' ]
+        ] )( 'should say on Overview where the mini player button is with %j', async ( synced, place ) => {
+            await openMainPage( { hash: '#/overview', synced } );
+            expect( document.body.textContent ).toMatch( new RegExp( `mini player button ${place}(?! only)` ) );
+        } );
+
         it( 'should offer to reset the mini player\u2019s size and position only when one is saved', async () => {
             const local = { miniPlayerLayout: { left: 10, top: 20, width: 500, height: 300 } };
             await openMainPage( { hash: '#/youtube', local } );

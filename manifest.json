@@ -30,7 +30,18 @@
         },
         {
             "matches": ["https://www.youtube.com/*", "https://music.youtube.com/*"],
-            "js": ["src/utils/tool-state.js", "src/youtube-settings.js", "src/youtube-player.js"],
+            "js": ["src/utils/tool-state.js", "src/youtube-settings.js", "src/mini-player.js", "src/youtube-player.js"],
+            "run_at": "document_idle"
+        },
+        {
+            "matches": ["https://www.linkedin.com/learning/*"],
+            "js": ["src/utils/tool-state.js", "src/youtube-settings.js", "src/mini-player.js", "src/linkedin-player.js"],
+            "run_at": "document_idle"
+        },
+        {
+            "matches": ["https://www.linkedin.com/learning/*"],
+            "js": ["src/linkedin-captions.js"],
+            "world": "MAIN",
             "run_at": "document_idle"
         },
         {

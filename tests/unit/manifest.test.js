@@ -52,14 +52,20 @@ describe( 'Extension Manifest', () => {
             } )
         ] ) );
     } );
-    it( 'should load the mini player only on YouTube and YouTube Music', () => {
-        const entry = manifest.content_scripts.find( script =>
-            script.js.includes( 'src/youtube-player.js' )
-        );
-        expect( entry ).toEqual( {
-            matches: [ 'https://www.youtube.com/*', 'https://music.youtube.com/*' ],
-            js: [ 'src/utils/tool-state.js', 'src/youtube-settings.js', 'src/youtube-player.js' ],
-            run_at: 'document_idle'
-        } );
+    it( 'should load the mini player only on YouTube, YouTube Music and LinkedIn Learning', () => {
+        const entries = manifest.content_scripts.filter( script => script.js.includes( 'src/mini-player.js' ) );
+        const shared = [ 'src/utils/tool-state.js', 'src/youtube-settings.js', 'src/mini-player.js' ];
+        expect( entries ).toEqual( [
+            {
+                matches: [ 'https://www.youtube.com/*', 'https://music.youtube.com/*' ],
+                js: [ ...shared, 'src/youtube-player.js' ],
+                run_at: 'document_idle'
+            },
+            {
+                matches: [ 'https://www.linkedin.com/learning/*' ],
+                js: [ ...shared, 'src/linkedin-player.js' ],
+                run_at: 'document_idle'
+            }
+        ] );
     } );
 } );

@@ -1,12 +1,13 @@
-# YouTube and YouTube Music mini player
+# Mini player for YouTube, YouTube Music and LinkedIn Learning
 
 Click the popout icon in the video's right-hand controls to open a 400 × 225,
 resizable, always-on-top player. On YouTube Music, the popout icon appears in the bottom playback bar.
+On LinkedIn Learning, it is beside the full screen button.
 Keep the source tab open. Songs show their current artwork; music videos retain
-the video view. Both use the same hover controls and keyboard shortcuts.
+the video view. All three use the same hover controls and keyboard shortcuts.
 
 Hover over the mini player or tab into it to reveal play/pause, mute, the timeline,
-and return-to-YouTube controls in a floating overlay on the video. Left/Right arrow
+and return-to-page controls in a floating overlay on the video. Left/Right arrow
 keys and the left/right overlay buttons rewind/advance 10 seconds. Holding either
 increases the total seek from the starting position to 20s, 30s, 1m, and 3m at
 750ms intervals, then stops at 3m until released. Space or K toggles playback,
@@ -18,10 +19,22 @@ YouTube Music browsing keeps the popout open, with artwork refreshed as tracks
 change. If Music replaces its media element, the popout closes safely; reopen it
 from the playback bar.
 
+## LinkedIn Learning
+
+LinkedIn Learning plays lessons with Video.js. The next lesson carries on in the open
+window, whether the page loads it into the same video or makes a new player. When no
+video follows within 10 seconds, such as at a quiz, the window closes. Browsers only
+open it on a click, so press the icon again after the quiz. Loading another page closes it too.
+
+The page's captions show in the window while they are on. Video.js draws them beside the
+video, so `src/linkedin-player.js` copies the text. Video.js also stops moving captions on
+once its video has changed windows, so `src/linkedin-captions.js` does that, in the page's
+own world because only that can reach the Video.js player.
+
 ## Size and position
 
 The mini player opens the way it was last left, for every video, tab and restart.
-YouTube and YouTube Music share one layout. "Reset" on the extension's YouTube page
+YouTube, YouTube Music and LinkedIn Learning share one layout. "Reset" on the extension's YouTube page
 goes back to the default size, in the place the browser picks.
 
 - The layout is `miniPlayerLayout` in Chrome local storage, so it stays on one computer.
@@ -37,13 +50,15 @@ goes back to the default size, in the place the browser picks.
 ## Switching it off
 
 The button is on by default. Turn it off on the extension's YouTube page, or under
-Options in the popup on YouTube: open tabs lose the icon without a reload, and an
+Options in the popup on YouTube. LinkedIn Learning has its own switch on that page, and
+switching off the whole YouTube tool switches off both. Open tabs lose the icon without a reload, and an
 open mini player closes and returns its video.
 
 Browsers without Document Picture-in-Picture use native video picture-in-picture
 with browser-provided controls instead. The browser owns the popout title bar.
 
-Unit tests in `tests/unit/youtube-player.test.js` cover opening, playback controls,
-returning the video, navigation, retries and the fallback. Check it on the real site
-after YouTube changes its player, because the button and the video are found by
-YouTube's own class names.
+`src/mini-player.js` is the shared player. `src/youtube-player.js` and
+`src/linkedin-player.js` say where each site keeps its video and controls, and what
+happens when its page changes. Check the real site after it changes its player, because
+the button and the video are found by the site's own class names. The signed-in LinkedIn
+Learning page was only tested on a copy built with Video.js.

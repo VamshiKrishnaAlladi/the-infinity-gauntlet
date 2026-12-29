@@ -136,7 +136,7 @@ Two separate switches, both done with CSS in `src/youtube-shorts.js`. `youtubeHi
 
 ### Mini Player
 
-A button in YouTube's player that moves the video to a small window on top. The `youtubeMiniPlayer` switch is on when missing. Its last size and position are `miniPlayerLayout` in Chrome local storage, shared by every video. See `docs/youtube-mini-player.md`.
+A button in the player on YouTube, YouTube Music and LinkedIn Learning that moves the video to a small window on top. The `youtubeMiniPlayer` and `linkedinLearningMiniPlayer` switches are on when missing. Its last size and position are `miniPlayerLayout` in Chrome local storage, shared by every video. See `docs/mini-player.md`.
 
 ## Flagged Ambiguities
 

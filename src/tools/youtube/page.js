@@ -5,7 +5,10 @@ import { createElement } from '../../ui/elements.js';
 import { createColumns, createProblemLine, createSection, createSettingRow, createSwitch } from '../../ui/page-parts.js';
 import { readSettings, saveSettings, watchStorage } from '../../utils/settings-store.js';
 
-const { HIDE_SHORTS_KEY, HIDE_OTHER_SHORTS_KEY, MINI_PLAYER_KEY, MINI_PLAYER_LAYOUT_KEY, DEFAULT_SETTINGS, isFeatureEnabled } = globalThis.InfinityGauntletYouTube;
+const {
+    HIDE_SHORTS_KEY, HIDE_OTHER_SHORTS_KEY, MINI_PLAYER_KEY, LINKEDIN_MINI_PLAYER_KEY, MINI_PLAYER_LAYOUT_KEY, DEFAULT_SETTINGS,
+    isFeatureEnabled
+} = globalThis.InfinityGauntletYouTube;
 const SECTIONS = [
     {
         title: 'Shorts',
@@ -20,11 +23,18 @@ const SECTIONS = [
     },
     {
         title: 'Mini player',
-        settings: [ {
-            key: MINI_PLAYER_KEY,
-            title: 'Show the mini player button',
-            description: 'Adds a button to the player that opens the video in a small window on top.'
-        } ]
+        settings: [
+            {
+                key: MINI_PLAYER_KEY,
+                title: 'Show the mini player button',
+                description: 'On YouTube and YouTube Music. Opens the video in a small window on top.'
+            },
+            {
+                key: LINKEDIN_MINI_PLAYER_KEY,
+                title: 'Show it on LinkedIn Learning',
+                description: 'The same button, for course videos.'
+            }
+        ]
     }
 ];
 
@@ -34,10 +44,15 @@ function describeShorts( settings ) {
     return isHiddenOnHome ? 'hidden on Home' : 'shown';
 }
 
+function describeMiniPlayer( settings ) {
+    const isOnYouTube = isFeatureEnabled( settings, MINI_PLAYER_KEY );
+    if ( isOnYouTube === isFeatureEnabled( settings, LINKEDIN_MINI_PLAYER_KEY ) ) return isOnYouTube ? 'on' : 'off';
+    return isOnYouTube ? 'only on YouTube' : 'only on LinkedIn Learning';
+}
+
 export async function describeStatus() {
     const settings = await readSettings( DEFAULT_SETTINGS );
-    const miniPlayer = isFeatureEnabled( settings, MINI_PLAYER_KEY ) ? 'on' : 'off';
-    return `Shorts ${describeShorts( settings )}, mini player button ${miniPlayer}`;
+    return `Shorts ${describeShorts( settings )}, mini player button ${describeMiniPlayer( settings )}`;
 }
 
 function createSettingsSection( { title: sectionTitle, settings: sectionSettings }, settings ) {

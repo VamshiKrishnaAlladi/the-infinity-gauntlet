@@ -7,7 +7,7 @@ A browser extension with a few everyday tools for Chrome, Brave and other Chromi
 | **Blocking** | Blocks a whole site, a section of it, or one exact page. Getting past a block takes a wait, and lasts 5, 15 or 60 minutes. |
 | **Appearance** | Dark mode for websites: always, on a schedule, or set for one site. |
 | **Screenshots** | Captures a full page or the visible area, keeps it in a library, and lets you redact, highlight and draw before you copy or export it. |
-| **YouTube** | Hides Shorts on Home, and everywhere else if you want, and adds a mini player button. |
+| **YouTube** | Hides Shorts on Home, and everywhere else if you want, and adds a mini player button there and on LinkedIn Learning. |
 
 ## Install
 
@@ -54,7 +54,7 @@ Solid is the safest redaction. Text under Mosaic or Blur may still be readable. 
 
 | Permission | Used for |
 |---|---|
-| Access to all websites, `scripting`, `activeTab` | Dark mode, captures and the YouTube changes |
+| Access to all websites, `scripting`, `activeTab` | Dark mode, captures, the YouTube changes and the mini player |
 | `webNavigation`, `tabs` | Noticing when a blocked page opens |
 | `alarms` | Ending temporary access on time |
 | `storage` | Settings |

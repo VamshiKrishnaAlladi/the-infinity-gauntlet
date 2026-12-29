@@ -60,13 +60,18 @@ export const youtube = {
     stone: 'red',
     shapes: '<path class="solid" d="M7 4.500v15L20 12z"/>',
     page: 'src/main.html#/youtube',
-    description: 'Changes for youtube.com and music.youtube.com.',
+    description: 'Changes for YouTube and YouTube Music, and the mini player on LinkedIn Learning.',
     contentScripts: [
         { matches: [ 'https://www.youtube.com/*' ], js: [ ...SHARED_SCRIPTS, 'src/youtube-shorts.js' ] },
         {
             matches: [ 'https://www.youtube.com/*', 'https://music.youtube.com/*' ],
-            js: [ ...SHARED_SCRIPTS, 'src/youtube-player.js' ]
-        }
+            js: [ ...SHARED_SCRIPTS, 'src/mini-player.js', 'src/youtube-player.js' ]
+        },
+        {
+            matches: [ 'https://www.linkedin.com/learning/*' ],
+            js: [ ...SHARED_SCRIPTS, 'src/mini-player.js', 'src/linkedin-player.js' ]
+        },
+        { matches: [ 'https://www.linkedin.com/learning/*' ], js: [ 'src/linkedin-captions.js' ] }
     ],
     isAvailable: context => context.kind === 'browser' || YOUTUBE_HOSTNAMES.includes( context.hostname ),
     mountPopupRow,

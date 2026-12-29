@@ -429,6 +429,11 @@
     }
 
     chrome.runtime.onMessage.addListener( ( message, sender, sendResponse ) => {
+        if ( message?.type === 'readMainScreen' ) {
+            const { availLeft: left, availTop: top, availWidth: width, availHeight: height } = window.screen;
+            sendResponse( { left, top, width, height } );
+            return false;
+        }
         if ( message?.type !== 'stitchScreenshotTiles' ) return false;
 
         stitchScreenshotTiles( message.payload )

@@ -11,7 +11,7 @@ describe.each(['YouTube', 'YouTube Music'])('%s mini player', service => {
     let observe;
     let refresh;
     let disconnect;
-    const flush = async () => { await Promise.resolve(); await Promise.resolve(); };
+    const flush = async () => { for (let turn = 0; turn < 8; turn += 1) await Promise.resolve(); };
     const setMiniPlayer = newValue => {
         for (const [listener] of chrome.storage.onChanged.addListener.mock.calls) {
             listener({ youtubeMiniPlayer: { newValue } }, 'sync');
@@ -43,6 +43,7 @@ describe.each(['YouTube', 'YouTube Music'])('%s mini player', service => {
         window.documentPictureInPicture = { requestWindow: jest.fn().mockResolvedValue(pip) };
         disconnect = jest.fn();
         chrome.storage.sync.get.mockResolvedValue({});
+        chrome.storage.local.get.mockResolvedValue({});
         observe = jest.spyOn(window, 'MutationObserver').mockImplementation(callback => {
             refresh = callback;
             return { observe: jest.fn(), disconnect };
@@ -102,6 +103,28 @@ describe.each(['YouTube', 'YouTube Music'])('%s mini player', service => {
         expect(pip.close).toHaveBeenCalledTimes(1);
         expect(pip.document.querySelector('video')).toBeNull();
         expect(document.querySelector('#movie_player video')).toBe(video);
+    });
+
+    it.each([
+        ['at the default place when none was saved', {}, true],
+        ['near the saved place, then lets the worker put it exactly there', { miniPlayerLayout: { left: 1, top: 2, width: 3, height: 4 } }, false]
+    ])('opens %s', async (_, stored, preferInitialWindowPlacement) => {
+        chrome.storage.local.get.mockResolvedValue(stored);
+        launcher.click();
+        await flush();
+        expect(window.documentPictureInPicture.requestWindow).toHaveBeenCalledWith({ width: 400, height: 225, preferInitialWindowPlacement });
+        expect(chrome.runtime.sendMessage.mock.calls).toEqual([[{ type: 'placeMiniPlayer' }]]);
+    });
+
+    it('still opens when the extension was reloaded and can no longer be asked', async () => {
+        const log = jest.spyOn(console, 'error').mockImplementation(() => {});
+        chrome.storage.local.get.mockRejectedValue(new Error('Extension context invalidated.'));
+        chrome.runtime.sendMessage.mockImplementationOnce(() => { throw new Error('Extension context invalidated.'); });
+        launcher.click();
+        await flush();
+        expect(pip.document.querySelector('video')).toBe(video);
+        expect(pip.close).not.toHaveBeenCalled();
+        log.mockRestore();
     });
 
     it('moves the same video and restores its placement, styles, controls and playback', async () => {

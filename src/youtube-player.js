@@ -1,7 +1,7 @@
 (() => {
     'use strict';
 
-    const { MINI_PLAYER_KEY, watchFeature } = globalThis.InfinityGauntletYouTube;
+    const { MINI_PLAYER_KEY, MINI_PLAYER_LAYOUT_KEY, watchFeature } = globalThis.InfinityGauntletYouTube;
     const BUTTON_ID = 'infinity-youtube-popout';
     const isMusic = location.hostname === 'music.youtube.com' || Boolean(document.querySelector('ytmusic-player-bar'));
     const serviceName = isMusic ? 'YouTube Music' : 'YouTube';
@@ -41,6 +41,24 @@
         return `${hours ? `${hours}:` : ''}${String(Math.floor(total / 60) % 60).padStart(hours ? 2 : 1, '0')}:${String(total % 60).padStart(2, '0')}`;
     }
 
+    // Without a saved place, the browser would still reuse the last one from this tab, even after a reset.
+    async function hasSavedPlace() {
+        try {
+            return Boolean((await chrome.storage.local.get([MINI_PLAYER_LAYOUT_KEY]))[MINI_PLAYER_LAYOUT_KEY]);
+        } catch {
+            return true;
+        }
+    }
+
+    // The page can't move the window, so the service worker does.
+    async function restorePlace() {
+        try {
+            await chrome.runtime.sendMessage({ type: 'placeMiniPlayer' });
+        } catch (error) {
+            console.error('Infinity Gauntlet: Could not restore the mini player\u2019s place:', error);
+        }
+    }
+
     async function openPlayer(launcher) {
         if (popout && !popout.closed) {
             popout.focus();
@@ -58,7 +76,11 @@
                 await video.requestPictureInPicture();
                 return;
             }
-            popout = await window.documentPictureInPicture.requestWindow({ width: 400, height: 225 });
+            popout = await window.documentPictureInPicture.requestWindow({
+                width: 400,
+                height: 225,
+                preferInitialWindowPlacement: !await hasSavedPlace()
+            });
             // Navigation can replace the source player, or the feature can be switched off, while the browser opens the window.
             if (!video.isConnected || !enabled) {
                 popout.close();
@@ -66,6 +88,7 @@
                 return;
             }
             mountPlayer(popout, video, launcher);
+            restorePlace();
             launcher.title = 'Focus mini player';
             launcher.setAttribute('aria-label', launcher.title);
         } catch (error) {

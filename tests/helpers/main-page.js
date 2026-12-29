@@ -32,6 +32,10 @@ function createExtension( { synced = {}, local = {}, allowances = [] } = {} ) {
     } );
     chrome.storage.local.get.mockImplementation( async keys => pick( local, keys ) );
     chrome.storage.local.set.mockImplementation( async changes => write( local, 'local', changes ) );
+    chrome.storage.local.remove.mockImplementation( async key => {
+        delete local[ key ];
+        emit( { [ key ]: {} }, 'local' );
+    } );
     chrome.runtime.sendMessage.mockImplementation( async ( { type, url, key } ) => {
         if ( state.failures[ type ] ) return { success: false, error: state.failures[ type ] };
         const urls = synced.blockedUrls || [];

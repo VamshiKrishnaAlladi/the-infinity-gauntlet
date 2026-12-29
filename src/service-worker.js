@@ -1,6 +1,6 @@
 const STORAGE_KEY = 'blockedUrls';
 const INTERNAL_URL_PREFIXES = [ 'chrome://', 'chrome-extension://', 'about:' ];
-const SCREENSHOT_OFFSCREEN_URL = 'src/screenshot-stitcher.html';
+const OFFSCREEN_URL = 'src/screenshot-stitcher.html';
 const SCREENSHOT_CAPTURE_DELAY_MS = 700;
 const SCREENSHOT_TILE_OVERLAP_PX = 600;
 const MAX_SCREENSHOT_DIMENSION = 32767;
@@ -86,6 +86,17 @@ if ( !blockWaits && typeof importScripts === 'function' ) {
 
 if ( !blockWaits && typeof require !== 'undefined' ) {
     blockWaits = require( './utils/block-waits' );
+}
+
+let miniPlayerLayout = typeof globalThis !== 'undefined' ? globalThis.InfinityGauntletMiniPlayerLayout : undefined;
+
+if ( !miniPlayerLayout && typeof importScripts === 'function' ) {
+    importScripts( 'youtube-settings.js', 'mini-player-layout.js' );
+    miniPlayerLayout = globalThis.InfinityGauntletMiniPlayerLayout;
+}
+
+if ( !miniPlayerLayout && typeof require !== 'undefined' ) {
+    miniPlayerLayout = require( './mini-player-layout' );
 }
 
 function isInternalUrl( url ) {
@@ -1219,8 +1230,9 @@ async function showCaptureNotice( tabId, message ) {
     }
 }
 
-async function ensureScreenshotOffscreenDocument() {
-    const offscreenUrl = chrome.runtime.getURL( SCREENSHOT_OFFSCREEN_URL );
+// An extension can have one hidden page, so stitching and reading the screen size share it.
+async function ensureOffscreenDocument() {
+    const offscreenUrl = chrome.runtime.getURL( OFFSCREEN_URL );
 
     if ( chrome.runtime.getContexts ) {
         const contexts = await chrome.runtime.getContexts( {
@@ -1233,17 +1245,22 @@ async function ensureScreenshotOffscreenDocument() {
 
     try {
         await chrome.offscreen.createDocument( {
-            url: SCREENSHOT_OFFSCREEN_URL,
-            reasons: [ 'BLOBS' ],
-            justification: 'Stitch scrolling screenshot tiles into one PNG image.'
+            url: OFFSCREEN_URL,
+            reasons: [ 'BLOBS', 'MATCH_MEDIA' ],
+            justification: 'Stitch scrolling screenshot tiles into one PNG image, and read the screen size to keep the mini player on it.'
         } );
     } catch ( error ) {
         if ( !error?.message?.includes( 'Only a single offscreen document' ) ) throw error;
     }
 }
 
+async function readMainScreen() {
+    await ensureOffscreenDocument();
+    return chrome.runtime.sendMessage( { type: 'readMainScreen' } );
+}
+
 async function stitchScreenshotTiles( payload ) {
-    await ensureScreenshotOffscreenDocument();
+    await ensureOffscreenDocument();
     const response = await chrome.runtime.sendMessage( {
         type: 'stitchScreenshotTiles',
         payload
@@ -1563,6 +1580,10 @@ async function handleMessage( message ) {
             await lostCaptureEnded;
             return { success: true, isCapturing: activeCapture !== null };
 
+        case 'placeMiniPlayer':
+            await miniPlayerLayout.placeMiniPlayer( readMainScreen );
+            return { success: true };
+
         case 'downloadCapturedScreenshotFallback':
             return downloadCapturedScreenshotFallback( fallbackDownloadId );
 
@@ -1664,6 +1685,8 @@ chrome.storage.onChanged.addListener( async ( changes, areaName ) => {
     await bypassesReady;
     await handleBlockingSwitch( change.newValue !== false );
 } );
+
+chrome.windows.onBoundsChanged.addListener( miniPlayerLayout.handleBoundsChanged );
 
 chrome.commands.onCommand.addListener( async command => {
     if ( command === CAPTURE_COMMAND ) await captureFromShortcut();

@@ -58,10 +58,11 @@ export function createSwitch( { label, checked, onChange } ) {
     return input;
 }
 
-export function createSettingRow( { title, description, control } ) {
+// A row with a button isn't a label, or pressing its text would press the button.
+export function createSettingRow( { title, description, control, tag = 'label' } ) {
     const text = createElement( 'span', { className: 'grow', children: [ createElement( 'b', { children: [ title ] } ) ] } );
     if ( description ) text.append( createElement( 'span', { className: 'small muted detail', children: [ description ] } ) );
-    return createElement( 'label', { children: [ text, control ] } );
+    return createElement( tag, { children: [ text, control ] } );
 }
 
 export function createField( { id, label, type = 'text', attributes = {} } ) {

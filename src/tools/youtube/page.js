@@ -1,10 +1,11 @@
 import '../../utils/tool-state.js';
 import '../../youtube-settings.js';
+import { createButton } from '../../ui/controls.js';
 import { createElement } from '../../ui/elements.js';
 import { createColumns, createProblemLine, createSection, createSettingRow, createSwitch } from '../../ui/page-parts.js';
 import { readSettings, saveSettings, watchStorage } from '../../utils/settings-store.js';
 
-const { HIDE_SHORTS_KEY, HIDE_OTHER_SHORTS_KEY, MINI_PLAYER_KEY, DEFAULT_SETTINGS, isFeatureEnabled } = globalThis.InfinityGauntletYouTube;
+const { HIDE_SHORTS_KEY, HIDE_OTHER_SHORTS_KEY, MINI_PLAYER_KEY, MINI_PLAYER_LAYOUT_KEY, DEFAULT_SETTINGS, isFeatureEnabled } = globalThis.InfinityGauntletYouTube;
 const SECTIONS = [
     {
         title: 'Shorts',
@@ -55,12 +56,42 @@ function createSettingsSection( { title: sectionTitle, settings: sectionSettings
         title: sectionTitle,
         children: [ createElement( 'div', { className: 'box rows', children: rows } ), problem.element ]
     } );
-    return { element, switches };
+    return { element, switches, rows: element.querySelector( '.rows' ), problem };
 }
 
-export async function mountPage( container, { signal } ) {
+async function addPlaceRow( { rows, problem }, { signal, announce } ) {
+    const { [ MINI_PLAYER_LAYOUT_KEY ]: saved } = await chrome.storage.local.get( [ MINI_PLAYER_LAYOUT_KEY ] );
+    const reset = createButton( {
+        label: 'Reset',
+        ariaLabel: 'Reset the mini player\u2019s size and position',
+        onClick: async () => {
+            const isReset = await problem.guard(
+                () => chrome.storage.local.remove( MINI_PLAYER_LAYOUT_KEY ), 'Couldn\u2019t reset it.'
+            );
+            if ( !isReset ) return;
+            rows.querySelector( 'input' ).focus();
+            announce( 'The mini player will open at its default size and position.' );
+        }
+    } );
+    reset.disabled = !saved;
+    watchStorage( {
+        areas: [ 'local' ],
+        isRelevant: key => key === MINI_PLAYER_LAYOUT_KEY,
+        onChange: changes => { reset.disabled = !changes[ MINI_PLAYER_LAYOUT_KEY ].newValue; },
+        signal
+    } );
+    rows.append( createSettingRow( {
+        title: 'Size and position',
+        description: 'The mini player opens the way you last left it.',
+        control: reset,
+        tag: 'div'
+    } ) );
+}
+
+export async function mountPage( container, { signal, announce } ) {
     const settings = await readSettings( DEFAULT_SETTINGS );
     const sections = SECTIONS.map( section => createSettingsSection( section, settings ) );
+    await addPlaceRow( sections[ 1 ], { signal, announce } );
     watchStorage( {
         isRelevant: key => key in DEFAULT_SETTINGS,
         onChange( changes ) {

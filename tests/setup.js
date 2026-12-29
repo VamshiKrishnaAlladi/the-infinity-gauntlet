@@ -14,7 +14,8 @@ global.chrome = {
         },
         local: {
             get: jest.fn(),
-            set: jest.fn()
+            set: jest.fn(),
+            remove: jest.fn()
         },
         onChanged: {
             addListener: jest.fn(),
@@ -32,6 +33,14 @@ global.chrome = {
             addListener: jest.fn()
         },
         lastError: null
+    },
+    windows: {
+        get: jest.fn(),
+        getAll: jest.fn(),
+        update: jest.fn(),
+        onBoundsChanged: {
+            addListener: jest.fn()
+        }
     },
     commands: {
         onCommand: {

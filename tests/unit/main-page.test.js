@@ -395,6 +395,19 @@ describe( 'Main page', () => {
             expect( extension.state.synced ).toEqual( { youtubeMiniPlayer: false, youtubeHideShortsElsewhere: true } );
         } );
 
+        it( 'should offer to reset the mini player\u2019s size and position only when one is saved', async () => {
+            const local = { miniPlayerLayout: { left: 10, top: 20, width: 500, height: 300 } };
+            await openMainPage( { hash: '#/youtube', local } );
+            const reset = named( 'Reset the mini player\u2019s size and position' );
+            expect( reset.disabled ).toBe( false );
+            await click( reset );
+            expect( local.miniPlayerLayout ).toBeUndefined();
+            expect( reset.disabled ).toBe( true );
+            expect( document.activeElement ).toBe( named( 'Show the mini player button' ) );
+            extension.write( extension.state.local, 'local', { miniPlayerLayout: { left: 1, top: 2, width: 400, height: 259 } } );
+            expect( reset.disabled ).toBe( false );
+        } );
+
         it( 'should follow a change made in the popup', async () => {
             await openMainPage( { hash: '#/youtube' } );
             extension.write( extension.state.synced, 'sync', { youtubeHideShorts: false } );

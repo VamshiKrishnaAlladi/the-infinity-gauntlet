@@ -13,6 +13,8 @@
     const HIDE_SHORTS_KEY = 'youtubeHideShorts';
     const HIDE_OTHER_SHORTS_KEY = 'youtubeHideShortsElsewhere';
     const MINI_PLAYER_KEY = 'youtubeMiniPlayer';
+    // In Chrome local storage, because a place on one computer's screen means nothing on another's.
+    const MINI_PLAYER_LAYOUT_KEY = 'miniPlayerLayout';
     const DEFAULT_SETTINGS = {
         [ HIDE_SHORTS_KEY ]: true,
         [ HIDE_OTHER_SHORTS_KEY ]: false,
@@ -60,6 +62,7 @@
         HIDE_OTHER_SHORTS_KEY,
         DEFAULT_SETTINGS,
         MINI_PLAYER_KEY,
+        MINI_PLAYER_LAYOUT_KEY,
         isFeatureEnabled,
         watchFeature
     };

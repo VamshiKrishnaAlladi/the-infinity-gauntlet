@@ -18,6 +18,24 @@ YouTube Music browsing keeps the popout open, with artwork refreshed as tracks
 change. If Music replaces its media element, the popout closes safely; reopen it
 from the playback bar.
 
+## Size and position
+
+The mini player opens the way it was last left, for every video, tab and restart.
+YouTube and YouTube Music share one layout. "Reset" on the extension's YouTube page
+goes back to the default size, in the place the browser picks.
+
+- The layout is `miniPlayerLayout` in Chrome local storage, so it stays on one computer.
+- A page can't move the window, so `src/mini-player-layout.js` does it from the service
+  worker, and saves each move and resize there.
+- If the saved place no longer fits, the window is kept fully on the main screen and the
+  saved layout is left alone. The hidden page that stitches screenshots reads the screen
+  size, because in Brave the page's own values are disguised.
+- Chrome lets an extension open the window at up to a quarter of the screen's area. A
+  larger saved size opens at that limit, except again in the same tab, and is not forgotten.
+- On a second screen Chrome only checks that half of the window is visible.
+
+## Switching it off
+
 The button is on by default. Turn it off on the extension's YouTube page, or under
 Options in the popup on YouTube: open tabs lose the icon without a reload, and an
 open mini player closes and returns its video.

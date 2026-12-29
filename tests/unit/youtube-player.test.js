@@ -171,6 +171,21 @@ describe.each(['YouTube', 'YouTube Music'])('%s mini player', service => {
         expect(pip.document.querySelector('.time').textContent).toBe('1:05 / 2:00');
     });
 
+    // Browsers drop the click when the pressed icon is replaced before the mouse button is released.
+    it('keeps the pressed icon in place while the video plays, and changes it with the state', async () => {
+        launcher.click();
+        await flush();
+        for (const name of ['Pause', 'Mute']) {
+            const control = pip.document.querySelector(`[aria-label="${name}"]`);
+            const pressed = control.firstElementChild;
+            video.dispatchEvent(new Event('timeupdate'));
+            expect(control.firstElementChild).toBe(pressed);
+            control.click();
+            video.dispatchEvent(new Event('volumechange'));
+            expect(control.firstElementChild.innerHTML).not.toBe(pressed.innerHTML);
+        }
+    });
+
     it('seeks by ten seconds with arrow keys, including focused controls, and clamps bounds', async () => {
         launcher.click();
         await flush();

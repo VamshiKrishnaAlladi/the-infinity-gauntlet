@@ -182,6 +182,15 @@ describe( 'LinkedIn Learning mini player', () => {
         expect( document.querySelector( 'video' ) ).toBe( second );
     } );
 
+    it( 'should not replace a pressed icon when the page changes, such as with each caption', async () => {
+        await loadPage();
+        showLesson();
+        await open();
+        const pressed = inWindow( '[aria-label="Mute"]' ).firstElementChild;
+        changePage();
+        expect( inWindow( '[aria-label="Mute"]' ).firstElementChild ).toBe( pressed );
+    } );
+
     it( 'should not start a next lesson that is paused', async () => {
         await loadPage();
         showLesson();

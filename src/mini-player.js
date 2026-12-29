@@ -16,7 +16,10 @@
         back: '<path d="M9 4H4v16h16v-5M20 4l-9 9m0-7v7h7"/>'
     };
 
+    // Browsers drop a click whose icon was replaced mid-press, and playing videos sync many times a second.
     function setIcon(button, name) {
+        if (button.dataset.icon === name) return;
+        button.dataset.icon = name;
         button.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name]}</svg>`;
     }
 

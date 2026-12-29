@@ -120,7 +120,7 @@ The 10 seconds after blocking from the popup in which Undo removes the new Block
 
 ### Tool
 
-One feature area with a row in the popup and a page on the Main Page: Blocking, Appearance, Screenshots, or YouTube. Each lives in `src/tools/<id>/` and is listed in `src/tools/registry.js`. The person's own order is kept in Chrome sync storage under `toolOrder`.
+One feature area with a row in the popup and a page on the Main Page: Blocking, Appearance, Screenshots, or Video. Each lives in `src/tools/<id>/` and is listed in `src/tools/registry.js`. Video was called YouTube, and its id is still `youtube`, because saved settings and links use it. The person's own order is kept in Chrome sync storage under `toolOrder`.
 
 ### Switched-Off Tool
 

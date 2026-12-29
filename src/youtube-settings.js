@@ -53,7 +53,7 @@
             // A change that arrived during the read is newer than what the read returned.
             settings = { ...stored, ...settings };
         } catch ( error ) {
-            console.error( 'Failed to load YouTube settings:', error );
+            console.error( 'Failed to load Video settings:', error );
         }
         isLoaded = true;
         report();

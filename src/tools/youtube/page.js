@@ -11,7 +11,7 @@ const {
 } = globalThis.InfinityGauntletYouTube;
 const SECTIONS = [
     {
-        title: 'Shorts',
+        title: 'YouTube Shorts',
         settings: [
             { key: HIDE_SHORTS_KEY, title: 'Hide Shorts on the Home page' },
             {

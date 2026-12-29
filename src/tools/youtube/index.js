@@ -4,14 +4,12 @@ import { createCheckMenu, createOpenLink } from '../../ui/controls.js';
 import { readSettings, saveSettings } from '../../utils/settings-store.js';
 import { describeStatus, mountPage } from './page.js';
 
-const { HIDE_SHORTS_KEY, HIDE_OTHER_SHORTS_KEY, MINI_PLAYER_KEY, DEFAULT_SETTINGS, isFeatureEnabled } = globalThis.InfinityGauntletYouTube;
+const {
+    HIDE_SHORTS_KEY, HIDE_OTHER_SHORTS_KEY, MINI_PLAYER_KEY, LINKEDIN_MINI_PLAYER_KEY, DEFAULT_SETTINGS, isFeatureEnabled
+} = globalThis.InfinityGauntletYouTube;
 const SHARED_SCRIPTS = [ 'src/utils/tool-state.js', 'src/youtube-settings.js' ];
 const YOUTUBE_HOSTNAMES = [ 'www.youtube.com', 'youtube.com', 'music.youtube.com' ];
-const FEATURES = [
-    { key: HIDE_SHORTS_KEY, label: 'Hide Shorts on Home' },
-    { key: HIDE_OTHER_SHORTS_KEY, label: 'Hide Shorts elsewhere' },
-    { key: MINI_PLAYER_KEY, label: 'Mini player button' }
-];
+const LINKEDIN_LEARNING = 'https://www.linkedin.com/learning/';
 
 // One fact, because the row has little room. The Options menu shows every switch.
 export function describeFeatures( settings ) {
@@ -21,9 +19,27 @@ export function describeFeatures( settings ) {
     return isFeatureEnabled( settings, MINI_PLAYER_KEY ) ? 'Mini player on' : 'Nothing changed';
 }
 
+const youtubeRow = {
+    describe: describeFeatures,
+    features: [
+        { key: HIDE_SHORTS_KEY, label: 'Hide Shorts on Home' },
+        { key: HIDE_OTHER_SHORTS_KEY, label: 'Hide Shorts elsewhere' },
+        { key: MINI_PLAYER_KEY, label: 'Mini player button' }
+    ]
+};
+const linkedinLearningRow = {
+    describe: settings => ( isFeatureEnabled( settings, LINKEDIN_MINI_PLAYER_KEY ) ? 'Mini player on' : 'Mini player off' ),
+    features: [ { key: LINKEDIN_MINI_PLAYER_KEY, label: 'Mini player button' } ]
+};
+
+function isOnLinkedInLearning( context ) {
+    return Boolean( context.url?.startsWith( LINKEDIN_LEARNING ) );
+}
+
 async function mountPopupRow( view, context ) {
     const settings = await readSettings( DEFAULT_SETTINGS );
-    const status = describeFeatures( settings );
+    const { describe, features } = isOnLinkedInLearning( context ) ? linkedinLearningRow : youtubeRow;
+    const status = describe( settings );
     if ( context.kind === 'browser' ) {
         view.render( { status, control: createOpenLink( youtube ), progress: null } );
         return;
@@ -36,7 +52,7 @@ async function mountPopupRow( view, context ) {
         );
         if ( !isSaved ) return false;
         settings[ key ] = enabled;
-        view.render( { status: describeFeatures( settings ) } );
+        view.render( { status: describe( settings ) } );
         return true;
     }
 
@@ -44,7 +60,7 @@ async function mountPopupRow( view, context ) {
         status,
         control: createCheckMenu( {
             label: 'Options',
-            items: FEATURES.map( ( { key, label } ) => ( {
+            items: features.map( ( { key, label } ) => ( {
                 label,
                 checked: isFeatureEnabled( settings, key ),
                 onToggle: enabled => toggleFeature( key, enabled )
@@ -55,12 +71,13 @@ async function mountPopupRow( view, context ) {
 }
 
 export const youtube = {
+    // Saved settings and links use this id, so it stays as the tool grows past YouTube.
     id: 'youtube',
-    name: 'YouTube',
+    name: 'Video',
     stone: 'red',
     shapes: '<path class="solid" d="M7 4.500v15L20 12z"/>',
     page: 'src/main.html#/youtube',
-    description: 'Changes for YouTube and YouTube Music, and the mini player on LinkedIn Learning.',
+    description: 'Hide YouTube Shorts and open videos in a small window on top.',
     contentScripts: [
         { matches: [ 'https://www.youtube.com/*' ], js: [ ...SHARED_SCRIPTS, 'src/youtube-shorts.js' ] },
         {
@@ -73,7 +90,8 @@ export const youtube = {
         },
         { matches: [ 'https://www.linkedin.com/learning/*' ], js: [ 'src/linkedin-captions.js' ] }
     ],
-    isAvailable: context => context.kind === 'browser' || YOUTUBE_HOSTNAMES.includes( context.hostname ),
+    isAvailable: context => context.kind === 'browser' || YOUTUBE_HOSTNAMES.includes( context.hostname ) ||
+        isOnLinkedInLearning( context ),
     mountPopupRow,
     describeStatus,
     mountPage

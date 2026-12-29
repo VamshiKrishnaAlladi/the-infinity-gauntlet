@@ -170,7 +170,7 @@ describe( 'Weakening a block on the main page', () => {
 
     it( 'should switch the other tools off at once', async () => {
         await openMainPage( '#/overview' );
-        await press( named( 'YouTube' ) );
+        await press( named( 'Video' ) );
         expect( extension.state.synced[ 'toolEnabled:youtube' ] ).toBe( false );
         expect( getBar() ).toBeUndefined();
     } );

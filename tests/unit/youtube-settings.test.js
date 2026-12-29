@@ -1,6 +1,6 @@
 const { HIDE_SHORTS_KEY, HIDE_OTHER_SHORTS_KEY, MINI_PLAYER_KEY, isFeatureEnabled, watchFeature } = require( '../../src/youtube-settings' );
 
-describe( 'YouTube settings', () => {
+describe( 'Video settings', () => {
     const emitChange = ( changes, areaName = 'sync' ) => {
         const [ listener ] = chrome.storage.onChanged.addListener.mock.lastCall;
         listener( changes, areaName );

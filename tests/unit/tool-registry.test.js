@@ -13,7 +13,7 @@ const ROOT = path.join( __dirname, '../..' );
 
 describe( 'Tool registry', () => {
     it( 'should list the tools in the order people see them', () => {
-        expect( TOOLS.map( tool => tool.name ) ).toEqual( [ 'Blocking', 'Appearance', 'Screenshots', 'YouTube' ] );
+        expect( TOOLS.map( tool => tool.name ) ).toEqual( [ 'Blocking', 'Appearance', 'Screenshots', 'Video' ] );
     } );
 
     it( 'should give every tool its own id and drawing, and a colour that exists', () => {
@@ -84,7 +84,7 @@ describe( 'Tool registry', () => {
         expect( describeAllSites( {} ) ).toBe( 'Only when you turn it on' );
     } );
 
-    it( 'should describe the library and the YouTube switches', () => {
+    it( 'should describe the library and the video switches', () => {
         expect( describeLibrary( 0 ) ).toBe( 'No screenshots yet' );
         expect( describeLibrary( 8 ) ).toBe( '8 in library' );
         expect( describeFeatures( {} ) ).toBe( 'No Shorts on Home' );

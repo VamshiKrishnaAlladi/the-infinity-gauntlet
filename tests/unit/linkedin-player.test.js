@@ -90,7 +90,7 @@ describe( 'LinkedIn Learning mini player', () => {
 
     it.each( [
         [ 'its own switch', { linkedinLearningMiniPlayer: { newValue: false } } ],
-        [ 'the YouTube tool', { 'toolEnabled:youtube': { newValue: false } } ]
+        [ 'the Video tool', { 'toolEnabled:youtube': { newValue: false } } ]
     ] )( 'should be switched off by %s, and give the video back', async ( _, changes ) => {
         await loadPage();
         const video = showLesson();

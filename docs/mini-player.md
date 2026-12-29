@@ -34,7 +34,7 @@ own world because only that can reach the Video.js player.
 ## Size and position
 
 The mini player opens the way it was last left, for every video, tab and restart.
-YouTube, YouTube Music and LinkedIn Learning share one layout. "Reset" on the extension's YouTube page
+YouTube, YouTube Music and LinkedIn Learning share one layout. "Reset" on the extension's Video page
 goes back to the default size, in the place the browser picks.
 
 - The layout is `miniPlayerLayout` in Chrome local storage, so it stays on one computer.
@@ -49,9 +49,9 @@ goes back to the default size, in the place the browser picks.
 
 ## Switching it off
 
-The button is on by default. Turn it off on the extension's YouTube page, or under
-Options in the popup on YouTube. LinkedIn Learning has its own switch on that page, and
-switching off the whole YouTube tool switches off both. Open tabs lose the icon without a reload, and an
+The button is on by default. Turn it off on the extension's Video page, or under
+Options in the popup. LinkedIn Learning has its own switch in both places, and
+switching off the whole Video tool switches off both. Open tabs lose the icon without a reload, and an
 open mini player closes and returns its video.
 
 Browsers without Document Picture-in-Picture use native video picture-in-picture

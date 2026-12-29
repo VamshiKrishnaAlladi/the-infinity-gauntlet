@@ -8,6 +8,7 @@ const POPUP_BODY = fs.readFileSync( path.join( __dirname, '../../src/popup.html'
 const ARTICLE = { id: 7, url: 'https://en.wikipedia.org/wiki/Gauntlet#History', title: 'Gauntlet (glove)' };
 const REDDIT = { id: 7, url: 'https://www.reddit.com/r/all', title: 'All' };
 const YOUTUBE = { id: 7, url: 'https://www.youtube.com/', title: 'Home' };
+const LESSON = { id: 7, url: 'https://www.linkedin.com/learning/learning-python-25309312/learning-python', title: 'Learning Python' };
 const BLOCKED_REDDIT = {
     id: 7,
     url: `chrome-extension://test/src/blocked.html?url=${encodeURIComponent( REDDIT.url )}`,
@@ -144,11 +145,11 @@ describe( 'Popup', () => {
             tab = YOUTUBE;
             popup.handleTabUpdated( 99, { url: YOUTUBE.url } );
             await settle();
-            expect( getRowNames() ).not.toContain( 'YouTube' );
+            expect( getRowNames() ).not.toContain( 'Video' );
 
             popup.handleTabUpdated( 7, { url: YOUTUBE.url } );
             await settle();
-            expect( getRowNames() ).toContain( 'YouTube' );
+            expect( getRowNames() ).toContain( 'Video' );
         } );
 
         it( 'should update the title without disturbing an open menu', async () => {
@@ -167,7 +168,7 @@ describe( 'Popup', () => {
         it( 'should follow the chosen order, with new tools last', async () => {
             synced.toolOrder = [ 'youtube', 'gone', 'screenshots', 'blocking' ];
             await openPopup( BROWSER_PAGE );
-            expect( getRowNames() ).toEqual( [ 'YouTube', 'Screenshots', 'Blocking', 'Appearance' ] );
+            expect( getRowNames() ).toEqual( [ 'Video', 'Screenshots', 'Blocking', 'Appearance' ] );
         } );
 
         it( 'should leave out a tool that is switched off', async () => {
@@ -352,23 +353,51 @@ describe( 'Popup', () => {
         } );
     } );
 
-    describe( 'YouTube', () => {
+    describe( 'Video', () => {
         it( 'should save each switch and keep the menu open', async () => {
             await openPopup( YOUTUBE );
-            await click( getButton( 'YouTube', 'Options' ) );
-            await click( getButton( 'YouTube', 'Hide Shorts on Home' ) );
+            await click( getButton( 'Video', 'Options' ) );
+            await click( getButton( 'Video', 'Hide Shorts on Home' ) );
 
             expect( synced.youtubeHideShorts ).toBe( false );
-            expect( getButton( 'YouTube', 'Hide Shorts on Home' ).getAttribute( 'aria-checked' ) ).toBe( 'false' );
-            expect( getStatus( 'YouTube' ) ).toBe( 'Mini player on' );
-            expect( getRow( 'YouTube' ).querySelector( '.menu' ).hidden ).toBe( false );
+            expect( getButton( 'Video', 'Hide Shorts on Home' ).getAttribute( 'aria-checked' ) ).toBe( 'false' );
+            expect( getStatus( 'Video' ) ).toBe( 'Mini player on' );
+            expect( getRow( 'Video' ).querySelector( '.menu' ).hidden ).toBe( false );
         } );
 
         it( 'should not untick a switch that could not be saved', async () => {
             await openPopup( YOUTUBE );
             chrome.storage.sync.set.mockRejectedValue( new Error( 'Quota reached' ) );
-            await click( getButton( 'YouTube', 'Hide Shorts on Home' ) );
-            expect( getButton( 'YouTube', 'Hide Shorts on Home' ).getAttribute( 'aria-checked' ) ).toBe( 'true' );
+            await click( getButton( 'Video', 'Hide Shorts on Home' ) );
+            expect( getButton( 'Video', 'Hide Shorts on Home' ).getAttribute( 'aria-checked' ) ).toBe( 'true' );
+        } );
+
+        it( 'should offer only the mini player\u2019s own switch on LinkedIn Learning', async () => {
+            synced.youtubeMiniPlayer = false;
+            await openPopup( LESSON );
+            const options = [ ...getRow( 'Video' ).querySelectorAll( '[role="menuitemcheckbox"]' ) ];
+            expect( options.map( option => option.textContent ) ).toEqual( [ 'Mini player button' ] );
+            expect( getStatus( 'Video' ) ).toBe( 'Mini player on' );
+
+            await click( options[ 0 ] );
+            expect( synced.linkedinLearningMiniPlayer ).toBe( false );
+            expect( synced.youtubeMiniPlayer ).toBe( false );
+            expect( options[ 0 ].getAttribute( 'aria-checked' ) ).toBe( 'false' );
+            expect( getStatus( 'Video' ) ).toBe( 'Mini player off' );
+        } );
+
+        it( 'should keep every switch on YouTube', async () => {
+            await openPopup( YOUTUBE );
+            const options = [ ...getRow( 'Video' ).querySelectorAll( '[role="menuitemcheckbox"]' ) ];
+            expect( options.map( option => option.textContent ) )
+                .toEqual( [ 'Hide Shorts on Home', 'Hide Shorts elsewhere', 'Mini player button' ] );
+        } );
+
+        it.each( [
+            'https://www.linkedin.com/feed/', 'https://www.linkedin.com/', 'https://example.com/?to=https://www.linkedin.com/learning/'
+        ] )( 'should have no row on %s', async url => {
+            await openPopup( { ...LESSON, url } );
+            expect( getRowNames() ).not.toContain( 'Video' );
         } );
     } );
 

@@ -87,7 +87,7 @@ describe( 'Main page', () => {
 
         it( 'should open the page used last on this device', async () => {
             await openMainPage( { local: { lastPage: 'youtube' } } );
-            expect( [ heading(), location.hash ] ).toEqual( [ 'YouTube', '#/youtube' ] );
+            expect( [ heading(), location.hash ] ).toEqual( [ 'Video', '#/youtube' ] );
         } );
 
         it( 'should open Overview when the last page no longer exists', async () => {
@@ -136,7 +136,7 @@ describe( 'Main page', () => {
             [ 'blocking', [ [ 'Blocked sites' ], [ 'Getting past a block' ] ] ],
             [ 'appearance', [ [ 'Dark mode' ], [ 'Sites set differently' ] ] ],
             [ 'screenshots/options', [ [ 'New screenshots' ], [ 'Exported files' ] ] ],
-            [ 'youtube', [ [ 'Shorts' ], [ 'Mini player' ] ] ],
+            [ 'youtube', [ [ 'YouTube Shorts' ], [ 'Mini player' ] ] ],
             [ 'general', [ [ 'Popup' ], [ 'Keyboard shortcuts' ] ] ]
         ] )( 'should group the sections of %s', async ( address, columns ) => {
             await openMainPage( { hash: `#/${address}` } );
@@ -161,24 +161,24 @@ describe( 'Main page', () => {
         it( 'should list the tools in the chosen order and mark the ones that are off', async () => {
             await openMainPage( { synced: { toolOrder: [ 'youtube' ], 'toolEnabled:appearance': false } } );
             expect( menuNames() ).toEqual( [
-                'Overview', 'YouTube', 'Blocking', 'AppearanceOff', 'Screenshots', 'General'
+                'Overview', 'Video', 'Blocking', 'AppearanceOff', 'Screenshots', 'General'
             ] );
         } );
 
         it( 'should switch a tool from its own page', async () => {
             await openMainPage( { hash: '#/youtube' } );
-            await change( named( 'YouTube' ) );
+            await change( named( 'Video' ) );
             expect( extension.state.synced[ 'toolEnabled:youtube' ] ).toBe( false );
             expect( document.querySelector( '.phead .on' ).textContent ).toBe( 'Off' );
             expect( document.querySelector( '.phead .stone' ).classList ).toContain( 'is-off' );
-            expect( menuNames() ).toContain( 'YouTubeOff' );
+            expect( menuNames() ).toContain( 'VideoOff' );
         } );
 
         it( 'should put the switch back when it cannot be saved', async () => {
             await openMainPage( { hash: '#/youtube' } );
             chrome.storage.sync.set.mockRejectedValue( new Error( 'Quota reached' ) );
-            await change( named( 'YouTube' ) );
-            expect( named( 'YouTube' ).checked ).toBe( true );
+            await change( named( 'Video' ) );
+            expect( named( 'Video' ).checked ).toBe( true );
             expect( problem() ).toContain( 'Quota reached' );
         } );
     } );
@@ -228,8 +228,8 @@ describe( 'Main page', () => {
 
         it( 'should keep the focus on a switch after using it', async () => {
             await openMainPage();
-            await change( named( 'YouTube' ) );
-            expect( document.activeElement ).toBe( named( 'YouTube' ) );
+            await change( named( 'Video' ) );
+            expect( document.activeElement ).toBe( named( 'Video' ) );
         } );
 
         it( 'should show the three newest screenshots, linked to the editor', async () => {
@@ -384,7 +384,7 @@ describe( 'Main page', () => {
         } );
     } );
 
-    describe( 'YouTube', () => {
+    describe( 'Video', () => {
         it( 'should show the features with their defaults and save only the one changed', async () => {
             await openMainPage( { hash: '#/youtube' } );
             expect( named( 'Hide Shorts on the Home page' ).checked ).toBe( true );
@@ -465,7 +465,7 @@ describe( 'Main page', () => {
         it( 'should put the order back when it cannot be saved', async () => {
             await openMainPage( { hash: '#/general' } );
             chrome.storage.sync.set.mockRejectedValue( new Error( 'Quota reached' ) );
-            await click( named( 'Move YouTube up' ) );
+            await click( named( 'Move Video up' ) );
             expect( order() ).toEqual( [ 'blocking', 'appearance', 'screenshots', 'youtube' ] );
             expect( problem() ).toContain( 'Quota reached' );
         } );

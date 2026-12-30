@@ -48,10 +48,12 @@
     }
 
     function getScreenshotFilename( title, { date = new Date(), includeTimestamp = true, suffix = '' } = {} ) {
-        const sanitizedTitle = sanitizeFilenamePart( title );
+        const timestamp = `[${getLocalTimestampPrefix( date )}]`;
+        const cleanTitle = sanitizeFilenamePart( title );
+        // A file name pasted in as the title already starts with the time.
+        const name = cleanTitle.startsWith( timestamp ) ? sanitizeFilenamePart( cleanTitle.slice( timestamp.length ) ) : cleanTitle;
         const suffixPart = suffix ? ` - ${suffix}` : '';
-        if ( !includeTimestamp ) return `${sanitizedTitle}${suffixPart}.png`;
-        return `[${getLocalTimestampPrefix( date )}] ${sanitizedTitle}${suffixPart}.png`;
+        return `${includeTimestamp ? `${timestamp} ` : ''}${name}${suffixPart}.png`;
     }
 
     const api = {

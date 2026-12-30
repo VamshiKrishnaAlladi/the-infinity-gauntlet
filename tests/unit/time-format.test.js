@@ -67,6 +67,18 @@ describe( 'Time Format Utilities', () => {
                 .toBe( '[2026-05-25 11.26.07 AM] Backup Cluster Prod.png' );
         } );
 
+        it.each( [ [ true, 'Plans', '[TIME] Plans.png' ], [ false, 'Plans', 'Plans.png' ], [ true, '', '[TIME] Untitled Page.png' ] ] )(
+            'should not repeat a time the title already starts with (%s, "%s")', ( includeTimestamp, rest, expected ) => {
+                const time = getLocalTimestampPrefix( date );
+                expect( getScreenshotFilename( `[${time}] ${rest}`, { date, includeTimestamp } ) ).toBe( expected.replace( 'TIME', time ) );
+            }
+        );
+
+        it( 'should keep a different time that is part of the title', () => {
+            expect( getScreenshotFilename( '[2020-01-01 01.00.00 AM] Plans', { date, includeTimestamp: false } ) )
+                .toBe( '[2020-01-01 01.00.00 AM] Plans.png' );
+        } );
+
         it( 'should omit the timestamp when includeTimestamp is false', () => {
             expect( getScreenshotFilename( 'Backup: Cluster/Prod?*', { date, includeTimestamp: false } ) )
                 .toBe( 'Backup Cluster Prod.png' );

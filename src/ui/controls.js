@@ -107,16 +107,24 @@ function createActionItem( { label, hint, isDanger, isChosen, onSelect }, close 
     return item;
 }
 
-function createCheckItem( { label, checked, onToggle } ) {
+// Each onToggle resolves to whether the change was saved, so a tick never claims more than what was stored.
+function createCheckItem( { label, hint, checked, onToggle } ) {
     const item = createElement( 'button', {
         attributes: { type: 'button', role: 'menuitemcheckbox', tabindex: '-1', 'aria-checked': String( checked ) },
-        children: [ createIcon( 'check' ), label ]
+        children: [ createIcon( 'check' ), hint ? createElement( 'span', {
+            children: [ label, createElement( 'span', { className: 'hint', children: [ hint ] } ) ]
+        } ) : label ]
     } );
     item.addEventListener( 'click', async () => {
         const next = item.getAttribute( 'aria-checked' ) !== 'true';
         if ( await onToggle( next ) ) item.setAttribute( 'aria-checked', String( next ) );
     } );
     return item;
+}
+
+function createMenuItem( item, close ) {
+    if ( item.isDivider ) return createElement( 'div', { attributes: { role: 'separator' } } );
+    return item.onToggle ? createCheckItem( item ) : createActionItem( item, close );
 }
 
 // Items can be a function, for a menu that shows what is chosen at the moment it opens.
@@ -131,7 +139,7 @@ export function createMenuButton( { trigger, label, items, note, before = [], cl
         trigger.focus();
     };
     const fill = () => list.replaceChildren( ...( typeof items === 'function' ? items() : items )
-        .map( item => createActionItem( item, close ) ) );
+        .map( item => createMenuItem( item, close ) ) );
     fill();
     trigger.addEventListener( 'click', fill );
 
@@ -150,7 +158,6 @@ export function createSplitButton( { label, onClick, menuLabel, items, variant, 
     } );
 }
 
-// Each onToggle resolves to whether the change was saved, so a tick never claims more than what was stored.
 export function createCheckMenu( { label, items } ) {
     const trigger = createButton( { children: [ label, createIcon( 'down' ) ] } );
     const menu = createElement( 'div', { className: 'menu', attributes: { role: 'menu', 'aria-label': label } } );

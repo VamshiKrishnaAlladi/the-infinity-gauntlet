@@ -248,6 +248,26 @@ describe( 'Screenshots page', () => {
             expect( alerts() ).toContain( 'Couldn\u2019t save it. Full' );
         } );
 
+        it( 'should follow the editor\u2019s capture time switch, even with the focus still on this one', async () => {
+            await openPage( { hash: '#/screenshots/options' } );
+            const control = named( 'Add the capture time to the file name' );
+            await click( control );
+            expect( document.activeElement ).toBe( control );
+            extension.write( extension.state.local, 'local', { screenshotIncludeTimestamp: true } );
+            await settle();
+            expect( [ control.checked, document.activeElement ] ).toEqual( [ true, control ] );
+            expect( document.querySelector( '.detail span' ).textContent ).toContain( '[2026-12-24' );
+        } );
+
+        it( 'should not take the focus from a style when settings change elsewhere', async () => {
+            await openPage( { hash: '#/screenshots/options' } );
+            const solid = button( 'Solid' );
+            solid.focus();
+            extension.write( extension.state.synced, 'sync', { screenshotRedactionStyle: 'mosaic' } );
+            await settle();
+            expect( document.activeElement ).toBe( solid );
+        } );
+
         it( 'should follow a change from another tab and ignore a style it does not know', async () => {
             await openPage( { hash: '#/screenshots/options', synced: { screenshotRedactionStyle: 'glitter' } } );
             expect( pressed( 'Redaction style' ) ).toBe( 'Solid' );

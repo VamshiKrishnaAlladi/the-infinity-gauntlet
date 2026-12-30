@@ -11,10 +11,11 @@ import { getEditorAddress, getLibraryAddress } from './tools/screenshots/address
 import { canvasToBlob, createThumbnail } from './tools/screenshots/drawing.js';
 import { exportCanvas, exportOriginal } from './tools/screenshots/export.js';
 import { findScreenshots } from './tools/screenshots/finding.js';
-import { readScreenshotSettings } from './tools/screenshots/settings.js';
+import { readScreenshotSettings, saveIncludeCaptureTime } from './tools/screenshots/settings.js';
 import { createButton } from './ui/controls.js';
 import { createElement } from './ui/elements.js';
-import { createProblemLine } from './ui/page-parts.js';
+import { createProblemLine, createRefresher } from './ui/page-parts.js';
+import { watchStorage } from './utils/settings-store.js';
 
 const screenshotStore = globalThis.InfinityGauntletScreenshotStore;
 const DELETED_TEXT = 'This screenshot was deleted in another tab, so changes can\u2019t be saved. You can still copy or export it.';
@@ -58,11 +59,12 @@ function showLoadFailure( error ) {
 }
 
 async function readSettings() {
+    const isTimeIncluded = await screenshotStore.shouldIncludeCaptureTime();
     try {
-        return await readScreenshotSettings();
+        return { ...await readScreenshotSettings(), isTimeIncluded };
     } catch ( error ) {
         console.error( 'Editor: Error reading the settings:', error );
-        return { redactionStyle: 'solid' };
+        return { redactionStyle: 'solid', isTimeIncluded };
     }
 }
 
@@ -85,6 +87,16 @@ function setUpLeaving( draft ) {
     } );
     // The browser can bring back an old copy of this page, from before a change made elsewhere.
     window.addEventListener( 'pageshow', event => { if ( event.persisted ) reload(); } );
+}
+
+// The Options tab has the same setting, and can be open at the same time.
+function watchCaptureTime( state ) {
+    watchStorage( {
+        areas: [ 'local' ],
+        isRelevant: key => key === screenshotStore.INCLUDE_CAPTURE_TIME_KEY,
+        onChange: createRefresher( async () => { state.isTimeIncluded = await screenshotStore.shouldIncludeCaptureTime(); } ),
+        signal: new AbortController().signal
+    } );
 }
 
 // If saving fails, leaving still works, and the browser asks first.
@@ -131,8 +143,8 @@ function createActions( { item, content, draft, problem, canvas, edits } ) {
     };
 }
 
-async function openEditor( item, image, { redactionStyle } ) {
-    const state = { tool: 'redact', redactionStyle, isDragging: false };
+async function openEditor( item, image, { redactionStyle, isTimeIncluded } ) {
+    const state = { tool: 'redact', redactionStyle, isTimeIncluded, isDragging: false };
     const content = { title: item.title };
     const problem = createProblemLine();
     problem.element.classList.add( 'eproblem' );
@@ -166,6 +178,12 @@ async function openEditor( item, image, { redactionStyle } ) {
             content.title = title;
             showTitle();
             draft.touch();
+        },
+        getIsTimeIncluded: () => state.isTimeIncluded,
+        async onTimeToggle( isIncluded ) {
+            const isSaved = await problem.guard( () => saveIncludeCaptureTime( isIncluded ), 'Couldn\u2019t save it.' );
+            if ( isSaved ) state.isTimeIncluded = isIncluded;
+            return isSaved;
         },
         ...createActions( { item, content, draft, problem, canvas, edits } )
     } );
@@ -208,6 +226,7 @@ async function openEditor( item, image, { redactionStyle } ) {
     setUpEditKeys( { edits, state, announce } );
     setUpPictureKeys( { canvas, edits, state, toolbar, announce } );
     setUpLeaving( draft );
+    watchCaptureTime( state );
 
     if ( !item.isThumbnailCurrent ) {
         await screenshotStore.saveScreenshotThumbnail( item.id, {

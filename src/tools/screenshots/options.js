@@ -7,8 +7,8 @@ import {
 } from '../../ui/page-parts.js';
 import { watchStorage } from '../../utils/settings-store.js';
 import {
-    CAPTURE_MODES, REDACTION_NOTE, REDACTION_STYLES, isScreenshotSettingKey, readScreenshotSettings, saveCaptureMode,
-    saveIncludeCaptureTime, saveRedactionStyle
+    CAPTURE_MODES, CAPTURE_TIME_LABEL, REDACTION_NOTE, REDACTION_STYLES, isScreenshotSettingKey, readScreenshotSettings,
+    saveCaptureMode, saveIncludeCaptureTime, saveRedactionStyle
 } from './settings.js';
 
 const screenshotStore = globalThis.InfinityGauntletScreenshotStore;
@@ -22,6 +22,8 @@ function createChoiceRow( { title, detail, options, problem, save } ) {
     return {
         row,
         show( selected ) {
+            // Drawing it again would take the focus away from the person using it.
+            if ( row.contains( document.activeElement ) ) return;
             row.replaceChildren( createTextBlock( title, detail ), createChoice( {
                 label: title,
                 options,
@@ -57,14 +59,13 @@ function createNewScreenshotsSection() {
 }
 
 function createExportSection() {
-    const title = 'Add the capture time to the file name';
     const problem = createProblemLine();
     const example = createElement( 'span' );
     const showExample = includeTimestamp => {
         example.textContent = getScreenshotFilename( EXAMPLE_TITLE, { date: EXAMPLE_DATE, includeTimestamp } );
     };
     const control = createSwitch( {
-        label: title,
+        label: CAPTURE_TIME_LABEL,
         checked: true,
         async onChange( isIncluded ) {
             const isSaved = await problem.guard( () => saveIncludeCaptureTime( isIncluded ), SAVE_FAILED );
@@ -72,7 +73,7 @@ function createExportSection() {
             return isSaved;
         }
     } );
-    const row = createSettingRow( { title, description: example, control } );
+    const row = createSettingRow( { title: CAPTURE_TIME_LABEL, description: example, control } );
     const element = createSection( {
         title: 'Exported files',
         description: 'Used by both the editor and the library.',
@@ -100,13 +101,13 @@ export async function mountOptions( container, { signal } ) {
     }
 
     await load();
-    // A change made on this tab shows itself. This is for another tab or another computer.
+    // For a change made in the editor, in another tab or on another computer.
     const refresh = createRefresher( () => load()
         .catch( error => console.error( 'Main page: Error reading the screenshot settings:', error ) ) );
     watchStorage( {
         areas: [ 'sync', 'local' ],
         isRelevant: isScreenshotSettingKey,
-        onChange: () => { if ( !container.contains( document.activeElement ) ) refresh(); },
+        onChange: refresh,
         signal
     } );
     container.append( createColumns( ...sections.map( section => [ section.element ] ) ) );

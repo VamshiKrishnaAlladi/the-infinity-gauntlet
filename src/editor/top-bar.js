@@ -1,6 +1,7 @@
 import { createButton, createSplitButton } from '../ui/controls.js';
 import { createElement, createIcon } from '../ui/elements.js';
 import { getLibraryAddress } from '../tools/screenshots/addresses.js';
+import { CAPTURE_TIME_LABEL } from '../tools/screenshots/settings.js';
 import { createIconButton, createRule } from './toolbar.js';
 
 const UNTITLED = 'Untitled Page';
@@ -29,7 +30,7 @@ function createCopyButton( onCopy ) {
     } );
 }
 
-function createOutputControls( { onDelete, onCopy, onExport, onExportOriginal } ) {
+function createOutputControls( { onDelete, onCopy, onExport, onExportOriginal, getIsTimeIncluded, onTimeToggle } ) {
     return [
         createIconButton( { icon: 'trash', ariaLabel: 'Delete screenshot', onClick: onDelete } ),
         createCopyButton( onCopy ),
@@ -38,9 +39,14 @@ function createOutputControls( { onDelete, onCopy, onExport, onExportOriginal } 
             children: [ createIcon( 'save' ), createElement( 'span', { className: 'name', children: [ 'Export' ] } ) ],
             onClick: onExport,
             menuLabel: 'More export options',
-            items: [
+            items: () => [
                 { label: 'Edited image', hint: 'With redactions and marks', onSelect: onExport },
-                { label: 'Original image', hint: 'Shows everything you covered', onSelect: onExportOriginal }
+                { label: 'Original image', hint: 'Shows everything you covered', onSelect: onExportOriginal },
+                { isDivider: true },
+                {
+                    label: CAPTURE_TIME_LABEL, hint: 'Only in saved files, not in the title',
+                    checked: getIsTimeIncluded(), onToggle: onTimeToggle
+                }
             ]
         } )
     ];
@@ -48,7 +54,7 @@ function createOutputControls( { onDelete, onCopy, onExport, onExportOriginal } 
 
 // The bar while a screenshot loads, or when there is none.
 export function createIdleTopBar() {
-    const controls = createOutputControls( {} );
+    const controls = createOutputControls( { getIsTimeIncluded: () => true } );
     for ( const control of controls ) {
         for ( const button of control.matches( 'button' ) ? [ control ] : control.querySelectorAll( '.btn' ) ) button.disabled = true;
     }

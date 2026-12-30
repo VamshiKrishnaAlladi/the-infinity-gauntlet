@@ -342,6 +342,42 @@ describe( 'LinkedIn Learning mini player', () => {
             expect( video.pause ).not.toHaveBeenCalled();
         } );
 
+        // LinkedIn's "visibilityMonitor" acts on "playing", before any time passes.
+        describe( 'at once, because the sound is off', () => {
+            let monitor;
+            const startPlaying = () => { for ( const name of [ 'play', 'playing' ] ) video.dispatchEvent( new Event( name ) ); };
+
+            function addMonitor( { isMuted = true } = {} ) {
+                monitor = { hasPaused: false, isMuted: () => isMuted, checkPlayback() { if ( this.isMuted() ) this.hasPaused = true; } };
+                const plugin = monitor;
+                document.querySelector( '.video-js' ).player = { usingPlugin: name => name === 'visibilityMonitor', visibilityMonitor: () => plugin };
+                video.addEventListener( 'playing', () => plugin.checkPlayback() );
+            }
+
+            it( 'should stop that pause only while the mini player is open', () => {
+                addMonitor();
+                startPlaying();
+                expect( monitor.hasPaused ).toBe( false );
+                window.documentPictureInPicture.window = null;
+                startPlaying();
+                expect( monitor.hasPaused ).toBe( true );
+            } );
+
+            it( 'should stop it for the next lesson\u2019s player too', () => {
+                video = showLesson();
+                addMonitor();
+                startPlaying();
+                expect( monitor.hasPaused ).toBe( false );
+            } );
+
+            it( 'should leave a video with sound to LinkedIn', () => {
+                addMonitor( { isMuted: false } );
+                startPlaying();
+                window.documentPictureInPicture.window = null;
+                expect( monitor.isMuted() ).toBe( false );
+            } );
+        } );
+
         it( 'should leave a plugin without that check alone', () => {
             const plugin = {};
             document.querySelector( '.video-js' ).player.playbackAudit = () => plugin;

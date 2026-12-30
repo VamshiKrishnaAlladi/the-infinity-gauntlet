@@ -54,7 +54,8 @@
         },
         // Stays on after the video is back, because the page's captions need it from then on too.
         onVideoTaken( video ) {
-            video.addEventListener( 'timeupdate', announceTime );
+            // The next lesson's player can pause itself on "playing", so it has to be ready by "play".
+            for ( const name of [ 'play', 'timeupdate' ] ) video.addEventListener( name, announceTime );
             announceTime();
         },
         // A lesson can load into the same video or bring a new player, and a quiz has none.

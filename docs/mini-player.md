@@ -57,10 +57,11 @@ bandwidth and resolution. Once the mini player has opened, `src/linkedin-caption
 that off the page and the window, and shows the real captions if they are on. It leaves the
 page's track settings alone.
 
-LinkedIn pauses a video about a second after its page is hidden, such as behind another tab
-or on another desktop. `src/linkedin-background-play.js` stops that pause while the mini
-player is open. It overrides one check in LinkedIn's `playbackAudit` plugin, so other pauses
-and the page's progress reports are unchanged. If LinkedIn renames the check, its pause returns.
+LinkedIn has two plugins that pause a video once its page is hidden, such as behind another
+tab or on another desktop: `visibilityMonitor` at once if the sound is off, and
+`playbackAudit` after a second. `src/linkedin-background-play.js` stops both while the mini
+player is open. It overrides one check in each, so other pauses and the page's progress
+reports are unchanged. If LinkedIn renames a check, that pause returns.
 
 ## Size and position
 

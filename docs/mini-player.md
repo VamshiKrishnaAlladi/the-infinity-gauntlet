@@ -52,6 +52,11 @@ video, so `src/linkedin-player.js` copies the text. Video.js also stops moving c
 once its video has changed windows, so `src/linkedin-captions.js` does that, in the page's
 own world because only that can reach the Video.js player.
 
+When a lesson starts muted, LinkedIn can show its streaming data as captions: JSON with the
+bandwidth and resolution. Once the mini player has opened, `src/linkedin-captions.js` keeps
+that off the page and the window, and shows the real captions if they are on. It leaves the
+page's track settings alone.
+
 LinkedIn pauses a video about a second after its page is hidden, such as behind another tab
 or on another desktop. `src/linkedin-background-play.js` stops that pause while the mini
 player is open. It overrides one check in LinkedIn's `playbackAudit` plugin, so other pauses

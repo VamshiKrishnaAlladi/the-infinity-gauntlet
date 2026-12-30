@@ -220,20 +220,76 @@ describe( 'LinkedIn Learning mini player', () => {
         window.eval( fs.readFileSync( path.join( __dirname, '../../src/linkedin-captions.js' ), 'utf8' ) );
         await loadPage();
         const video = showLesson();
-        const createTrack = mode => ( { mode, stopTracking: jest.fn(), timeupdateHandler: jest.fn() } );
-        const [ shown, off ] = [ createTrack( 'showing' ), createTrack( 'disabled' ) ];
-        document.querySelector( '.video-js' ).player = { textTracks: () => ( { 0: shown, 1: off, 2: { mode: 'showing' }, length: 3 } ) };
+        const createTrack = ( mode, kind = 'captions' ) => ( { mode, kind, stopTracking: jest.fn(), timeupdateHandler: jest.fn() } );
+        const [ shown, off, data ] = [ createTrack( 'showing' ), createTrack( 'disabled' ), createTrack( 'hidden', 'metadata' ) ];
+        document.querySelector( '.video-js' ).player = { textTracks: () => ( { 0: shown, 1: off, 2: { mode: 'showing', kind: 'captions' }, 3: data, length: 4 } ) };
         const passTime = () => video.dispatchEvent( new Event( 'timeupdate' ) );
         passTime();
         expect( shown.timeupdateHandler ).not.toHaveBeenCalled();
         await open();
-        passTime();
         expect( shown.timeupdateHandler ).toHaveBeenCalledTimes( 1 );
-        pip.close();
         passTime();
         expect( shown.timeupdateHandler ).toHaveBeenCalledTimes( 2 );
-        expect( shown.stopTracking ).toHaveBeenCalledTimes( 2 );
+        pip.close();
+        passTime();
+        expect( shown.timeupdateHandler ).toHaveBeenCalledTimes( 3 );
+        expect( shown.stopTracking ).toHaveBeenCalledTimes( 3 );
         expect( off.timeupdateHandler ).not.toHaveBeenCalled();
+        expect( data.timeupdateHandler ).not.toHaveBeenCalled();
+    } );
+
+    describe( 'when LinkedIn shows its streaming data as captions', () => {
+        const track = ( kind, mode, text ) => ( { kind, mode, text } );
+        let tracks;
+        let display;
+
+        // Draws the first showing track of any kind, as LinkedIn's own player does.
+        function addDisplay() {
+            const element = document.querySelector( '.vjs-text-track-display' );
+            display = {
+                updateForTrack( shown ) {
+                    element.innerHTML = [ shown ].flat().map( ( { text } ) => `<div class="vjs-text-track-cue">${text}</div>` ).join( '' );
+                },
+                updateDisplay() {
+                    element.innerHTML = '';
+                    const shown = tracks.find( ( { mode } ) => mode === 'showing' );
+                    if ( shown ) this.updateForTrack( shown );
+                    changePage();
+                }
+            };
+            document.querySelector( '.video-js' ).player = { textTracks: () => tracks, getChild: name => ( name === 'textTrackDisplay' ? display : null ) };
+            display.updateDisplay();
+        }
+
+        const shownText = () => [ document.querySelector( '.vjs-text-track-display' ).textContent, inWindow( '.caption' ).textContent ];
+
+        beforeAll( () => window.eval( fs.readFileSync( path.join( __dirname, '../../src/linkedin-captions.js' ), 'utf8' ) ) );
+
+        beforeEach( async () => {
+            tracks = [ track( 'metadata', 'showing', '{"bandwidth":1}' ), track( 'captions', 'disabled', 'Hello' ) ];
+            await loadPage();
+            showLesson( { isPlaying: false } );
+            addDisplay();
+            expect( document.querySelector( '.vjs-text-track-display' ).textContent ).toBe( '{"bandwidth":1}' );
+            await open();
+        } );
+
+        it( 'should show it neither on the page nor in the window, even while paused', () => {
+            expect( shownText() ).toEqual( [ '', '' ] );
+        } );
+
+        it.each( [ 'captions', 'subtitles' ] )( 'should show the %s that are on instead', kind => {
+            tracks[ 1 ] = track( kind, 'showing', 'Hello' );
+            display.updateDisplay();
+            expect( shownText() ).toEqual( [ 'Hello', 'Hello' ] );
+        } );
+
+        it( 'should leave the tracks\u2019 modes and other drawing alone', () => {
+            expect( tracks.map( ( { mode } ) => mode ) ).toEqual( [ 'showing', 'disabled' ] );
+            tracks = [ track( 'descriptions', 'showing', 'A chart' ) ];
+            display.updateDisplay();
+            expect( document.querySelector( '.vjs-text-track-display' ).textContent ).toBe( 'A chart' );
+        } );
     } );
 
     describe( 'when LinkedIn pauses videos on a hidden page', () => {

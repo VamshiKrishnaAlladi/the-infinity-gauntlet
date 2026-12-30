@@ -134,6 +134,88 @@ describe( 'LinkedIn Learning mini player', () => {
         expect( inWindow( '.caption' ).hidden ).toBe( true );
     } );
 
+    describe( 'captions button', () => {
+        const toggle = () => inWindow( '.captions-toggle' );
+        const isOn = () => toggle().getAttribute( 'aria-pressed' );
+        const addControl = html => {
+            document.querySelector( '.vjs-control-bar' ).insertAdjacentHTML( 'beforeend', html );
+            return document.querySelector( '.vjs-control-bar' ).lastElementChild;
+        };
+
+        // Selecting an item moves the mark and the on state, as in LinkedIn's own player.
+        function addMenu( ...languages ) {
+            const menu = addControl( `<div class="vjs-captions-menu-toggle"><button></button><ul>${[ 'Off', ...languages ].map( label =>
+                `<li class="vjs-menu-item"><span class="vjs-menu-item-text">${label}</span></li>` ).join( '' )}</ul></div>` );
+            const items = [ ...menu.querySelectorAll( 'li' ) ];
+            for ( const item of items ) item.addEventListener( 'click', () => {
+                for ( const other of items ) other.classList.toggle( 'vjs-selected', other === item );
+                menu.classList.toggle( 'vjs-captions-active', item !== items[ 0 ] );
+                changePage();
+            } );
+            changePage();
+            return { choose: label => items.find( item => item.textContent === label ).click(), selected: () => menu.querySelector( '.vjs-selected' )?.textContent };
+        }
+
+        beforeEach( async () => {
+            await loadPage();
+            showLesson();
+            await open();
+        } );
+
+        afterEach( () => { document.documentElement.lang = ''; } );
+
+        it( 'should be hidden when the page has no captions button, or hides it', () => {
+            expect( toggle().hidden ).toBe( true );
+            const pageToggle = addControl( '<button class="vjs-captions-toggle vjs-hidden"></button>' );
+            changePage();
+            expect( toggle().hidden ).toBe( true );
+            pageToggle.classList.remove( 'vjs-hidden' );
+            changePage();
+            expect( toggle().hidden ).toBe( false );
+        } );
+
+        it( 'should press the page\u2019s button and follow it, also into the next lesson', () => {
+            const pageToggle = addControl( '<button class="vjs-captions-toggle"></button>' );
+            pageToggle.addEventListener( 'click', () => { pageToggle.classList.toggle( 'vjs-captions-active' ); changePage(); } );
+            changePage();
+            expect( isOn() ).toBe( 'false' );
+            toggle().click();
+            expect( pageToggle.classList.contains( 'vjs-captions-active' ) ).toBe( true );
+            expect( isOn() ).toBe( 'true' );
+            pageToggle.click();
+            expect( isOn() ).toBe( 'false' );
+            showLesson();
+            expect( toggle().hidden ).toBe( true );
+            addControl( '<button class="vjs-captions-toggle vjs-captions-active"></button>' );
+            changePage();
+            expect( [ toggle().hidden, isOn() ] ).toEqual( [ false, 'true' ] );
+        } );
+
+        it( 'should choose "Off" and the last language in the signed-in page\u2019s menu', () => {
+            const menu = addMenu( 'Deutsch', 'English', 'Espa\u00f1ol' );
+            menu.choose( 'Espa\u00f1ol' );
+            expect( isOn() ).toBe( 'true' );
+            toggle().click();
+            expect( [ menu.selected(), isOn() ] ).toEqual( [ 'Off', 'false' ] );
+            toggle().click();
+            expect( [ menu.selected(), isOn() ] ).toEqual( [ 'Espa\u00f1ol', 'true' ] );
+        } );
+
+        it.each( [
+            [ 'en_US', 'English (auto-generated)' ], [ 'es', 'Espa\u00f1ol' ], [ '', 'English (auto-generated)' ], [ 'ja', 'Deutsch' ]
+        ] )( 'should start with the page\u2019s language, else the first: %s', ( lang, expected ) => {
+            document.documentElement.lang = lang;
+            const menu = addMenu( 'Deutsch', 'English (auto-generated)', 'Espa\u00f1ol' );
+            toggle().click();
+            expect( menu.selected() ).toBe( expected );
+        } );
+
+        it( 'should be hidden when the menu has no language', () => {
+            addMenu();
+            expect( toggle().hidden ).toBe( true );
+        } );
+    } );
+
     it( 'should move captions on with the time of a video that was moved, also once it is back', async () => {
         window.eval( fs.readFileSync( path.join( __dirname, '../../src/linkedin-captions.js' ), 'utf8' ) );
         await loadPage();

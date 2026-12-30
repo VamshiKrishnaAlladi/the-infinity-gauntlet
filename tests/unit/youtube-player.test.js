@@ -348,6 +348,90 @@ describe.each(['YouTube', 'YouTube Music'])('%s mini player', service => {
         expect(document.querySelector('#movie_player video')).toBe(video);
     });
 
+    it('shows no captions button when the page has none', async () => {
+        launcher.click();
+        await flush();
+        expect(pip.document.querySelector('.captions-toggle').hidden).toBe(true);
+    });
+
+    if (!isMusic) {
+        describe('with captions on the page', () => {
+            const toggle = () => pip.document.querySelector('.captions-toggle');
+            const caption = () => pip.document.querySelector('.caption');
+            let pageToggle;
+
+            beforeEach(async () => {
+                document.querySelector('#movie_player').insertAdjacentHTML('beforeend', `
+                    <button class="ytp-subtitles-button" aria-pressed="false" aria-label="Subtitles/closed captions unavailable"><svg></svg></button>
+                    <div class="ytp-caption-window-container"></div>`);
+                pageToggle = document.querySelector('.ytp-subtitles-button');
+                pageToggle.addEventListener('click', () => {
+                    pageToggle.setAttribute('aria-pressed', String(pageToggle.getAttribute('aria-pressed') !== 'true'));
+                    refresh();
+                });
+                launcher.click();
+                await flush();
+            });
+
+            it('presses the page\u2019s button and follows it, whichever side is used', () => {
+                expect(toggle().hidden).toBe(false);
+                expect(toggle().getAttribute('aria-label')).toBe('Captions');
+                expect(toggle().getAttribute('aria-pressed')).toBe('false');
+                toggle().click();
+                expect(pageToggle.getAttribute('aria-pressed')).toBe('true');
+                expect(toggle().getAttribute('aria-pressed')).toBe('true');
+                pageToggle.click();
+                expect(toggle().getAttribute('aria-pressed')).toBe('false');
+            });
+
+            it('shows the page\u2019s caption lines, without its settings notice', () => {
+                const line = text => `<span class="caption-visual-line"><span class="ytp-caption-segment">${text}</span></span>`;
+                document.querySelector('.ytp-caption-window-container').innerHTML = `
+                    <div class="caption-window">${line('Hello')}${line('there <i>you</i>')}</div>
+                    <div class="caption-window">${line('English')}${line('Click <svg></svg> for settings')}</div>`;
+                refresh();
+                expect(caption().textContent).toBe('Hello\nthere you');
+                document.querySelector('.ytp-caption-window-container').innerHTML = '';
+                refresh();
+                expect(caption().hidden).toBe(true);
+            });
+
+            it('follows a caption whose text YouTube changes in place', async () => {
+                pip.close();
+                observe.mockRestore();
+                document.querySelector('.ytp-caption-window-container').innerHTML = '<div class="caption-window"><span class="caption-visual-line">First</span></div>';
+                pip.document = document.implementation.createHTMLDocument();
+                pip.closed = false;
+                launcher.click();
+                await flush();
+                expect(caption().textContent).toBe('First');
+                document.querySelector('.caption-visual-line').firstChild.data = 'Second';
+                await flush();
+                expect(caption().textContent).toBe('Second');
+            });
+
+            it.each([
+                ['fades its icon', '<svg fill-opacity="0.3"></svg>', ''],
+                ['hides its button', '', 'display: none']
+            ])('hides the button while a video has no captions and the page %s', (_, icon, style) => {
+                pageToggle.innerHTML = icon;
+                pageToggle.style.cssText = style;
+                refresh();
+                expect(toggle().hidden).toBe(true);
+                pageToggle.innerHTML = '<svg></svg>';
+                pageToggle.style.cssText = '';
+                refresh();
+                expect(toggle().hidden).toBe(false);
+            });
+
+            it('stops watching the page once the window closes', () => {
+                disconnect.mockClear();
+                pip.close();
+                expect(disconnect).toHaveBeenCalledTimes(1);
+            });
+        });
+    }
+
     if (isMusic) {
         it('uses the Music playback bar and updates artwork as songs change', async () => {
             expect(launcher.closest('ytmusic-player-bar')).not.toBeNull();

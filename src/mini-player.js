@@ -13,6 +13,7 @@
         pause: '<path d="M9 5v14M15 5v14"/>',
         volume: '<path d="m11 5-5 4H3v6h3l5 4Z"/><path d="M15 8a6 6 0 0 1 0 8M18 5a10 10 0 0 1 0 14"/>',
         muted: '<path d="m11 5-5 4H3v6h3l5 4Z"/><path d="m16 9 6 6m0-6-6 6"/>',
+        captions: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10.5 10.5a2 2 0 1 0 0 3m6.5-3a2 2 0 1 0 0 3"/>',
         back: '<path d="M9 4H4v16h16v-5M20 4l-9 9m0-7v7h7"/>'
     };
 
@@ -137,10 +138,14 @@
                 button:hover { background: #ffffff24; }
                 button:focus-visible, input:focus-visible { outline: 2px solid white; outline-offset: 2px; }
                 svg { width: 20px; height: 20px; }
+                .captions-toggle[hidden] { display: none; }
+                .captions-toggle[aria-pressed="true"] rect { fill: currentColor; }
+                .captions-toggle[aria-pressed="true"] path { stroke: #101010; }
                 .time { margin-right: auto; font-variant-numeric: tabular-nums; white-space: nowrap; color: #eee; }
                 input { display: block; width: 100%; height: 14px; margin: 0 0 3px; accent-color: white; cursor: pointer; }
                 input:disabled { opacity: .35; cursor: default; }
                 .status { position: absolute; top: 10px; left: 12px; right: 12px; margin: 0; text-shadow: 0 1px 4px black; }
+                @media (max-width: 280px) { .row { gap: 0; } }
                 @media (hover: none) { .controls { opacity: 1; } .caption { bottom: 80px; } }
                 @media (prefers-reduced-motion: reduce) { .controls, .caption { transition: none; } }
             `;
@@ -172,13 +177,15 @@
             const play = button(doc, 'Play', 'play', togglePlay);
             play.className = 'play-toggle';
             const mute = button(doc, 'Mute', 'volume', () => { video.muted = !video.muted; });
+            const captionsToggle = button(doc, 'Captions', 'captions', () => site.getCaptionToggle?.()?.press());
+            captionsToggle.className = 'captions-toggle';
             const timestamp = doc.createElement('span');
             timestamp.className = 'time';
             const back = button(doc, `Return to ${site.name}`, 'back', () => {
                 window.focus();
                 pip.close();
             });
-            row.append(mute, timestamp, back);
+            row.append(mute, captionsToggle, timestamp, back);
             const transport = doc.createElement('div');
             transport.className = 'transport';
             transport.append(seek, row);
@@ -208,6 +215,9 @@
             const captionText = doc.createElement('span');
             caption.append(captionText);
             function syncCaption() {
+                const toggle = site.getCaptionToggle?.();
+                captionsToggle.hidden = !toggle;
+                captionsToggle.setAttribute('aria-pressed', String(Boolean(toggle?.isOn)));
                 const text = site.getCaption?.() ?? '';
                 if (captionText.textContent !== text) captionText.textContent = text;
                 caption.hidden = !text;

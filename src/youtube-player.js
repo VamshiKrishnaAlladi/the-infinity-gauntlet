@@ -14,9 +14,27 @@
         button: { ...button, className: 'ytp-button' },
         findVideo: () => document.querySelector('#movie_player video'),
         findControls: () => document.querySelector('#movie_player .ytp-right-controls'),
-        watchPage({ close }) {
+        // YouTube draws captions beside the video, so they don't move with it. Its "Click [icon] for settings" notice is left out.
+        getCaption: () => [...document.querySelectorAll('#movie_player .caption-window:not(:has(svg)) .caption-visual-line')]
+            .map(line => line.textContent.trim()).filter(Boolean).join('\n'),
+        getCaptionToggle() {
+            const toggle = document.querySelector('#movie_player .ytp-subtitles-button');
+            // Without captions YouTube fades the icon or hides the button, depending on the version it serves.
+            // Its labels are translated, and one says "unavailable" even with captions.
+            if (!toggle || toggle.querySelector('svg[fill-opacity="0.3"]') || getComputedStyle(toggle).display === 'none') return null;
+            return { isOn: toggle.getAttribute('aria-pressed') === 'true', press: () => toggle.click() };
+        },
+        watchPage({ close, sync }) {
+            const observer = new MutationObserver(sync);
+            observer.observe(document.querySelector('#movie_player'), {
+                subtree: true, childList: true, characterData: true, attributes: true,
+                attributeFilter: ['aria-pressed', 'fill-opacity']
+            });
             document.addEventListener('yt-navigate-start', close);
-            return () => document.removeEventListener('yt-navigate-start', close);
+            return () => {
+                observer.disconnect();
+                document.removeEventListener('yt-navigate-start', close);
+            };
         }
     };
 

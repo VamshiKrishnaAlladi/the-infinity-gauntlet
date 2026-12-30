@@ -6,7 +6,7 @@ On LinkedIn Learning, it is beside the full screen button.
 Keep the source tab open. Songs show their current artwork; music videos retain
 the video view. All three use the same hover controls and keyboard shortcuts.
 
-Hover over the mini player or tab into it to reveal play/pause, mute, the timeline,
+Hover over the mini player or tab into it to reveal play/pause, mute, captions, the timeline,
 and return-to-page controls in a floating overlay on the video. Left/Right arrow
 keys and the left/right overlay buttons rewind/advance 10 seconds. Holding either
 increases the total seek from the starting position to 20s, 30s, 1m, and 3m at
@@ -18,6 +18,16 @@ within YouTube closes the mini player before the source player is replaced.
 YouTube Music browsing keeps the popout open, with artwork refreshed as tracks
 change. If Music replaces its media element, the popout closes safely; reopen it
 from the playback bar.
+
+## Captions
+
+The captions button presses the page's own captions button and shows its state, so the
+two always agree and the choice stays the page's. It is hidden when the video has no
+captions, and on YouTube Music. The page keeps drawing the captions, and the window
+copies their text.
+
+Signed in, LinkedIn Learning has a menu of languages instead of a button. Turning captions
+on picks the language last used in that tab, or else the page's own language.
 
 ## LinkedIn Learning
 

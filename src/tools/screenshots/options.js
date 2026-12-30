@@ -7,8 +7,8 @@ import {
 } from '../../ui/page-parts.js';
 import { watchStorage } from '../../utils/settings-store.js';
 import {
-    CAPTURE_MODES, CAPTURE_TIME_LABEL, REDACTION_NOTE, REDACTION_STYLES, isScreenshotSettingKey, readScreenshotSettings,
-    saveCaptureMode, saveIncludeCaptureTime, saveRedactionStyle
+    CAPTURE_MODES, REDACTION_NOTE, REDACTION_STYLES, isScreenshotSettingKey, readScreenshotSettings, saveCaptureMode,
+    saveIncludeCaptureTime, saveRedactionStyle
 } from './settings.js';
 
 const screenshotStore = globalThis.InfinityGauntletScreenshotStore;
@@ -59,13 +59,14 @@ function createNewScreenshotsSection() {
 }
 
 function createExportSection() {
+    const title = 'Add the capture time to the file name';
     const problem = createProblemLine();
     const example = createElement( 'span' );
     const showExample = includeTimestamp => {
         example.textContent = getScreenshotFilename( EXAMPLE_TITLE, { date: EXAMPLE_DATE, includeTimestamp } );
     };
     const control = createSwitch( {
-        label: CAPTURE_TIME_LABEL,
+        label: title,
         checked: true,
         async onChange( isIncluded ) {
             const isSaved = await problem.guard( () => saveIncludeCaptureTime( isIncluded ), SAVE_FAILED );
@@ -73,7 +74,7 @@ function createExportSection() {
             return isSaved;
         }
     } );
-    const row = createSettingRow( { title: CAPTURE_TIME_LABEL, description: example, control } );
+    const row = createSettingRow( { title, description: example, control } );
     const element = createSection( {
         title: 'Exported files',
         description: 'Used by both the editor and the library.',

@@ -90,11 +90,11 @@ function setUpLeaving( draft ) {
 }
 
 // The Options tab has the same setting, and can be open at the same time.
-function watchCaptureTime( state ) {
+function watchCaptureTime( onChange ) {
     watchStorage( {
         areas: [ 'local' ],
         isRelevant: key => key === screenshotStore.INCLUDE_CAPTURE_TIME_KEY,
-        onChange: createRefresher( async () => { state.isTimeIncluded = await screenshotStore.shouldIncludeCaptureTime(); } ),
+        onChange: createRefresher( async () => onChange( await screenshotStore.shouldIncludeCaptureTime() ) ),
         signal: new AbortController().signal
     } );
 }
@@ -144,7 +144,7 @@ function createActions( { item, content, draft, problem, canvas, edits } ) {
 }
 
 async function openEditor( item, image, { redactionStyle, isTimeIncluded } ) {
-    const state = { tool: 'redact', redactionStyle, isTimeIncluded, isDragging: false };
+    const state = { tool: 'redact', redactionStyle, isDragging: false };
     const content = { title: item.title };
     const problem = createProblemLine();
     problem.element.classList.add( 'eproblem' );
@@ -179,12 +179,8 @@ async function openEditor( item, image, { redactionStyle, isTimeIncluded } ) {
             showTitle();
             draft.touch();
         },
-        getIsTimeIncluded: () => state.isTimeIncluded,
-        async onTimeToggle( isIncluded ) {
-            const isSaved = await problem.guard( () => saveIncludeCaptureTime( isIncluded ), 'Couldn\u2019t save it.' );
-            if ( isSaved ) state.isTimeIncluded = isIncluded;
-            return isSaved;
-        },
+        isTimeIncluded,
+        onTimeToggle: isIncluded => problem.guard( () => saveIncludeCaptureTime( isIncluded ), 'Couldn\u2019t save it.' ),
         ...createActions( { item, content, draft, problem, canvas, edits } )
     } );
 
@@ -226,7 +222,7 @@ async function openEditor( item, image, { redactionStyle, isTimeIncluded } ) {
     setUpEditKeys( { edits, state, announce } );
     setUpPictureKeys( { canvas, edits, state, toolbar, announce } );
     setUpLeaving( draft );
-    watchCaptureTime( state );
+    watchCaptureTime( topBar.showTimeIncluded );
 
     if ( !item.isThumbnailCurrent ) {
         await screenshotStore.saveScreenshotThumbnail( item.id, {

@@ -10,7 +10,6 @@ const BODY = fs.readFileSync( path.join( __dirname, '../../src/screenshot-review
     .replace( /<script[\s\S]*<\/script>/, '' );
 const ORIGINAL = new Blob( [ 'original' ], { type: 'image/png' } );
 const LIBRARY = 'chrome-extension://test/src/main.html#/screenshots';
-const TIME_LABEL = 'Add the capture time to the file name';
 const RECT = { x: 100, y: 100, width: 300, height: 200 };
 const REDACTION = { id: 'r1', kind: 'rect', tool: 'redact', mode: 'solid', rect: RECT };
 
@@ -562,10 +561,9 @@ describe( 'Screenshot editor', () => {
     } );
 
     describe( 'the capture time in the file name', () => {
-        const toggle = () => [ ...document.querySelectorAll( '[role="menuitemcheckbox"]' ) ].find( item => item.textContent.includes( TIME_LABEL ) );
-        const isOn = () => toggle().getAttribute( 'aria-checked' );
-        const openMenu = () => click( byLabel( 'More export options' ) );
+        const toggle = () => byLabel( 'Include capture time' );
         const shownTitles = () => [ byLabel( 'Screenshot title' ).value, document.title ];
+        const menuNames = () => [ ...byLabel( 'More export options' ).parentElement.querySelectorAll( '.menu button' ) ].map( item => item.firstChild.textContent );
 
         async function rename( name ) {
             const title = byLabel( 'Screenshot title' );
@@ -578,28 +576,36 @@ describe( 'Screenshot editor', () => {
             chrome.downloads.download.mockClear();
             await click( button( 'Export' ) );
             for ( const name of [ 'Edited image', 'Original image' ] ) {
-                await openMenu();
+                await click( byLabel( 'More export options' ) );
                 await click( button( name ) );
             }
             return chrome.downloads.download.mock.calls.map( ( [ { filename } ] ) => filename );
         }
 
+        it( 'should have a labelled and explained switch right after the title, and none in the export menu', async () => {
+            await openEditor();
+            const label = toggle().closest( 'label' );
+            const note = 'Adds the capture time to the saved file\u2019s name';
+            expect( label.previousElementSibling ).toBe( byLabel( 'Screenshot title' ) );
+            expect( label.textContent ).toContain( 'Include capture time' );
+            expect( [ toggle().getAttribute( 'role' ), toggle().checked, label.title ] ).toEqual( [ 'switch', true, note ] );
+            expect( document.getElementById( toggle().getAttribute( 'aria-describedby' ) ).textContent ).toBe( note );
+            expect( menuNames() ).toEqual( [ 'Edited image', 'Original image' ] );
+        } );
+
         it( 'should change every saved file name, and never the title', async () => {
             const local = {};
             await openEditor( { local } );
-            await openMenu();
-            expect( isOn() ).toBe( 'true' );
             const titles = [ 'Plans', 'Plans - Infinity Gauntlet' ];
             expect( shownTitles() ).toEqual( titles );
 
             await click( toggle() );
-            expect( [ isOn(), local.screenshotIncludeTimestamp, status() ] ).toEqual( [ 'false', false, 'Saved' ] );
+            expect( [ toggle().checked, local.screenshotIncludeTimestamp, status() ] ).toEqual( [ false, false, 'Saved' ] );
             expect( shownTitles() ).toEqual( titles );
             expect( await exportEveryWay() ).toEqual( [ 'Plans.png', 'Plans.png', 'Plans - original.png' ] );
 
-            await openMenu();
             await click( toggle() );
-            expect( [ isOn(), local.screenshotIncludeTimestamp ] ).toEqual( [ 'true', true ] );
+            expect( [ toggle().checked, local.screenshotIncludeTimestamp ] ).toEqual( [ true, true ] );
             expect( shownTitles() ).toEqual( titles );
             const time = '[2026-01-02 09.00.00 AM]';
             expect( await exportEveryWay() ).toEqual( [ `${time} Plans.png`, `${time} Plans.png`, `${time} Plans - original.png` ] );
@@ -609,10 +615,8 @@ describe( 'Screenshot editor', () => {
         it( 'should keep a typed title, and add the time to its file only when on', async () => {
             await openEditor( { local: { screenshotIncludeTimestamp: false } } );
             await rename( 'My own name' );
-            await openMenu();
-            expect( isOn() ).toBe( 'false' );
+            expect( toggle().checked ).toBe( false );
             expect( ( await exportEveryWay() )[ 0 ] ).toBe( 'My own name.png' );
-            await openMenu();
             await click( toggle() );
             expect( shownTitles()[ 0 ] ).toBe( 'My own name' );
             expect( ( await exportEveryWay() )[ 0 ] ).toBe( '[2026-01-02 09.00.00 AM] My own name.png' );
@@ -620,16 +624,12 @@ describe( 'Screenshot editor', () => {
             expect( ( await saved() ).title ).toBe( 'My own name' );
         } );
 
-        it( 'should stay in the menu and be reachable with the arrow keys', async () => {
+        it( 'should still undo from the keyboard right after it was pressed', async () => {
             await openEditor();
-            await openMenu();
-            await press( 'ArrowUp', {}, document.activeElement );
-            expect( document.activeElement ).toBe( toggle() );
+            await drag( { x: 100, y: 100 }, { x: 400, y: 300 } );
             await click( toggle() );
-            expect( document.activeElement ).toBe( toggle() );
-            expect( toggle().closest( '.menu' ).hidden ).toBe( false );
-            await press( 'Escape', {}, document.activeElement );
-            expect( document.activeElement ).toBe( byLabel( 'More export options' ) );
+            await press( 'z', { metaKey: true }, toggle() );
+            expect( button( 'Reset' ).disabled ).toBe( true );
         } );
 
         it( 'should follow a change made on the Options tab', async () => {
@@ -639,16 +639,14 @@ describe( 'Screenshot editor', () => {
             const change = { screenshotIncludeTimestamp: { newValue: false } };
             for ( const [ listener ] of chrome.storage.onChanged.addListener.mock.calls ) listener( change, 'local' );
             await settle();
-            await openMenu();
-            expect( isOn() ).toBe( 'false' );
+            expect( toggle().checked ).toBe( false );
         } );
 
         it( 'should keep the old choice and say so when saving it fails', async () => {
             await openEditor();
             chrome.storage.local.set.mockRejectedValueOnce( new Error( 'Full' ) );
-            await openMenu();
             await click( toggle() );
-            expect( [ isOn(), problem() ] ).toEqual( [ 'true', 'Couldn\u2019t save it. Full' ] );
+            expect( [ toggle().checked, problem() ] ).toEqual( [ true, 'Couldn\u2019t save it. Full' ] );
         } );
     } );
 } );

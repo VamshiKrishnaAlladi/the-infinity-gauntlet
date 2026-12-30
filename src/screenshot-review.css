@@ -57,6 +57,14 @@ body {
     background: var(--line);
 }
 
+.title-group {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: var(--s2);
+    min-width: 0;
+}
+
 .etitle {
     flex: 0 1 270px;
     min-width: 0;
@@ -74,7 +82,26 @@ body {
     border-color: var(--control-line);
 }
 
+.time-switch {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--s2);
+    min-height: 36px;
+    padding: 0 var(--s2);
+    color: var(--text-2);
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.time-switch .switch {
+    --knob: 11px;
+}
+
+/* As wide as its longest text, so nothing moves when it changes. */
 .save-status {
+    flex: none;
+    min-width: 64px;
     color: var(--good);
     white-space: nowrap;
 }
@@ -162,6 +189,39 @@ body {
     .hint-line {
         display: none;
     }
+
+    .ebar:not(.tools) > .btn:first-child .name {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
+}
+
+/* The top bar takes two lines: the title with its switch, then the other controls. */
+@media (max-width: 960px) {
+    .ebar:not(.tools) {
+        flex-wrap: wrap;
+        padding: var(--s2);
+    }
+
+    .ebar:not(.tools) .rule {
+        display: none;
+    }
+
+    .title-group {
+        flex-basis: calc(100% - 60px);
+    }
+
+    .etitle {
+        flex: 1 1 0;
+    }
+
+    .title-group ~ .rule + .btn {
+        margin-left: auto;
+    }
 }
 
 @media (max-width: 760px) {
@@ -169,20 +229,15 @@ body {
         padding: var(--s4);
     }
 
-    .ebar {
+    .ebar.tools {
         flex-wrap: wrap;
         padding: var(--s2);
     }
 
-    .ebar .rule {
+    .ebar.tools .rule {
         display: none;
     }
 
-    .etitle {
-        flex: 1 1 120px;
-    }
-
-    .ebar:not(.tools) > .btn:first-child .name,
     .tool .name {
         position: absolute;
         width: 1px;

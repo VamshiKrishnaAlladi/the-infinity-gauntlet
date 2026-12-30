@@ -1,10 +1,12 @@
 import { createButton, createSplitButton } from '../ui/controls.js';
 import { createElement, createIcon } from '../ui/elements.js';
+import { createSwitch } from '../ui/page-parts.js';
 import { getLibraryAddress } from '../tools/screenshots/addresses.js';
-import { CAPTURE_TIME_LABEL } from '../tools/screenshots/settings.js';
 import { createIconButton, createRule } from './toolbar.js';
 
 const UNTITLED = 'Untitled Page';
+const TIME_NOTE = 'Adds the capture time to the saved file\u2019s name';
+const TIME_NOTE_ID = 'time-note';
 const COPIED_MS = 2000;
 const STATUS_TEXT = { saved: 'Saved', saving: 'Saving\u2026', failed: 'Not saved' };
 
@@ -30,7 +32,7 @@ function createCopyButton( onCopy ) {
     } );
 }
 
-function createOutputControls( { onDelete, onCopy, onExport, onExportOriginal, getIsTimeIncluded, onTimeToggle } ) {
+function createOutputControls( { onDelete, onCopy, onExport, onExportOriginal } ) {
     return [
         createIconButton( { icon: 'trash', ariaLabel: 'Delete screenshot', onClick: onDelete } ),
         createCopyButton( onCopy ),
@@ -39,14 +41,9 @@ function createOutputControls( { onDelete, onCopy, onExport, onExportOriginal, g
             children: [ createIcon( 'save' ), createElement( 'span', { className: 'name', children: [ 'Export' ] } ) ],
             onClick: onExport,
             menuLabel: 'More export options',
-            items: () => [
+            items: [
                 { label: 'Edited image', hint: 'With redactions and marks', onSelect: onExport },
-                { label: 'Original image', hint: 'Shows everything you covered', onSelect: onExportOriginal },
-                { isDivider: true },
-                {
-                    label: CAPTURE_TIME_LABEL, hint: 'Only in saved files, not in the title',
-                    checked: getIsTimeIncluded(), onToggle: onTimeToggle
-                }
+                { label: 'Original image', hint: 'Shows everything you covered', onSelect: onExportOriginal }
             ]
         } )
     ];
@@ -54,7 +51,7 @@ function createOutputControls( { onDelete, onCopy, onExport, onExportOriginal, g
 
 // The bar while a screenshot loads, or when there is none.
 export function createIdleTopBar() {
-    const controls = createOutputControls( { getIsTimeIncluded: () => true } );
+    const controls = createOutputControls( {} );
     for ( const control of controls ) {
         for ( const button of control.matches( 'button' ) ? [ control ] : control.querySelectorAll( '.btn' ) ) button.disabled = true;
     }
@@ -81,10 +78,23 @@ function createTitleField( title, onChange ) {
     return input;
 }
 
-export function createTopBar( { title, onTitleChange, onLeave, onMove, ...actions } ) {
+function createTimeSwitch( isTimeIncluded, onToggle ) {
+    const label = 'Include capture time';
+    const control = createSwitch( { label, checked: isTimeIncluded, onChange: onToggle } );
+    control.setAttribute( 'aria-describedby', TIME_NOTE_ID );
+    const note = createElement( 'span', { attributes: { id: TIME_NOTE_ID }, children: [ TIME_NOTE ] } );
+    note.hidden = true;
+    const element = createElement( 'label', {
+        className: 'small time-switch', attributes: { title: TIME_NOTE }, children: [ control, label, note ]
+    } );
+    return { element, control };
+}
+
+export function createTopBar( { title, onTitleChange, isTimeIncluded, onTimeToggle, onLeave, onMove, ...actions } ) {
     const back = createBackLink();
     back.addEventListener( 'click', onLeave );
     const status = createElement( 'span', { className: 'small save-status' } );
+    const timeSwitch = createTimeSwitch( isTimeIncluded, onTimeToggle );
     const newer = createIconButton( { icon: 'left', ariaLabel: 'Newer screenshot', onClick: () => onMove( -1 ) } );
     const older = createIconButton( { icon: 'right', ariaLabel: 'Older screenshot', onClick: () => onMove( 1 ) } );
     const position = createElement( 'span', { className: 'small muted num' } );
@@ -96,12 +106,17 @@ export function createTopBar( { title, onTitleChange, onLeave, onMove, ...action
         children: [
             back, createRule(),
             createElement( 'h1', { className: 'sr', children: [ 'Edit screenshot' ] } ),
-            createTitleField( title, onTitleChange ), status, createElement( 'span', { className: 'grow' } ),
+            createElement( 'div', {
+                className: 'title-group', children: [ createTitleField( title, onTitleChange ), timeSwitch.element, status ]
+            } ),
             newer, position, older, createRule(), ...createOutputControls( actions )
         ]
     } );
     return {
         element,
+        showTimeIncluded( isIncluded ) {
+            timeSwitch.control.checked = isIncluded;
+        },
         showStatus( state ) {
             status.textContent = STATUS_TEXT[ state ];
             status.dataset.state = state;

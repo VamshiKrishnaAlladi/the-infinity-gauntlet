@@ -36,7 +36,7 @@ A capture the user stopped from the popup. It saves nothing, restores the page, 
 
 ### Screenshot Library
 
-Every captured screenshot, kept in IndexedDB until the user confirms deletion. It is shown on the Library tab of the Screenshots page (`src/main.html#/screenshots`). The Options tab next to it holds the capture area, the default redaction style, and whether file names include the capture time. That last setting is also in the editor's export menu. The capture time is only ever added to the saved file's name, never to the title.
+Every captured screenshot, kept in IndexedDB until the user confirms deletion. It is shown on the Library tab of the Screenshots page (`src/main.html#/screenshots`). The Options tab next to it holds the capture area, the default redaction style, and whether file names include the capture time. That last setting is also next to the title in the editor, as "Include capture time". The capture time is only ever added to the saved file's name, never to the title.
 
 ### Screenshot Library Item
 

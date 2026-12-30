@@ -11,7 +11,7 @@ const ARROWS = {
 const TOOL_KEYS = { s: 'select', r: 'redact', h: 'highlight', p: 'pen' };
 
 function isTyping( target ) {
-    return target.matches?.( 'input, textarea' );
+    return target.matches?.( 'input:not([type="checkbox"]), textarea' );
 }
 
 function getName( edit ) {

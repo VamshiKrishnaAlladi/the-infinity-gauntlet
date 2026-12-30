@@ -15,7 +15,6 @@ export const REDACTION_STYLES = [
     { value: 'blur', label: 'Blur', hint: 'Soft and out of focus' }
 ];
 export const REDACTION_NOTE = 'Solid is safest. Text under Mosaic or Blur may still be readable.';
-export const CAPTURE_TIME_LABEL = 'Add the capture time to the file name';
 
 const DEFAULTS = { [ CAPTURE_MODE_KEY ]: 'full-page', [ REDACTION_STYLE_KEY ]: 'solid' };
 

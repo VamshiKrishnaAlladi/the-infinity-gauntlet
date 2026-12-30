@@ -6,7 +6,7 @@ import { setUpEditKeys, setUpPictureKeys } from './editor/keyboard.js';
 import { goTo, reload, replaceWith } from './editor/navigation.js';
 import { createSelectionBox } from './editor/selection-box.js';
 import { createToolbar } from './editor/toolbar.js';
-import { createBackLink, createIdleTopBar, createTopBar } from './editor/top-bar.js';
+import { createIdleTopBar, createLibraryLink, createTopBar } from './editor/top-bar.js';
 import { getEditorAddress, getLibraryAddress } from './tools/screenshots/addresses.js';
 import { canvasToBlob, createThumbnail } from './tools/screenshots/drawing.js';
 import { exportCanvas, exportOriginal } from './tools/screenshots/export.js';
@@ -45,7 +45,7 @@ function showMissing() {
     showMessage( {
         title: 'This screenshot isn\u2019t in the library',
         text: 'It may have been deleted in another tab.',
-        action: createBackLink( 'btn' )
+        action: createLibraryLink()
     } );
 }
 

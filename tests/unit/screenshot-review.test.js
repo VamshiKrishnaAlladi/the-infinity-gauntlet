@@ -491,7 +491,8 @@ describe( 'Screenshot editor', () => {
 
         it( 'should save before going back to the library', async () => {
             await openEditor();
-            const back = document.querySelector( '.ebar a' );
+            const back = byLabel( 'Back to library' );
+            expect( [ back.textContent, back.title ] ).toEqual( [ '', 'Back to library' ] );
             expect( back.getAttribute( 'href' ) ).toBe( LIBRARY );
             await drag( { x: 100, y: 100 }, { x: 400, y: 300 } );
             await click( back );
@@ -582,11 +583,12 @@ describe( 'Screenshot editor', () => {
             return chrome.downloads.download.mock.calls.map( ( [ { filename } ] ) => filename );
         }
 
-        it( 'should have a labelled and explained switch right after the title, and none in the export menu', async () => {
+        it( 'should have a labelled and explained switch right before the page arrows, and none in the export menu', async () => {
             await openEditor();
             const label = toggle().closest( 'label' );
             const note = 'Adds the capture time to the saved file\u2019s name';
-            expect( label.previousElementSibling ).toBe( byLabel( 'Screenshot title' ) );
+            expect( label.nextElementSibling ).toBe( byLabel( 'Newer screenshot' ) );
+            expect( byLabel( 'Screenshot title' ).nextElementSibling ).toBe( document.querySelector( '.save-status' ) );
             expect( label.textContent ).toContain( 'Include capture time' );
             expect( [ toggle().getAttribute( 'role' ), toggle().checked, label.title ] ).toEqual( [ 'switch', true, note ] );
             expect( document.getElementById( toggle().getAttribute( 'aria-describedby' ) ).textContent ).toBe( note );

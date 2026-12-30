@@ -5,16 +5,23 @@ import { getLibraryAddress } from '../tools/screenshots/addresses.js';
 import { createIconButton, createRule } from './toolbar.js';
 
 const UNTITLED = 'Untitled Page';
+const BACK_LABEL = 'Back to library';
 const TIME_NOTE = 'Adds the capture time to the saved file\u2019s name';
 const TIME_NOTE_ID = 'time-note';
 const COPIED_MS = 2000;
 const STATUS_TEXT = { saved: 'Saved', saving: 'Saving\u2026', failed: 'Not saved' };
 
-export function createBackLink( className = 'btn quiet' ) {
+export function createLibraryLink() {
     return createElement( 'a', {
-        className,
-        attributes: { href: getLibraryAddress() },
-        children: [ createIcon( 'back' ), createElement( 'span', { className: 'name', children: [ 'Back to library' ] } ) ]
+        className: 'btn', attributes: { href: getLibraryAddress() }, children: [ createIcon( 'back' ), BACK_LABEL ]
+    } );
+}
+
+function createBackArrow() {
+    return createElement( 'a', {
+        className: 'btn quiet icon-only',
+        attributes: { href: getLibraryAddress(), 'aria-label': BACK_LABEL, title: BACK_LABEL },
+        children: [ createIcon( 'back' ) ]
     } );
 }
 
@@ -57,7 +64,7 @@ export function createIdleTopBar() {
     }
     return createElement( 'header', {
         className: 'ebar',
-        children: [ createBackLink(), createElement( 'span', { className: 'grow' } ), ...controls ]
+        children: [ createBackArrow(), createElement( 'span', { className: 'grow' } ), ...controls ]
     } );
 }
 
@@ -91,25 +98,23 @@ function createTimeSwitch( isTimeIncluded, onToggle ) {
 }
 
 export function createTopBar( { title, onTitleChange, isTimeIncluded, onTimeToggle, onLeave, onMove, ...actions } ) {
-    const back = createBackLink();
+    const back = createBackArrow();
     back.addEventListener( 'click', onLeave );
     const status = createElement( 'span', { className: 'small save-status' } );
     const timeSwitch = createTimeSwitch( isTimeIncluded, onTimeToggle );
     const newer = createIconButton( { icon: 'left', ariaLabel: 'Newer screenshot', onClick: () => onMove( -1 ) } );
     const older = createIconButton( { icon: 'right', ariaLabel: 'Older screenshot', onClick: () => onMove( 1 ) } );
-    const position = createElement( 'span', { className: 'small muted num' } );
+    const position = createElement( 'span', { className: 'small muted num position' } );
     newer.disabled = true;
     older.disabled = true;
 
     const element = createElement( 'header', {
         className: 'ebar',
         children: [
-            back, createRule(),
+            back,
             createElement( 'h1', { className: 'sr', children: [ 'Edit screenshot' ] } ),
-            createElement( 'div', {
-                className: 'title-group', children: [ createTitleField( title, onTitleChange ), timeSwitch.element, status ]
-            } ),
-            newer, position, older, createRule(), ...createOutputControls( actions )
+            createElement( 'div', { className: 'title-group', children: [ createTitleField( title, onTitleChange ), status ] } ),
+            timeSwitch.element, newer, position, older, createRule(), ...createOutputControls( actions )
         ]
     } );
     return {

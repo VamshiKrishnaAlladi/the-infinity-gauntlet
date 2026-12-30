@@ -52,6 +52,11 @@ video, so `src/linkedin-player.js` copies the text. Video.js also stops moving c
 once its video has changed windows, so `src/linkedin-captions.js` does that, in the page's
 own world because only that can reach the Video.js player.
 
+LinkedIn pauses a video about a second after its page is hidden, such as behind another tab
+or on another desktop. `src/linkedin-background-play.js` stops that pause while the mini
+player is open. It overrides one check in LinkedIn's `playbackAudit` plugin, so other pauses
+and the page's progress reports are unchanged. If LinkedIn renames the check, its pause returns.
+
 ## Size and position
 
 The mini player opens the way it was last left, for every video, tab and restart.

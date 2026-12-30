@@ -3,8 +3,8 @@
 
     const { LINKEDIN_MINI_PLAYER_KEY } = globalThis.InfinityGauntletYouTube;
 
-    // Answered by linkedin-captions.js.
-    const moveCaptionsOn = () => document.dispatchEvent( new Event( 'infinity-gauntlet-video-time' ) );
+    // Answered by linkedin-captions.js and linkedin-background-play.js.
+    const announceTime = () => document.dispatchEvent( new Event( 'infinity-gauntlet-video-time' ) );
 
     // Signed in, the page has a menu instead of a button, with "Off" before the languages.
     let lastLanguage = null;
@@ -53,7 +53,7 @@
                 : readCaptionMenu( toggle, isOn );
         },
         // Stays on after the video is back, because the page's captions need it from then on too.
-        onVideoTaken: video => video.addEventListener( 'timeupdate', moveCaptionsOn ),
+        onVideoTaken: video => video.addEventListener( 'timeupdate', announceTime ),
         // A lesson can load into the same video or bring a new player, and a quiz has none.
         watchPage( { followPage } ) {
             const observer = new MutationObserver( followPage );

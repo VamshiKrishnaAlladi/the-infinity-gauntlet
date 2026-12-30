@@ -40,7 +40,7 @@
         },
         {
             "matches": ["https://www.linkedin.com/learning/*"],
-            "js": ["src/linkedin-captions.js"],
+            "js": ["src/linkedin-captions.js", "src/linkedin-background-play.js"],
             "world": "MAIN",
             "run_at": "document_idle"
         },

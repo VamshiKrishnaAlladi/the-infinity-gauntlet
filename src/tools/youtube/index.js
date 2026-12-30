@@ -88,7 +88,7 @@ export const youtube = {
             matches: [ 'https://www.linkedin.com/learning/*' ],
             js: [ ...SHARED_SCRIPTS, 'src/mini-player.js', 'src/linkedin-player.js' ]
         },
-        { matches: [ 'https://www.linkedin.com/learning/*' ], js: [ 'src/linkedin-captions.js' ] }
+        { matches: [ 'https://www.linkedin.com/learning/*' ], js: [ 'src/linkedin-captions.js', 'src/linkedin-background-play.js' ] }
     ],
     isAvailable: context => context.kind === 'browser' || YOUTUBE_HOSTNAMES.includes( context.hostname ) ||
         isOnLinkedInLearning( context ),

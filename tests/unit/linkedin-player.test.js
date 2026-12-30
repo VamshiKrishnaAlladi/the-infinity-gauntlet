@@ -236,6 +236,64 @@ describe( 'LinkedIn Learning mini player', () => {
         expect( off.timeupdateHandler ).not.toHaveBeenCalled();
     } );
 
+    describe( 'when LinkedIn pauses videos on a hidden page', () => {
+        let video;
+        let audit;
+        const passTime = () => video.dispatchEvent( new Event( 'timeupdate' ) );
+        const addPlugin = ( { isOn = true } = {} ) => {
+            const plugin = { isHidden: true, _shouldPause() { return this.isHidden; } };
+            document.querySelector( '.video-js' ).player = { usingPlugin: name => isOn && name === 'playbackAudit', playbackAudit: jest.fn( () => plugin ) };
+            return plugin;
+        };
+
+        beforeAll( () => window.eval( fs.readFileSync( path.join( __dirname, '../../src/linkedin-background-play.js' ), 'utf8' ) ) );
+
+        beforeEach( async () => {
+            await loadPage();
+            video = showLesson();
+            audit = addPlugin();
+            await open();
+            window.documentPictureInPicture.window = pip;
+        } );
+
+        it( 'should stop that pause only while the mini player is open', () => {
+            passTime();
+            expect( audit._shouldPause() ).toBe( false );
+            window.documentPictureInPicture.window = null;
+            expect( audit._shouldPause() ).toBe( true );
+            audit.isHidden = false;
+            expect( audit._shouldPause() ).toBe( false );
+        } );
+
+        it( 'should override each plugin once, including the next lesson\u2019s', () => {
+            passTime();
+            const overridden = audit._shouldPause;
+            passTime();
+            expect( audit._shouldPause ).toBe( overridden );
+            video = showLesson();
+            const next = addPlugin();
+            passTime();
+            expect( next._shouldPause() ).toBe( false );
+        } );
+
+        it( 'should not switch the plugin on, or play or pause anything itself', () => {
+            addPlugin( { isOn: false } );
+            video.play.mockClear();
+            video.pause.mockClear();
+            passTime();
+            expect( document.querySelector( '.video-js' ).player.playbackAudit ).not.toHaveBeenCalled();
+            expect( video.play ).not.toHaveBeenCalled();
+            expect( video.pause ).not.toHaveBeenCalled();
+        } );
+
+        it( 'should leave a plugin without that check alone', () => {
+            const plugin = {};
+            document.querySelector( '.video-js' ).player.playbackAudit = () => plugin;
+            passTime();
+            expect( plugin ).toEqual( {} );
+        } );
+    } );
+
     it( 'should carry on when the next lesson uses the same video', async () => {
         await loadPage();
         const video = showLesson();

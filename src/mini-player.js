@@ -4,6 +4,7 @@
     const { MINI_PLAYER_LAYOUT_KEY, watchFeature } = globalThis.InfinityGauntletYouTube;
     const BUTTON_ID = 'infinity-mini-player-button';
     const NEXT_VIDEO_WAIT_MS = 10000;
+    const LOADING_WAIT_MS = 10000;
 
     const icons = {
         popout: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v8h9"/><path d="m12 12 8-7"/>',
@@ -176,7 +177,13 @@
             };
             const play = button(doc, 'Play', 'play', togglePlay);
             play.className = 'play-toggle';
-            const mute = button(doc, 'Mute', 'volume', () => { video.muted = !video.muted; });
+            // A site sets its own mute on each new video, so press its button where it has one.
+            function toggleMute() {
+                const muted = !video.muted;
+                site.findMuteButton?.()?.click();
+                if (video.muted !== muted) video.muted = muted;
+            }
+            const mute = button(doc, 'Mute', 'volume', toggleMute);
             const captionsToggle = button(doc, 'Captions', 'captions', () => site.getCaptionToggle?.()?.press());
             captionsToggle.className = 'captions-toggle';
             const timestamp = doc.createElement('span');
@@ -227,6 +234,7 @@
             const events = ['play', 'pause', 'timeupdate', 'durationchange', 'volumechange', 'loadedmetadata', 'ended'];
             let original = null;
             let nextVideoTimer = null;
+            let loadingTimer = null;
             player.append(artwork, caption, status, controls);
             doc.body.append(player);
 
@@ -239,16 +247,25 @@
                 player.prepend(video);
                 site.onVideoTaken?.(video);
                 events.forEach(event => video.addEventListener(event, sync));
+                video.addEventListener('emptied', waitForLoading);
+                video.addEventListener('loadedmetadata', stopWaitingForLoading);
                 if (wasPlaying) video.play().catch(() => {
                     status.textContent = 'Press play to continue.';
                 });
             }
 
+            function letGoOfVideo() {
+                stopWaitingForLoading();
+                events.forEach(event => video.removeEventListener(event, sync));
+                video.removeEventListener('emptied', waitForLoading);
+                video.removeEventListener('loadedmetadata', stopWaitingForLoading);
+            }
+
             function returnVideo() {
                 const resumePlayback = !video.paused;
-                events.forEach(event => video.removeEventListener(event, sync));
-                if (original.style === null) video.removeAttribute('style');
-                else video.setAttribute('style', original.style);
+                letGoOfVideo();
+                // A style set by the page since then is for the video playing now, which can have another shape.
+                if (original.style !== null && !video.hasAttribute('style')) video.setAttribute('style', original.style);
                 video.controls = original.controls;
                 if (placeholder.parentNode) placeholder.replaceWith(video);
                 if (resumePlayback && video.isConnected) video.play().catch(() => {});
@@ -263,7 +280,8 @@
                 clearTimeout(nextVideoTimer);
                 nextVideoTimer = null;
                 stopHold();
-                events.forEach(event => video.removeEventListener(event, sync));
+                letGoOfVideo();
+                next.muted = video.muted;
                 video.pause();
                 video.remove();
                 placeholder.remove();
@@ -281,6 +299,27 @@
                     nextVideoTimer = null;
                     if (isVideoGone()) pip.close();
                 }, NEXT_VIDEO_WAIT_MS);
+            }
+
+            // Not every video in a playlist can play, and the page's own message about it stays in the page.
+            function waitForLoading() {
+                clearTimeout(loadingTimer);
+                loadingTimer = setTimeout(() => {
+                    status.textContent = `This video isn\u2019t loading. Return to ${site.name} to see why.`;
+                }, LOADING_WAIT_MS);
+            }
+
+            function stopWaitingForLoading() {
+                clearTimeout(loadingTimer);
+                status.textContent = '';
+            }
+
+            // For when the page changes: it can keep its video, replace it, or have none.
+            function followPage() {
+                const next = site.findVideo();
+                if (next && (isVideoGone() || next.parentElement === placeholder.parentElement)) switchVideo(next);
+                else if (isVideoGone()) waitForNextVideo();
+                else sync();
             }
 
             function sync() {
@@ -359,7 +398,7 @@
                     event.preventDefault();
                     if (!event.repeat) togglePlay();
                 }
-                if (event.key.toLowerCase() === 'm' && !event.repeat) video.muted = !video.muted;
+                if (event.key.toLowerCase() === 'm' && !event.repeat) toggleMute();
             });
             doc.addEventListener('keyup', event => {
                 if (hold?.source === event.key) stopHold();
@@ -368,10 +407,7 @@
             takeVideo();
             const stopWatching = site.watchPage({
                 close: () => pip.close(),
-                isVideoGone,
-                sync,
-                switchVideo,
-                waitForNextVideo
+                followPage
             });
             pip.addEventListener('pagehide', () => {
                 clearTimeout(nextVideoTimer);

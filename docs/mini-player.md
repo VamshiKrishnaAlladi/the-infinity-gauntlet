@@ -13,11 +13,19 @@ increases the total seek from the starting position to 20s, 30s, 1m, and 3m at
 750ms intervals, then stops at 3m until released. Space or K toggles playback,
 including when a control has focus. M toggles mute. Live streams show a Live label with seeking disabled.
 
-Closing the window returns the same video to its original location. Navigating
-within YouTube closes the mini player before the source player is replaced.
-YouTube Music browsing keeps the popout open, with artwork refreshed as tracks
-change. If Music replaces its media element, the popout closes safely; reopen it
-from the playback bar.
+Closing the window returns the video to its original location.
+
+## Playlists and the next video
+
+The window stays open, in place, when the next video starts: in a playlist, with autoplay,
+or picked in the page. It follows the page and never starts a video itself, so with autoplay
+off it stays on the finished one. Mute carries over, because the window presses the page's
+own mute button. If a video hasn't loaded after 10 seconds, the window says so.
+
+The window closes when YouTube goes to a page without its player, such as Home, a channel
+or Shorts. Loading a page afresh closes it on every site, and browsers only open it on a
+click. YouTube Music keeps the window open while browsing, and refreshes the artwork as
+tracks change.
 
 ## Captions
 

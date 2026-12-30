@@ -24,16 +24,19 @@
             if (!toggle || toggle.querySelector('svg[fill-opacity="0.3"]') || getComputedStyle(toggle).display === 'none') return null;
             return { isOn: toggle.getAttribute('aria-pressed') === 'true', press: () => toggle.click() };
         },
-        watchPage({ close, sync }) {
-            const observer = new MutationObserver(sync);
+        findMuteButton: () => document.querySelector('#movie_player .ytp-mute-button'),
+        // The next video plays in the same player, but any other page takes the player away.
+        watchPage({ close, followPage }) {
+            const observer = new MutationObserver(followPage);
             observer.observe(document.querySelector('#movie_player'), {
                 subtree: true, childList: true, characterData: true, attributes: true,
                 attributeFilter: ['aria-pressed', 'fill-opacity']
             });
-            document.addEventListener('yt-navigate-start', close);
+            const closeOutsideVideos = event => { if (event.detail?.pageType !== 'watch') close(); };
+            document.addEventListener('yt-navigate-start', closeOutsideVideos);
             return () => {
                 observer.disconnect();
-                document.removeEventListener('yt-navigate-start', close);
+                document.removeEventListener('yt-navigate-start', closeOutsideVideos);
             };
         }
     };
@@ -50,12 +53,10 @@
             const audioOnly = !musicPlayer?.hasAttribute('video-mode') || video.videoWidth === 0;
             return audioOnly ? image?.currentSrc || image?.src : null;
         },
-        // Music keeps playing across browsing routes; only close if its player is replaced.
-        watchPage({ close, isVideoGone, sync }) {
-            const observer = new MutationObserver(() => {
-                if (isVideoGone() || youtubeMusic.findVideo()) close();
-                else sync();
-            });
+        findMuteButton: () => document.querySelector('ytmusic-player-bar .volume'),
+        // Music keeps playing across browsing routes.
+        watchPage({ followPage }) {
+            const observer = new MutationObserver(followPage);
             observer.observe(document.documentElement, {
                 subtree: true, childList: true, attributes: true,
                 attributeFilter: ['src', 'video-mode']

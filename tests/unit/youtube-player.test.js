@@ -450,15 +450,85 @@ describe.each(['YouTube', 'YouTube Music'])('%s mini player', service => {
             expect(art.hidden).toBe(true);
         });
 
-        it('closes safely when Music replaces its media element', async () => {
+        it('carries on in the same window when Music replaces its media element', async () => {
             launcher.click();
             await flush();
-            document.querySelector('#movie_player').append(document.createElement('video'));
+            video.muted = true;
+            const next = document.createElement('video');
+            next.play = jest.fn().mockResolvedValue();
+            next.pause = jest.fn();
+            document.querySelector('#movie_player').append(next);
             refresh();
+            expect(pip.close).not.toHaveBeenCalled();
+            expect(pip.document.querySelectorAll('video')).toHaveLength(1);
+            expect(pip.document.querySelector('video')).toBe(next);
+            expect(next.muted).toBe(true);
+        });
+    } else {
+        const goTo = pageType => document.dispatchEvent(new CustomEvent('yt-navigate-start', { detail: { pageType } }));
+
+        it('stays open for the next video, and returns the video before any other page', async () => {
+            launcher.click();
+            await flush();
+            goTo('watch');
+            expect(pip.close).not.toHaveBeenCalled();
+            expect(pip.document.querySelector('video')).toBe(video);
+            goTo('browse');
             expect(pip.close).toHaveBeenCalledTimes(1);
-            expect(video.ownerDocument).toBe(document);
+            expect(document.querySelector('#movie_player video')).toBe(video);
+        });
+
+        it.each(['browse', 'channel', 'shorts', 'search'])('closes on a %s page', async pageType => {
+            launcher.click();
+            await flush();
+            goTo(pageType);
+            expect(pip.close).toHaveBeenCalledTimes(1);
         });
     }
+
+    it.each(['the button', 'the M key'])('presses the page\u2019s own mute button with %s, so the next video keeps it', async way => {
+        const pageMute = document.createElement('button');
+        if (isMusic) {
+            pageMute.className = 'volume';
+            document.querySelector('ytmusic-player-bar').append(pageMute);
+        } else {
+            pageMute.className = 'ytp-mute-button';
+            document.querySelector('#movie_player').append(pageMute);
+        }
+        const pressed = jest.fn(() => { video.muted = !video.muted; });
+        pageMute.addEventListener('click', pressed);
+        launcher.click();
+        await flush();
+        const toggle = () => way === 'the button'
+            ? pip.document.querySelector('[aria-label="Mute"], [aria-label="Unmute"]').click()
+            : pip.document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'm', bubbles: true }));
+        toggle();
+        expect([pressed.mock.calls.length, video.muted]).toEqual([1, true]);
+        toggle();
+        expect([pressed.mock.calls.length, video.muted]).toEqual([2, false]);
+    });
+
+    it('keeps the style the page gave a later video when it returns', async () => {
+        launcher.click();
+        await flush();
+        video.setAttribute('style', 'width: 300px');
+        pip.close();
+        expect(video.getAttribute('style')).toBe('width: 300px');
+    });
+
+    it('says so when the next video does not load, until one does', async () => {
+        launcher.click();
+        await flush();
+        const status = pip.document.querySelector('.status');
+        video.dispatchEvent(new Event('emptied'));
+        jest.advanceTimersByTime(9999);
+        expect(status.textContent).toBe('');
+        jest.advanceTimersByTime(1);
+        expect(status.textContent).toBe(`This video isn\u2019t loading. Return to ${service} to see why.`);
+        video.dispatchEvent(new Event('loadedmetadata'));
+        expect(status.textContent).toBe('');
+        expect(pip.close).not.toHaveBeenCalled();
+    });
 
     it('discards an opening popout if navigation removed the source video', async () => {
         launcher.click();

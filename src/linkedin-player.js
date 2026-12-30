@@ -55,16 +55,8 @@
         // Stays on after the video is back, because the page's captions need it from then on too.
         onVideoTaken: video => video.addEventListener( 'timeupdate', moveCaptionsOn ),
         // A lesson can load into the same video or bring a new player, and a quiz has none.
-        watchPage( { isVideoGone, sync, switchVideo, waitForNextVideo } ) {
-            const observer = new MutationObserver( () => {
-                if ( !isVideoGone() ) {
-                    sync();
-                    return;
-                }
-                const next = linkedinLearning.findVideo();
-                if ( next ) switchVideo( next );
-                else waitForNextVideo();
-            } );
+        watchPage( { followPage } ) {
+            const observer = new MutationObserver( followPage );
             observer.observe( document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: [ 'class' ] } );
             return () => observer.disconnect();
         }

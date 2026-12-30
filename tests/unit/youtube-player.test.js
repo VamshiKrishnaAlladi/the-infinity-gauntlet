@@ -34,6 +34,7 @@ describe.each(['YouTube', 'YouTube Music'])('%s mini player', service => {
         video.play = jest.fn(async () => { video.paused = false; video.dispatchEvent(new Event('play')); });
         video.pause = jest.fn(() => { video.paused = true; video.dispatchEvent(new Event('pause')); });
         pip = new EventTarget();
+        pip.navigator = { userActivation: { hasBeenActive: false } };
         pip.document = document.implementation.createHTMLDocument();
         pip.closed = false;
         pip.focus = jest.fn();
@@ -466,6 +467,78 @@ describe.each(['YouTube', 'YouTube Music'])('%s mini player', service => {
         });
     } else {
         const goTo = pageType => document.dispatchEvent(new CustomEvent('yt-navigate-start', { detail: { pageType } }));
+
+        describe('when the browser refuses the next video in a window nobody has clicked in', () => {
+            let playedFrom;
+
+            const endVideo = () => {
+                Object.defineProperty(video, 'ended', { configurable: true, value: true });
+                video.pause();
+            };
+            const loadNextVideo = async () => {
+                Object.defineProperty(video, 'ended', { configurable: true, value: false });
+                video.dispatchEvent(new Event('emptied'));
+                video.dispatchEvent(new Event('canplay'));
+                await flush();
+            };
+
+            beforeEach(async () => {
+                launcher.click();
+                await flush();
+                playedFrom = [];
+                video.play = jest.fn(async () => {
+                    playedFrom.push(video.ownerDocument);
+                    refresh();
+                    video.paused = false;
+                });
+            });
+
+            it('starts it in the page and brings it straight back', async () => {
+                endVideo();
+                await loadNextVideo();
+                expect(playedFrom).toEqual([document]);
+                expect(video.paused).toBe(false);
+                expect(pip.document.querySelector('.player').firstElementChild).toBe(video);
+                expect(document.querySelector('video')).toBeNull();
+            });
+
+            it('leaves it to the page once the window has been clicked in', async () => {
+                pip.navigator.userActivation.hasBeenActive = true;
+                endVideo();
+                await loadNextVideo();
+                expect(playedFrom).toEqual([]);
+            });
+
+            it('does not start a video that was paused on purpose', async () => {
+                video.pause();
+                await loadNextVideo();
+                expect(playedFrom).toEqual([]);
+            });
+
+            it('does not replay the last video', async () => {
+                endVideo();
+                video.dispatchEvent(new Event('canplay'));
+                await flush();
+                expect(playedFrom).toEqual([]);
+            });
+
+            it('asks for a press when the page may not start it either', async () => {
+                video.play = jest.fn().mockRejectedValue(new Error('NotAllowedError'));
+                endVideo();
+                await loadNextVideo();
+                expect(pip.document.querySelector('.status').textContent).toBe('Press play to continue.');
+                expect(pip.document.querySelector('video')).toBe(video);
+            });
+
+            it('leaves the video in the page when the window closes meanwhile', async () => {
+                video.play = jest.fn(async () => { video.paused = false; });
+                endVideo();
+                const loading = loadNextVideo();
+                pip.close();
+                await loading;
+                expect(document.querySelector('#movie_player video')).toBe(video);
+            });
+        });
 
         it('stays open for the next video, and returns the video before any other page', async () => {
             launcher.click();

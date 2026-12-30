@@ -22,6 +22,9 @@ or picked in the page. It follows the page and never starts a video itself, so w
 off it stays on the finished one. Mute carries over, because the window presses the page's
 own mute button. If a video hasn't loaded after 10 seconds, the window says so.
 
+Browsers refuse to start a video in a window nobody has clicked in, even when the page has
+been. The next video then starts in the page for a moment and comes straight back.
+
 The window closes when YouTube goes to a page without its player, such as Home, a channel
 or Shorts. Loading a page afresh closes it on every site, and browsers only open it on a
 click. YouTube Music keeps the window open while browsing, and refreshes the artwork as

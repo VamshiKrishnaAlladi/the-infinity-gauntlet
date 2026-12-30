@@ -235,11 +235,14 @@
             let original = null;
             let nextVideoTimer = null;
             let loadingTimer = null;
+            let wantsToPlay = false;
+            let isStartingInPage = false;
             player.append(artwork, caption, status, controls);
             doc.body.append(player);
 
             function takeVideo() {
                 const wasPlaying = !video.paused;
+                wantsToPlay = wasPlaying;
                 original = { style: video.getAttribute('style'), controls: video.controls };
                 video.before(placeholder);
                 video.removeAttribute('style');
@@ -249,6 +252,9 @@
                 events.forEach(event => video.addEventListener(event, sync));
                 video.addEventListener('emptied', waitForLoading);
                 video.addEventListener('loadedmetadata', stopWaitingForLoading);
+                video.addEventListener('playing', noteIntent);
+                video.addEventListener('pause', noteIntent);
+                video.addEventListener('canplay', startInPage);
                 if (wasPlaying) video.play().catch(() => {
                     status.textContent = 'Press play to continue.';
                 });
@@ -259,6 +265,32 @@
                 events.forEach(event => video.removeEventListener(event, sync));
                 video.removeEventListener('emptied', waitForLoading);
                 video.removeEventListener('loadedmetadata', stopWaitingForLoading);
+                video.removeEventListener('playing', noteIntent);
+                video.removeEventListener('pause', noteIntent);
+                video.removeEventListener('canplay', startInPage);
+            }
+
+            // A video that reached its end is paused too, but nobody asked it to stop.
+            function noteIntent() {
+                wantsToPlay = !video.paused || video.ended;
+            }
+
+            // Browsers refuse to start a video in a window nobody has clicked in, which stops a playlist at its
+            // next video. The page has been clicked, so the video starts there and comes straight back.
+            async function startInPage() {
+                if (!wantsToPlay || !video.paused || video.ended || isStartingInPage) return;
+                if (pip.navigator.userActivation?.hasBeenActive || isVideoGone()) return;
+                const starting = video;
+                isStartingInPage = true;
+                placeholder.after(starting);
+                try {
+                    await starting.play();
+                } catch {
+                    status.textContent = 'Press play to continue.';
+                } finally {
+                    isStartingInPage = false;
+                    if (!pip.closed && video === starting && placeholder.isConnected) player.prepend(starting);
+                }
             }
 
             function returnVideo() {
@@ -316,6 +348,7 @@
 
             // For when the page changes: it can keep its video, replace it, or have none.
             function followPage() {
+                if (isStartingInPage) return;
                 const next = site.findVideo();
                 if (next && (isVideoGone() || next.parentElement === placeholder.parentElement)) switchVideo(next);
                 else if (isVideoGone()) waitForNextVideo();

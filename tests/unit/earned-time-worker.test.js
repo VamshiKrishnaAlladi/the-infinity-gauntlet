@@ -356,6 +356,7 @@ describe( 'Earned time in the service worker', () => {
 
         it.each( [ 5, 10 ] )( 'should block at \u2212%i:00 after the page changed its address in place', async minutes => {
             await borrow( minutes );
+            await confirm( 4 );
             await spendFor( minutes * MINUTE_MS, REWRITTEN, VIDEO );
             expect( getReplacedTabs() ).toEqual( [ [ 4, getBlockedPage( REWRITTEN ) ] ] );
             expect( ( await status( REWRITTEN ) ).earnedTime ).toMatchObject( { balanceMs: -minutes * MINUTE_MS, isOut: true } );
@@ -381,16 +382,86 @@ describe( 'Earned time in the service worker', () => {
             expect( ( await status( REWRITTEN ) ).earnedTime ).toMatchObject( { isOut: true, lenderId: 'a' } );
         } );
 
-        it( 'should offer 5 or 10 min at exactly 0:00, add no time, and go straight in', async () => {
+        it( 'should offer 5 or 10 min at exactly 0:00, add no time, and still ask before spending', async () => {
             expect( ( await status( VIDEO ) ).earnedTime ).toMatchObject( { isOut: true, lenderId: 'fun', borrowMinutes: [ 5, 10 ] } );
             expect( await borrow( 10 ) ).toEqual( { success: true, groupName: 'Fun' } );
             expect( ( await status( VIDEO, 4 ) ).earnedTime ).toMatchObject( { balanceMs: 0, isOut: false, groups: [ { loanMs: 10 * MINUTE_MS } ] } );
-            expect( await report( VIDEO, 0 ) ).toMatchObject( { remainingMs: 10 * MINUTE_MS, balanceMs: 0 } );
-            expect( ( await report( VIDEO, 0 ) ).isAsking ).toBeUndefined();
+            expect( await report( VIDEO, 3000 ) ).toMatchObject( { isAsking: true, remainingMs: 10 * MINUTE_MS, balanceMs: 0 } );
+            await confirm( 4 );
+            later( 3000 );
+            expect( await report( VIDEO, 3000 ) ).toMatchObject( { remainingMs: 10 * MINUTE_MS - 3000, balanceMs: -3000 } );
+        } );
+
+        describe( 'a blocked tab left open while time is earned back', () => {
+            const restartWorker = async () => {
+                worker.stopBadgeUpdate();
+                worker.stopBypassExpirationChecker();
+                jest.isolateModules( () => {
+                    worker = require( '../../src/service-worker' );
+                } );
+                await settle();
+            };
+
+            async function earnInAnotherTab( ms ) {
+                await switchTo( 5 );
+                for ( let earned = 0; earned < ms; earned += 30000 ) {
+                    later( 30000 );
+                    await report( COURSE, 30000, 5 );
+                }
+            }
+
+            beforeEach( async () => {
+                await borrow( 10 );
+                await confirm( 4 );
+                await spendFor( 10 * MINUTE_MS );
+                expect( getReplacedTabs() ).toEqual( [ [ 4, getBlockedPage( VIDEO ) ] ] );
+                browser.addresses[ 4 ] = getBlockedPage( VIDEO );
+                await worker.handleNavigation( { frameId: 0, tabId: 4, url: getBlockedPage( VIDEO ), transitionType: 'link' } );
+                chrome.scripting.executeScript.mockClear();
+                chrome.tabs.update.mockClear();
+            } );
+
+            it.each( [
+                [ 'as it is', async () => { } ],
+                [ 'after the service worker restarts', restartWorker ]
+            ] )( 'should leave the tab alone past 0:00, then ask once it is opened again (%s)', async ( _, between ) => {
+                await between();
+                await earnInAnotherTab( 11 * MINUTE_MS );
+                expect( ( await status( VIDEO, 4 ) ).earnedTime ).toMatchObject( { balanceMs: MINUTE_MS, remainingMs: MINUTE_MS, isOut: false } );
+                expect( chrome.tabs.update ).not.toHaveBeenCalled();
+                expect( chrome.scripting.executeScript ).not.toHaveBeenCalled();
+
+                // Even if the site were showing in the back, it would spend nothing.
+                browser.addresses[ 4 ] = VIDEO;
+                later( 5000 );
+                expect( await report( VIDEO, 5000, 4 ) ).toMatchObject( { isAsking: true } );
+                expect( await balanceOf( VIDEO ) ).toBe( MINUTE_MS );
+
+                // He goes to the tab and clicks Open: the site asks, and nothing is spent until Continue.
+                await switchTo( 4 );
+                await worker.handleNavigation( { frameId: 0, tabId: 4, url: VIDEO, transitionType: 'link' } );
+                later( 5000 );
+                expect( await report( VIDEO, 5000, 4 ) ).toMatchObject( { isAsking: true, remainingMs: MINUTE_MS } );
+                expect( await balanceOf( VIDEO ) ).toBe( MINUTE_MS );
+
+                await confirm( 4 );
+                later( 5000 );
+                expect( await report( VIDEO, 5000, 4 ) ).toMatchObject( { remainingMs: MINUTE_MS - 5000 } );
+                expect( getReplacedTabs() ).toEqual( [] );
+            } );
+        } );
+
+        it( 'should ask again after a reload', async () => {
+            await report( COURSE, 20000 );
+            later( 60000 );
+            await confirm( 4 );
+            await worker.handleNavigation( { frameId: 0, tabId: 4, url: VIDEO, transitionType: 'reload' } );
+            expect( await report( VIDEO, 3000 ) ).toMatchObject( { isAsking: true, remainingMs: 20000 } );
         } );
 
         it( 'should spend below zero down to the loan, then block with nothing more to borrow', async () => {
             await borrow( 10 );
+            await confirm( 4 );
             await spendFor( 3 * MINUTE_MS );
             expect( await report( VIDEO, 0 ) ).toMatchObject( { balanceMs: -3 * MINUTE_MS, remainingMs: 7 * MINUTE_MS } );
             await spendFor( 7 * MINUTE_MS );
@@ -401,16 +472,19 @@ describe( 'Earned time in the service worker', () => {
 
         it( 'should top a used-up 5 min loan up by 5, to \u221210:00 at most', async () => {
             await borrow( 5 );
+            await confirm( 4 );
             await spendFor( 5 * MINUTE_MS );
             expect( ( await status( VIDEO ) ).earnedTime ).toMatchObject( { balanceMs: -5 * MINUTE_MS, isOut: true, borrowMinutes: [ 5 ] } );
             expect( ( await borrow( 10 ) ).success ).toBe( false );
             expect( ( await borrow( 5 ) ).success ).toBe( true );
+            await confirm( 4 );
             await spendFor( 5 * MINUTE_MS );
             expect( ( await status( VIDEO ) ).earnedTime ).toMatchObject( { balanceMs: -10 * MINUTE_MS, isOut: true, borrowMinutes: [] } );
         } );
 
         it( 'should close the loan at the first earning below zero, locking Spend sites until back to 0:00', async () => {
             await borrow( 5 );
+            await confirm( 4 );
             await spendFor( MINUTE_MS );
             later( 60000 );
             await report( COURSE, 30000 );

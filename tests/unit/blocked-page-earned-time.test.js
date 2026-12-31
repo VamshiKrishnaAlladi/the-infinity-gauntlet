@@ -66,7 +66,7 @@ describe( 'Blocked page with earned time', () => {
         expect( document.querySelectorAll( '.earn-group' ) ).toHaveLength( 2 );
     } );
 
-    it( 'should offer 5 or 10 min at 0:00, then borrow and open the site', async () => {
+    it( 'should offer 5 or 10 min at 0:00, then borrow and open the site, which asks before spending', async () => {
         page = await open( outOfTime() );
         page.answers.borrowEarnedTime = async () => ( { success: true, groupName: 'Fun' } );
 
@@ -76,6 +76,7 @@ describe( 'Blocked page with earned time', () => {
 
         expect( page.sent ).toContainEqual( { type: 'borrowEarnedTime', url: ADDRESS, minutes: 10 } );
         expect( page.openInPlace ).toHaveBeenCalledWith( ADDRESS );
+        expect( page.sent ).not.toContainEqual( { type: 'confirmSpend' } );
     } );
 
     it( 'should say what is owed at the limit, link every Earn site, and offer no loan', async () => {
@@ -108,20 +109,36 @@ describe( 'Blocked page with earned time', () => {
     } );
 
     describe( 'with time left', () => {
-        const withTime = () => ( { role: 'spend', groups: [ makeGroup( { balanceMs: 754000 } ) ], balanceMs: 754000, isOut: false } );
+        const withTime = ( balanceMs = 754000 ) => (
+            { role: 'spend', groups: [ makeGroup( { balanceMs } ) ], balanceMs, remainingMs: balanceMs, isOut: false }
+        );
 
-        it( 'should open the site, which asks before spending on the page itself', async () => {
+        it( 'should stay put and offer to open the site, which then asks before spending', async () => {
             page = await open( withTime() );
+            expect( page.openInPlace ).not.toHaveBeenCalled();
+            expect( getText( 'h1' ) ).toBe( 'youtube.com has earned time again' );
+            expect( getText( '#step' ) ).toContain( '12:34 to spend' );
+
+            await press( 'Open youtube.com' );
             expect( page.openInPlace ).toHaveBeenCalledWith( ADDRESS );
             expect( page.sent ).not.toContainEqual( { type: 'confirmSpend' } );
         } );
 
-        it( 'should open the site once time is earned while the block page waits', async () => {
-            page = await open( outOfTime() );
-            expect( page.openInPlace ).not.toHaveBeenCalled();
-            Object.assign( page.status, { earnedTime: withTime() } );
+        it( 'should not open the site by itself when time is earned back while it waits, only say so', async () => {
+            page = await open( owing( { balanceMs: -600000, loanMs: 600000 } ) );
+            Object.assign( page.status, { earnedTime: owing( { balanceMs: -2000 } ) } );
             await page.change( { earnedTime: { newValue: {} } }, 'local' );
-            expect( page.openInPlace ).toHaveBeenCalledWith( ADDRESS );
+            Object.assign( page.status, { earnedTime: withTime( 3000 ) } );
+            await page.change( { earnedTime: { newValue: {} } }, 'local' );
+            const button = getButton( 'Open youtube.com' );
+            Object.assign( page.status, { earnedTime: withTime( 9000 ) } );
+            await page.change( { earnedTime: { newValue: {} } }, 'local' );
+            jest.advanceTimersByTime( 60000 );
+            await settle();
+
+            expect( page.openInPlace ).not.toHaveBeenCalled();
+            expect( getText( '#step' ) ).toContain( '0:09 to spend' );
+            expect( getButton( 'Open youtube.com' ) ).toBe( button );
         } );
     } );
 } );

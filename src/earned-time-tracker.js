@@ -535,8 +535,14 @@
             }
         }
 
+        // On a Spend site media waits for the worker to say this tab may spend: until its first answer, while the
+        // page asks, and once nothing is left.
+        function isHoldingMedia() {
+            return isAsking || ( getRole() === 'spend' && !( page?.role === 'spend' && page.remainingMs > 0 ) );
+        }
+
         const holdPlayback = event => {
-            if ( !isAsking || !event.target?.pause ) return;
+            if ( !isHoldingMedia() || !event.target?.pause ) return;
             event.target.pause();
             pausedMedia.add( event.target );
         };
@@ -556,7 +562,6 @@
                     const answer = await send( { type: 'confirmSpend' } );
                     if ( !answer?.success ) throw new Error( answer?.error || 'The worker did not confirm' );
                     stopAsking();
-                    resumeMedia();
                     await report();
                 },
                 async onLeave() {
@@ -626,16 +631,16 @@
                 ask( answer );
                 return;
             }
-            if ( isAsking ) {
-                stopAsking();
-                resumeMedia();
-            }
+            stopAsking();
             if ( !answer?.success || !answer.role || answer.isAsking ) {
                 hideIndicator();
+                if ( !isHoldingMedia() ) resumeMedia();
                 return;
             }
             page = answer;
             showPage();
+            if ( isHoldingMedia() ) pauseMedia();
+            else resumeMedia();
         }
 
         async function report() {
@@ -671,7 +676,7 @@
                 resumeMedia();
                 return null;
             }
-            if ( isAsking ) pauseMedia();
+            if ( isHoldingMedia() ) pauseMedia();
             const activity = getActivity( { win, now, lastInputAt } );
             isCounting = Boolean( activity );
             if ( activity === 'mini' ) miniMs += step;

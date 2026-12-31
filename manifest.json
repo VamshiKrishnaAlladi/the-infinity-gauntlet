@@ -76,7 +76,7 @@
                 "src/utils/earned-time.js",
                 "src/earned-time-tracker.js"
             ],
-            "run_at": "document_idle"
+            "run_at": "document_start"
         }
     ],
     "options_ui": {

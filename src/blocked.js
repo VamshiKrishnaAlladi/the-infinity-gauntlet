@@ -324,6 +324,27 @@ function showOutOfEarnedTime( earned ) {
     ] ) ], { heading } );
 }
 
+// The time left changes while the person earns elsewhere, so it is updated in place, never under their pointer.
+function showEarnedTimeBack( earned ) {
+    const site = siteRules.toSiteEntry( address );
+    const left = earnedTime.formatBalance( earned.remainingMs );
+    if ( stepName === 'earned-back' ) {
+        document.getElementById( 'earned-left' ).textContent = left;
+        return;
+    }
+    showHeading( `${site} has ${LABELS.earnedTime} again`, [
+        createAddressLine(), 'It stays closed until you open it, and asks before spending any time.'
+    ] );
+    const heading = createStepHeading( 'You can open it' );
+    showStep( 'earned-back', [ createPanel( [
+        heading,
+        createElement( 'p', { className: 'muted', children: [
+            createElement( 'b', { className: 'num', attributes: { id: 'earned-left' }, children: [ left ] } ), ' to spend'
+        ] } ),
+        createButton( { label: `Open ${site}`, onClick: openAddress } )
+    ] ) ], { heading } );
+}
+
 // ---------- keeping up with the block ----------
 
 async function load() {
@@ -332,8 +353,13 @@ async function load() {
     ] );
     if ( isOpening ) return;
     const isOutOfEarnedTime = Boolean( status.earnedTime?.isOut );
-    const hasEarnedTime = status.earnedTime?.role === 'spend' && !isOutOfEarnedTime;
-    if ( !status.isOn || hasEarnedTime || ( status.matches.length === 0 && !isOutOfEarnedTime ) ) {
+    // A Spend site never opens by itself, or time would be spent without asking.
+    if ( status.isOn && status.earnedTime?.role === 'spend' && !isOutOfEarnedTime ) {
+        problem.clear();
+        showEarnedTimeBack( status.earnedTime );
+        return;
+    }
+    if ( !status.isOn || ( status.matches.length === 0 && !isOutOfEarnedTime ) ) {
         // Any website can lead here, and none may open a file that way.
         if ( isWebAddress( address ) || stepName ) await openAddress();
         else showHeading( 'This page is not blocked', [ createAddressLine() ] );

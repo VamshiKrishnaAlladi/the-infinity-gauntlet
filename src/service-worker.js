@@ -476,6 +476,7 @@ async function replaceInTab( tabId, from, to ) {
 // Takes the blocked address's place in the tab's history. Otherwise Back would lead straight into it again.
 async function replaceWithBlockedPage( tabId, url, endedBypass ) {
     const blockedPageUrl = getBlockedPageUrl( url, endedBypass );
+    await setSpendTab( tabId, false ).catch( error => console.error( 'Service Worker: Error ending a tab\u2019s spending:', error ) );
     try {
         await replaceInTab( tabId, url, blockedPageUrl );
     } catch {
@@ -652,9 +653,12 @@ function describeEarnedTime( url, { groups, blockedUrls, state } ) {
         loanMs: earnedTime.readGroupState( state, group.id ).loanMs
     } ) );
     const balanceMs = described.reduce( ( total, group ) => total + group.balanceMs, 0 );
-    const isOut = found.role === 'spend' && getSpendableMs( state, found.groups ) <= 0;
+    const remainingMs = found.role === 'spend' ? getSpendableMs( state, found.groups ) : null;
+    const isOut = found.role === 'spend' && remainingMs <= 0;
     const lender = isOut ? findLender( state, found.groups ) : null;
-    return { role: found.role, groups: described, balanceMs, isOut, lenderId: lender?.group.id || null, borrowMinutes: lender?.minutes || [] };
+    return {
+        role: found.role, groups: described, balanceMs, remainingMs, isOut, lenderId: lender?.group.id || null, borrowMinutes: lender?.minutes || []
+    };
 }
 
 function getSpendableMs( state, groups, now = Date.now() ) {
@@ -671,7 +675,7 @@ function findLender( state, groups, now = Date.now() ) {
 }
 
 // Only for a Spend site with nothing left to spend.
-function borrowEarnedTime( url, minutes, tabId ) {
+function borrowEarnedTime( url, minutes ) {
     const task = earnedTimeQueue.then( async () => {
         const earned = await readEarnedTime();
         const described = describeEarnedTime( url, earned );
@@ -682,7 +686,6 @@ function borrowEarnedTime( url, minutes, tabId ) {
         const state = { ...earned.state };
         state[ lender.id ] = earnedTime.borrow( earnedTime.readGroupState( state, lender.id ), minutes );
         await chrome.storage.local.set( { [ earnedTime.BALANCES_KEY ]: state } );
-        await setSpendTab( tabId, true );
         return { success: true, groupName: lender.name };
     } );
     earnedTimeQueue = task.catch( () => { } );
@@ -832,11 +835,13 @@ async function setSpendTab( tabId, isSpending ) {
     await chrome.storage.session.set( { [ SPEND_TABS_KEY ]: [ ...tabs ] } );
 }
 
-// A tab asks when it comes to a Spend site from anywhere else, and not while it moves between Spend sites.
-async function followSpendSession( tabId, url ) {
+// A tab asks when it comes to a Spend site from anywhere else, including the Blocked Page and a reload, and not
+// while it moves between Spend sites.
+async function followSpendSession( tabId, url, transitionType ) {
     if ( !await isSpendTab( tabId ) ) return;
-    const address = isBlockedPage( url ) ? new URL( url ).searchParams.get( 'url' ) : url;
-    if ( describeEarnedTime( address, await readEarnedTime() )?.role !== 'spend' ) await setSpendTab( tabId, false );
+    const isLeaving = isBlockedPage( url ) || transitionType === 'reload' ||
+        describeEarnedTime( url, await readEarnedTime() )?.role !== 'spend';
+    if ( isLeaving ) await setSpendTab( tabId, false );
 }
 
 async function confirmSpending( tabId ) {
@@ -1579,7 +1584,7 @@ async function handleMessage( message, sender ) {
             return { success: true, ...getEarnedBalances( await readEarnedTime() ) };
 
         case 'borrowEarnedTime':
-            return borrowEarnedTime( url, minutes, sender?.tab?.id );
+            return borrowEarnedTime( url, minutes );
 
         case 'confirmSpend':
             return confirmSpending( sender?.tab?.id );
@@ -1663,12 +1668,12 @@ async function handleNavigationStart( { frameId, tabId, url } ) {
 }
 
 // The tab has arrived, by loading the page or by moving within it.
-async function handleNavigation( { frameId, tabId, url } ) {
+async function handleNavigation( { frameId, tabId, url, transitionType } ) {
     if ( frameId !== 0 ) return;
 
     try {
         await bypassesReady;
-        await followSpendSession( tabId, url );
+        await followSpendSession( tabId, url, transitionType );
         if ( !await isStillBlocked( url ) ) {
             tabsGoingBack.delete( tabId );
             return;

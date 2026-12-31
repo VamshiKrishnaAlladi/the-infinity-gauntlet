@@ -629,6 +629,39 @@ describe( 'Earned time tracker', () => {
                 expect( indicator() ).toBeNull();
                 tracker.stop();
             } );
+
+            it( 'holds media that starts before the worker answers, and plays it only once this tab may spend', async () => {
+                let answer;
+                send.mockImplementation( () => new Promise( resolve => { answer = resolve; } ) );
+                const playing = playable();
+                const win = makePage( { media: [ playing ] } );
+                const tracker = await track( win );
+                expect( playing.pause ).toHaveBeenCalled();
+                const late = playable();
+                win.listeners[ 'document:play' ]( { target: late } );
+                expect( late.pause ).toHaveBeenCalled();
+
+                answer( { ...ASKING, isAsking: undefined } );
+                for ( let step = 0; step < 3; step++ ) await Promise.resolve();
+                expect( playing.play ).toHaveBeenCalled();
+                expect( late.play ).toHaveBeenCalled();
+                tracker.stop();
+            } );
+
+            it.each( [
+                [ 'nothing is left', { ...ASKING, isAsking: undefined, remainingMs: 0 } ],
+                [ 'the worker can\u2019t answer', { success: false } ]
+            ] )( 'keeps media paused when %s', async ( _, reply ) => {
+                send.mockResolvedValue( reply );
+                const playing = playable();
+                const win = makePage( { media: [ playing ] } );
+                const tracker = await track( win );
+                await tick( 2, tracker );
+                win.listeners[ 'document:play' ]( { target: playing } );
+                expect( playing.pause ).toHaveBeenCalled();
+                expect( playing.play ).not.toHaveBeenCalled();
+                tracker.stop();
+            } );
         } );
 
         it( 'reads the balance again when another tab changes it, unless it has its own seconds to report', async () => {

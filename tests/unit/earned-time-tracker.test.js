@@ -457,6 +457,28 @@ describe( 'Earned time tracker', () => {
                 tracker.stop();
             } );
 
+            it( 'holds a lesson playing in another site\u2019s frame through its stand-in, in the page or the mini player', async () => {
+                const lesson = { ...playable(), kind: 'canvas' };
+                const inMiniPlayer = { ...playable(), kind: 'canvas' };
+                const drawing = { kind: 'canvas', paused: undefined };
+                const win = makePage( { media: [ lesson, drawing ], miniPlayerMedia: inMiniPlayer } );
+                const tracker = await track( win );
+                await Promise.resolve();
+                expect( lesson.pause ).toHaveBeenCalled();
+                expect( inMiniPlayer.pause ).toHaveBeenCalled();
+
+                lesson.paused = false;
+                win.listeners[ 'document:play' ]( { target: lesson } );
+                expect( lesson.pause ).toHaveBeenCalledTimes( 2 );
+
+                send.mockImplementation( async ( { type } ) => ( type === 'recordActivity' ? { ...ASKING, isAsking: undefined } : { success: true } ) );
+                button( 'Continue' ).click();
+                for ( let step = 0; step < 5; step++ ) await Promise.resolve();
+                expect( lesson.play ).toHaveBeenCalledTimes( 1 );
+                expect( inMiniPlayer.play ).toHaveBeenCalledTimes( 1 );
+                tracker.stop();
+            } );
+
             it( 'stays when Continue fails', async () => {
                 jest.spyOn( console, 'error' ).mockImplementation( () => { } );
                 const tracker = await track( makePage() );

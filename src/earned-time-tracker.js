@@ -48,6 +48,15 @@
             isPlaying( win.document.pictureInPictureElement );
     }
 
+    // A lesson that plays in another site's frame has a stand-in here that passes pause and play on to the frame,
+    // and it moves to the mini player's window while that is open. See cantrill-player.js.
+    function findPausableMedia( win ) {
+        const popout = win.documentPictureInPicture?.window;
+        const docs = popout && !popout.closed ? [ win.document, popout.document ] : [ win.document ];
+        return docs.flatMap( doc => [ ...doc.querySelectorAll( 'video, audio, canvas' ) ] )
+            .filter( media => typeof media.pause === 'function' );
+    }
+
     function isInFront( doc ) {
         return doc.visibilityState === 'visible' && doc.hasFocus();
     }
@@ -512,7 +521,7 @@
         }
 
         function pauseMedia() {
-            for ( const media of win.document.querySelectorAll( 'video, audio' ) ) {
+            for ( const media of findPausableMedia( win ) ) {
                 if ( media.paused ) continue;
                 media.pause();
                 pausedMedia.add( media );

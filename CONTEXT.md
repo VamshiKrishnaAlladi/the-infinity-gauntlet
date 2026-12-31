@@ -140,7 +140,7 @@ A site rule whose active time, by the same rule as an Earn Site, uses up the Bal
 
 ### Spend Session
 
-Opening a Spend Site with time left first covers the page with the Spend Question: a card over the blurred page, in a closed shadow root that is put back if the page removes it, with the time left per group. The page hears no keys, Escape does nothing, focus stays on Go back and Continue, and its videos and sounds stay paused. Nothing is spent until Continue (or a Loan), and that tab may then move between Spend Sites without asking again. Go back goes back in the tab, or leaves it. At zero the Blocked Page takes over instead. Leaving Spend Sites in that tab ends the session, so coming back asks again. Sessions are kept per tab in Chrome session storage under `earnedTimeSpendTabs`.
+Opening a Spend Site with time left first covers the page with the Spend Question: a card over the blurred page, in a closed shadow root that is put back if the page removes it, with the time left per group. The page hears no keys, Escape does nothing, focus stays on Go back and Continue, and its videos and sounds stay paused, including a lesson that plays in another site's frame through a stand-in on the page, such as Cantrill's Hotmart player. Nothing is spent until Continue (or a Loan), and that tab may then move between Spend Sites without asking again. Go back goes back in the tab, or leaves it. At zero the Blocked Page takes over instead. Leaving Spend Sites in that tab ends the session, so coming back asks again. Sessions are kept per tab in Chrome session storage under `earnedTimeSpendTabs`.
 
 ### Earned Time Indicator
 

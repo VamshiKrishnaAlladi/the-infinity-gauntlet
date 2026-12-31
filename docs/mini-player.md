@@ -40,6 +40,16 @@ copies their text.
 Signed in, LinkedIn Learning has a menu of languages instead of a button. Turning captions
 on picks the language last used in that tab, or else the page's own language.
 
+## Jump ahead
+
+YouTube sometimes offers a "Jump ahead" button after a skip forward, to go past a part most
+people skip. The window shows the same button, top right, for as long as YouTube does.
+Pressing it presses YouTube's, so YouTube decides where it lands.
+
+YouTube only makes the offer after a skip with its own keys. So a 10 second skip in the
+window also presses YouTube's L key, which skips to the same place. YouTube decides who gets
+the button and on which videos. YouTube Music and LinkedIn Learning have none.
+
 ## LinkedIn Learning
 
 LinkedIn Learning plays lessons with Video.js. The next lesson carries on in the open

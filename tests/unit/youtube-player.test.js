@@ -349,6 +349,102 @@ describe.each(['YouTube', 'YouTube Music'])('%s mini player', service => {
         expect(document.querySelector('#movie_player video')).toBe(video);
     });
 
+    describe('when YouTube offers to jump ahead', () => {
+        const jump = () => pip.document.querySelector('.jump-ahead');
+        const forward = () => pip.document.querySelector('.center-controls').lastElementChild;
+        const player = () => document.querySelector('#movie_player');
+        let pressed;
+
+        // YouTube adds its button with the offer and removes it afterwards.
+        function offer(html = '<button aria-label="Avancer"><svg></svg><div>Avancer</div></button>') {
+            player().querySelector('.ytp-timely-actions-overlay')?.remove();
+            player().insertAdjacentHTML('beforeend', `<div class="ytp-timely-actions-overlay">${html}</div>`);
+            pressed = jest.fn();
+            player().querySelector('.ytp-timely-actions-overlay button')?.addEventListener('click', pressed);
+            refresh();
+        }
+
+        beforeEach(async () => {
+            launcher.click();
+            await flush();
+        });
+
+        it('shows no button until then', () => {
+            expect(jump().hidden).toBe(true);
+            offer('');
+            expect(jump().hidden).toBe(true);
+        });
+
+        if (isMusic) {
+            it('shows none on Music', () => {
+                offer();
+                expect(jump().hidden).toBe(true);
+            });
+            return;
+        }
+
+        it('shows YouTube\u2019s own label, presses YouTube\u2019s button, and goes when it goes', () => {
+            offer();
+            expect([jump().hidden, jump().textContent, jump().title]).toEqual([false, 'Avancer', 'Avancer']);
+            jump().click();
+            expect(pressed).toHaveBeenCalledTimes(1);
+            offer('');
+            expect(jump().hidden).toBe(true);
+        });
+
+        it('uses the spoken label when the button has no text, and leaves out a disabled one', () => {
+            offer('<button aria-label="Jump ahead"><svg></svg></button>');
+            expect(jump().textContent).toBe('Jump ahead');
+            offer('<button aria-disabled="true">Jump ahead</button>');
+            expect(jump().hidden).toBe(true);
+        });
+
+        it('keeps the same label element while the video plays, so a press is not lost', () => {
+            offer();
+            const label = jump().lastElementChild.firstChild;
+            video.dispatchEvent(new Event('timeupdate'));
+            expect(jump().lastElementChild.firstChild).toBe(label);
+        });
+
+        it('does nothing when the offer ended just before the press', () => {
+            offer();
+            player().querySelector('.ytp-timely-actions-overlay').remove();
+            expect(() => jump().click()).not.toThrow();
+        });
+
+        describe('after its own ten second skip', () => {
+            let keys;
+
+            beforeEach(() => {
+                keys = [];
+                // YouTube's L key skips ten seconds too.
+                player().addEventListener('keydown', event => {
+                    keys.push([event.key, event.keyCode]);
+                    video.currentTime += 10;
+                });
+                video.currentTime = 30;
+            });
+
+            it.each(['the button', 'the arrow key'])('lets YouTube know about %s, and still skips only ten seconds', way => {
+                if (way === 'the button') forward().click();
+                else pip.document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
+                expect(keys).toEqual([['l', 76]]);
+                expect(video.currentTime).toBe(40);
+            });
+
+            it('tells it once for a hold, and never for a rewind or a live stream', () => {
+                pip.document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
+                jest.advanceTimersByTime(750);
+                expect(video.currentTime).toBe(50);
+                pip.document.dispatchEvent(new KeyboardEvent('keyup', { key: 'ArrowRight' }));
+                pip.document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }));
+                video.duration = Infinity;
+                forward().click();
+                expect(keys).toHaveLength(1);
+            });
+        });
+    });
+
     it('shows no captions button when the page has none', async () => {
         launcher.click();
         await flush();

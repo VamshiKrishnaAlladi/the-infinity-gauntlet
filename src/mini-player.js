@@ -145,7 +145,13 @@
                 .time { margin-right: auto; font-variant-numeric: tabular-nums; white-space: nowrap; color: #eee; }
                 input { display: block; width: 100%; height: 14px; margin: 0 0 3px; accent-color: white; cursor: pointer; }
                 input:disabled { opacity: .35; cursor: default; }
-                .status { position: absolute; top: 10px; left: 12px; right: 12px; margin: 0; text-shadow: 0 1px 4px black; }
+                .top { position: absolute; top: 10px; left: 12px; right: 12px; display: flex; align-items: flex-start; gap: 8px; pointer-events: none; }
+                .status { flex: 1; min-width: 0; margin: 0; text-shadow: 0 1px 4px black; }
+                .jump-ahead { display: flex; align-items: center; gap: 5px; flex: none; width: auto; max-width: 70%; padding: 5px 10px 5px 7px; font: inherit; font-weight: 600; background: #101010b8; backdrop-filter: blur(8px); pointer-events: auto; }
+                .jump-ahead:hover { background: #3a3a3ae0; }
+                .jump-ahead[hidden] { display: none; }
+                .jump-ahead svg { flex: none; }
+                .jump-ahead span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
                 @media (max-width: 280px) { .row { gap: 0; } }
                 @media (hover: none) { .controls { opacity: 1; } .caption { bottom: 80px; } }
                 @media (prefers-reduced-motion: reduce) { .controls, .caption { transition: none; } }
@@ -207,6 +213,23 @@
             centerControls.append(rewind, play, forward);
             controls.append(centerControls, transport);
 
+            // The page's own offer, so it shows without hovering and only for as long as the page makes it.
+            const jumpAhead = button(doc, 'Jump ahead', 'forward', () => site.getJumpAhead?.()?.press());
+            jumpAhead.className = 'jump-ahead';
+            const jumpAheadLabel = doc.createElement('span');
+            jumpAhead.append(jumpAheadLabel);
+            function syncJumpAhead() {
+                const label = site.getJumpAhead?.()?.label;
+                jumpAhead.hidden = !label;
+                if (!label || jumpAheadLabel.textContent === label) return;
+                jumpAheadLabel.textContent = label;
+                jumpAhead.title = label;
+                jumpAhead.setAttribute('aria-label', label);
+            }
+            const top = doc.createElement('div');
+            top.className = 'top';
+            top.append(status, jumpAhead);
+
             const artwork = doc.createElement('img');
             artwork.className = 'artwork';
             artwork.alt = 'Current track artwork';
@@ -237,7 +260,7 @@
             let loadingTimer = null;
             let wantsToPlay = false;
             let isStartingInPage = false;
-            player.append(artwork, caption, status, controls);
+            player.append(artwork, caption, top, controls);
             doc.body.append(player);
 
             function takeVideo() {
@@ -358,6 +381,7 @@
             function sync() {
                 syncArtwork();
                 syncCaption();
+                syncJumpAhead();
                 const label = video.paused ? 'Play' : 'Pause';
                 play.title = label;
                 play.setAttribute('aria-label', label);
@@ -382,6 +406,7 @@
 
             function seekBy(offset, origin = video.currentTime) {
                 if (!Number.isFinite(video.duration) || video.duration <= 0) return;
+                if (offset === holdSteps[0]) site.onSkipForward?.();
                 video.currentTime = Math.max(0, Math.min(video.duration, origin + offset));
                 status.textContent = `${offset < 0 ? '−' : '+'}${Math.abs(offset) < 60 ? `${Math.abs(offset)}s` : `${Math.abs(offset) / 60}m`}`;
                 sync();

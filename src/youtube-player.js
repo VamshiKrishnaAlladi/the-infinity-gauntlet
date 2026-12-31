@@ -24,6 +24,17 @@
             if (!toggle || toggle.querySelector('svg[fill-opacity="0.3"]') || getComputedStyle(toggle).display === 'none') return null;
             return { isOn: toggle.getAttribute('aria-pressed') === 'true', press: () => toggle.click() };
         },
+        // Its label is translated, so use the place YouTube puts the button, which is empty without an offer.
+        getJumpAhead() {
+            const jump = document.querySelector('#movie_player .ytp-timely-actions-overlay button:not([aria-disabled="true"])');
+            if (!jump) return null;
+            return { label: jump.textContent.trim() || jump.getAttribute('aria-label'), press: () => jump.click() };
+        },
+        // YouTube offers to jump ahead only after a skip with its own keys. Its L key also skips ten seconds, so the
+        // mini player's skip to the same place changes nothing more.
+        onSkipForward: () => document.querySelector('#movie_player').dispatchEvent(new KeyboardEvent('keydown', {
+            key: 'l', code: 'KeyL', keyCode: 76, bubbles: true, cancelable: true
+        })),
         findMuteButton: () => document.querySelector('#movie_player .ytp-mute-button'),
         // The next video plays in the same player, but any other page takes the player away.
         watchPage({ close, followPage }) {

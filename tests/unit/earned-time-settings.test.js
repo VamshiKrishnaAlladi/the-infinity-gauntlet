@@ -90,12 +90,13 @@ describe( 'Earned time settings', () => {
         document.body.innerHTML = '';
     } );
 
-    it( 'should list groups with their balance and debt', async () => {
+    it( 'should list groups with their balance less what they owe', async () => {
         await openBlocking( { synced: { earnedTimeGroups: [ FUN ] } } );
         const row = named( 'Earned time groups' ).children[ 0 ];
         expect( row.textContent ).toContain( 'Fun' );
-        expect( row.textContent ).toContain( '1:30' );
-        expect( row.textContent ).toContain( 'Owes 5:00' );
+        expect( row.querySelector( '.balance' ).textContent ).toBe( '\u22123:30Owed' );
+        expect( row.querySelector( '.num.owed' ).title ).toBe( 'Owed: a loan, paid back first from earned time' );
+        expect( row.textContent ).not.toContain( '5:00' );
     } );
 
     it( 'should add a group', async () => {
@@ -127,7 +128,7 @@ describe( 'Earned time settings', () => {
         await openBlocking( { synced: { earnedTimeGroups: [ FUN ] } } );
         const row = groupRow( 'Fun' );
         expect( row.tagName ).toBe( 'BUTTON' );
-        expect( row.textContent ).toContain( '1:30' );
+        expect( row.textContent ).toContain( '\u22123:30' );
         expect( row.getAttribute( 'aria-expanded' ) ).toBe( 'false' );
         expect( button( 'Edit' ) ).toBeUndefined();
         expect( named( 'Earned time groups' ).querySelector( '[aria-label="Delete Fun"]' ) ).toBeNull();
@@ -336,7 +337,7 @@ describe( 'Earned time settings', () => {
 
         await click( groupRow( 'Fun' ) );
         await click( groupForm().querySelector( '[aria-label="Delete Fun"]' ) );
-        expect( confirm ).toHaveBeenCalledWith( 'Delete \u201cFun\u201d? Its balance of 1:30 will be discarded.' );
+        expect( confirm ).toHaveBeenCalledWith( 'Delete \u201cFun\u201d? Its balance of \u22123:30, owed from a loan, will be discarded.' );
         expect( savedGroups() ).toHaveLength( 1 );
         expect( groupForm().hidden ).toBe( false );
 

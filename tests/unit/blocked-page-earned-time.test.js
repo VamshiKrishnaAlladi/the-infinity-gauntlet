@@ -70,7 +70,8 @@ describe( 'Blocked page with earned time', () => {
 
         expect( getButton( 'Borrow' ) ).toBeUndefined();
         expect( getText( '#step' ) ).toContain( 'Fun still owes time.' );
-        expect( getText( '.earn-group' ) ).toContain( 'Owes 5:00' );
+        expect( getText( '.earn-group' ) ).toContain( 'Balance \u22125:00 owed' );
+        expect( getText( '.earn-group .num.owed' ) ).toBe( '\u22125:00' );
     } );
 
     describe( 'with time left', () => {

@@ -9,6 +9,7 @@
         spendSites: 'Spend sites',
         spendSite: 'Spend site',
         balance: 'Balance',
+        owed: 'owed',
         earnedTime: 'earned time'
     };
 
@@ -339,6 +340,19 @@
         return hours > 0 ? `${hours}:${String( minutes ).padStart( 2, '0' )}:${seconds}` : `${minutes}:${seconds}`;
     }
 
+    // A loan shows as a balance below zero that earning brings back up, so one figure tells the whole story.
+    function getNetMs( { balanceMs = 0, debtMs = 0 } = {} ) {
+        return balanceMs - debtMs;
+    }
+
+    function formatNetBalance( ms ) {
+        return ms < 0 && Math.floor( -ms / 1000 ) > 0 ? `\u2212${formatBalance( -ms )}` : formatBalance( ms );
+    }
+
+    function isOwing( ms ) {
+        return Math.floor( -ms / 1000 ) > 0;
+    }
+
     function formatMinutes( minutes ) {
         const hours = Math.floor( minutes / 60 );
         const rest = minutes % 60;
@@ -405,6 +419,9 @@
         getOverlapMs,
         isWeakerGroup,
         formatBalance,
+        formatNetBalance,
+        getNetMs,
+        isOwing,
         formatMinutes,
         describeRate,
         RATE_FACTOR_LIMITS,

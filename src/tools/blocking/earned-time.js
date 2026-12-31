@@ -3,7 +3,7 @@ import '../../utils/earned-time.js';
 import { createButton } from '../../ui/controls.js';
 import { createElement, createIcon } from '../../ui/elements.js';
 import {
-    createEmptyRow, createField, createProblemLine, createRefresher, createRow, createSection, createSiteText, replaceRows
+    createEmptyRow, createField, createNetTime, createProblemLine, createRefresher, createRow, createSection, createSiteText, replaceRows
 } from '../../ui/page-parts.js';
 import { readSettings, saveSettings } from '../../utils/settings-store.js';
 import { cancelSlowChange, getSlowChange, getSlowChangeIds, startSlowChange, watchSlowChanges } from '../../utils/slow-changes.js';
@@ -611,8 +611,10 @@ export function createEarnedTimeSection( { signal, announce } ) {
     }
 
     function askToDelete( group ) {
-        const balance = earnedTime.formatBalance( balances[ group.id ] || 0 );
-        const question = `Delete \u201c${group.name}\u201d? Its ${LABELS.balance.toLowerCase()} of ${balance} will be discarded.`;
+        const netMs = getGroupNetMs( group );
+        const balance = earnedTime.formatNetBalance( netMs );
+        const owed = earnedTime.isOwing( netMs ) ? ', owed from a loan,' : '';
+        const question = `Delete \u201c${group.name}\u201d? Its ${LABELS.balance.toLowerCase()} of ${balance}${owed} will be discarded.`;
         if ( !window.confirm( question ) ) return;
         if ( editor.getEditingId() === group.id ) editor.close( { isSaving: false } );
         // Without Spend sites, deleting a group can't open anything, so it needn't wait.
@@ -626,13 +628,15 @@ export function createEarnedTimeSection( { signal, announce } ) {
         announce( `${group.name} will be deleted in ${WEAKENING_SECONDS} seconds.` );
     }
 
+    function getGroupNetMs( group ) {
+        return earnedTime.getNetMs( { balanceMs: balances[ group.id ] || 0, debtMs: debts[ group.id ] || 0 } );
+    }
+
     function createBalance( group ) {
-        const debt = debts[ group.id ] > 0
-            ? [ createElement( 'span', { className: 'small debt', children: [ `Owes ${earnedTime.formatBalance( debts[ group.id ] )}` ] } ) ]
-            : [ createElement( 'span', { className: 'small muted', children: [ LABELS.balance ] } ) ];
+        const netMs = getGroupNetMs( group );
         return createElement( 'span', { className: 'balance', children: [
-            createElement( 'b', { className: 'num', children: [ earnedTime.formatBalance( balances[ group.id ] || 0 ) ] } ),
-            ...debt
+            createNetTime( netMs ),
+            createElement( 'span', { className: 'small muted', children: [ earnedTime.isOwing( netMs ) ? 'Owed' : LABELS.balance ] } )
         ] } );
     }
 

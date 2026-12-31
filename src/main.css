@@ -328,10 +328,6 @@ main {
     line-height: 18px;
 }
 
-.balance .debt {
-    color: var(--accent-text);
-}
-
 .prompt p {
     min-width: 200px;
 }

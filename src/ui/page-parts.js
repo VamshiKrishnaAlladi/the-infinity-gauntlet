@@ -1,3 +1,4 @@
+import '../utils/earned-time.js';
 import { createElement, createIcon } from './elements.js';
 
 export function createSection( { title, description, action, children } ) {
@@ -162,4 +163,13 @@ export function createRefresher( refresh ) {
             isRunning = false;
         }
     };
+}
+
+// Earned time less what is owed. Below zero it is a loan being paid back, tinted so it stands apart.
+export function createNetTime( netMs ) {
+    const earnedTime = globalThis.InfinityGauntletEarnedTime;
+    const isOwed = earnedTime.isOwing( netMs );
+    const figure = createElement( 'b', { className: isOwed ? 'num owed' : 'num', children: [ earnedTime.formatNetBalance( netMs ) ] } );
+    if ( isOwed ) figure.title = 'Owed: a loan, paid back first from earned time';
+    return figure;
 }

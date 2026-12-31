@@ -95,16 +95,30 @@ describe( 'Earned time tracker', () => {
         it( 'describes an Earn site', () => {
             const groups = [ { name: 'Fun', balanceMs: 0 } ];
             expect( describeIndicator( { role: 'earn', balanceMs: 75000, groups, isCounting: true } ) )
-                .toEqual( { state: 'earning', time: '1:15', label: 'Earning \u00b7 Fun' } );
+                .toEqual( { state: 'earning', time: '1:15', isOwed: false, label: 'Earning \u00b7 Fun' } );
             expect( describeIndicator( { role: 'earn', balanceMs: 75000, groups, isCounting: false } ).label ).toBe( 'Paused \u00b7 Fun' );
         } );
 
         it( 'describes a Spend site, with each group when there are several', () => {
             const groups = [ { name: 'A', balanceMs: 60000 }, { name: 'B', balanceMs: 30000 } ];
             expect( describeIndicator( { role: 'spend', balanceMs: 90000, groups, isCounting: true } ) )
-                .toEqual( { state: 'spending', time: '1:30', label: 'left \u00b7 A 1:00, B 0:30' } );
+                .toEqual( { state: 'spending', time: '1:30', isOwed: false, label: 'left \u00b7 A 1:00, B 0:30' } );
             expect( describeIndicator( { role: 'spend', balanceMs: 50000, groups, isCounting: true, isWarning: true } ) )
                 .toMatchObject( { state: 'warning', label: 'About a minute left \u00b7 A 1:00, B 0:30' } );
+        } );
+
+        it( 'shows a loan as time below zero that counts up through zero', () => {
+            const groups = [ { name: 'Fun', balanceMs: 0, debtMs: 252000 } ];
+            expect( describeIndicator( { role: 'earn', balanceMs: -252000, groups, isCounting: true } ) )
+                .toEqual( { state: 'earning', time: '\u22124:12', isOwed: true, label: 'Earning \u00b7 Fun \u00b7 owed' } );
+            expect( describeIndicator( { role: 'earn', balanceMs: -400, groups, isCounting: true } ) ).toMatchObject( { time: '0:00', isOwed: false } );
+            expect( describeIndicator( { role: 'earn', balanceMs: 5000, groups, isCounting: true } ).time ).toBe( '0:05' );
+        } );
+
+        it( 'shows a Spend site with a loan by what is owed, and the time left to spend', () => {
+            const groups = [ { name: 'Fun', balanceMs: 360000, debtMs: 600000 } ];
+            expect( describeIndicator( { role: 'spend', balanceMs: -240000, leftMs: 360000, groups, isCounting: true } ) )
+                .toEqual( { state: 'spending', time: '\u22124:00', isOwed: true, label: '6:00 left \u00b7 owed \u00b7 Fun' } );
         } );
     } );
 
@@ -404,6 +418,19 @@ describe( 'Earned time tracker', () => {
                 await Promise.resolve();
                 expect( part( '.time' ).textContent ).toBe( '1:30' );
                 expect( [ ...question().shadowRoot.querySelectorAll( 'li' ) ].map( item => item.textContent ) ).toEqual( [ 'Fun1:00', 'Books0:30' ] );
+                tracker.stop();
+            } );
+
+            it( 'shows a loan as time below zero, besides the time left to spend', async () => {
+                send.mockResolvedValue( { ...ASKING, remainingMs: 90000, netMs: -240000, groups: [
+                    { name: 'Fun', balanceMs: 60000, debtMs: 330000 }, { name: 'Books', balanceMs: 30000, debtMs: 0 }
+                ] } );
+                const tracker = await track( makePage() );
+                await Promise.resolve();
+                expect( part( '.time' ).textContent ).toBe( '\u22124:00' );
+                expect( part( '.time' ).classList.contains( 'owed' ) ).toBe( true );
+                expect( part( '.time' ).nextElementSibling.textContent ).toBe( 'owed \u00b7 1:30 left to spend' );
+                expect( [ ...question().shadowRoot.querySelectorAll( 'li' ) ].map( item => item.textContent ) ).toEqual( [ 'Fun\u22124:30', 'Books0:30' ] );
                 tracker.stop();
             } );
 

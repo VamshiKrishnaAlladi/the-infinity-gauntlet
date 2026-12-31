@@ -483,3 +483,7 @@ button {
         transition: none !important;
     }
 }
+
+.num.owed {
+    color: var(--danger);
+}

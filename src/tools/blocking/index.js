@@ -2,6 +2,7 @@ import '../../utils/site-rules.js';
 import '../../utils/earned-time.js';
 import { createButton, createOpenLink, createSplitButton } from '../../ui/controls.js';
 import { createElement } from '../../ui/elements.js';
+import { createNetTime } from '../../ui/page-parts.js';
 import { formatClock, startCountdown } from '../../utils/countdown.js';
 import { requestFromWorker } from '../worker-request.js';
 import { describeBlockList, describeStatus } from './entries.js';
@@ -110,23 +111,22 @@ function showAllowance( view, context, { expiresAt, durationMs } ) {
 }
 
 function describeShares( groups ) {
-    return groups.map( group => `${group.name} ${earnedTime.formatBalance( group.balanceMs )}` ).join( ', ' );
+    return groups.map( group => `${group.name} ${earnedTime.formatNetBalance( earnedTime.getNetMs( group ) )}` ).join( ', ' );
 }
 
+// One figure, the balance less what is owed, so a loan reads as time below zero.
 function describeEarnedTime( earned ) {
-    const balance = createElement( 'b', { className: 'num', children: [ earnedTime.formatBalance( earned.balanceMs ) ] } );
+    const netMs = earned.netMs ?? earned.balanceMs;
+    const name = earnedTime.isOwing( netMs ) ? LABELS.owed : LABELS.balance.toLowerCase();
     if ( earned.role === 'earn' ) {
-        return [ `${LABELS.earnSite} for ${earned.groups[ 0 ].name} \u00b7 `, balance, ` ${LABELS.balance.toLowerCase()}`, ...describeDebts( earned.groups ) ];
+        return [ `${LABELS.earnSite} for ${earned.groups[ 0 ].name} \u00b7 `, createNetTime( netMs ), ` ${name}` ];
     }
-    const status = [ balance, ` of ${LABELS.earnedTime} left` ];
     const shares = earned.groups.length > 1 ? [ ` (${describeShares( earned.groups )})` ] : [];
-    return [ ...status, ...shares, ...describeDebts( earned.groups ) ];
-}
-
-function describeDebts( groups ) {
-    const owing = groups.filter( group => group.debtMs > 0 );
-    if ( owing.length === 0 ) return [];
-    return [ ` \u00b7 owes ${owing.map( group => `${earnedTime.formatBalance( group.debtMs )} to ${group.name}` ).join( ', ' )}` ];
+    if ( Math.round( netMs / 1000 ) === Math.round( earned.balanceMs / 1000 ) ) {
+        return [ createNetTime( netMs ), ` of ${LABELS.earnedTime} left`, ...shares ];
+    }
+    const left = createElement( 'b', { className: 'num', children: [ earnedTime.formatBalance( earned.balanceMs ) ] } );
+    return [ createNetTime( netMs ), ` ${name} \u00b7 `, left, ' left to spend', ...shares ];
 }
 
 async function mountPopupRow( view, context ) {

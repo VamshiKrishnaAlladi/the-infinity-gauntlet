@@ -76,8 +76,23 @@ describe( 'Earned time in the service worker', () => {
         it( 'should earn on an Earn site in front, and say how much the group holds', async () => {
             const result = await report( COURSE, 5000 );
             expect( result ).toEqual( {
-                success: true, role: 'earn', remainingMs: null, balanceMs: 5000, groups: [ { name: 'Fun', balanceMs: 5000 } ], rate: 1
+                success: true, role: 'earn', remainingMs: null, balanceMs: 5000, groups: [ { name: 'Fun', balanceMs: 5000, debtMs: 0 } ], rate: 1
             } );
+        } );
+
+        it( 'should pay back a loan first, and say so as a balance that rises through zero', async () => {
+            local = { earnedTime: { fun: { buckets: [], debtMs: 8000 } } };
+            expect( await report( COURSE, 5000 ) ).toMatchObject( { balanceMs: -3000, groups: [ { balanceMs: 0, debtMs: 3000 } ] } );
+            later( 5000 );
+            expect( await report( COURSE, 5000 ) ).toMatchObject( { balanceMs: 2000, groups: [ { balanceMs: 2000, debtMs: 0 } ] } );
+            expect( ( await status( COURSE ) ).earnedTime ).toMatchObject( { balanceMs: 2000, netMs: 2000 } );
+        } );
+
+        it( 'should say a Spend site\u2019s balance less what is owed, besides the time left to spend', async () => {
+            local = { earnedTime: { fun: { buckets: [ [ Date.now(), 600000 ] ], debtMs: 600000 } } };
+            await worker.handleMessage( { type: 'confirmSpend' }, { tab: { id: 4 } } );
+            expect( await report( VIDEO, 5000 ) ).toMatchObject( { remainingMs: 595000, netMs: -5000 } );
+            expect( ( await status( VIDEO ) ).earnedTime ).toMatchObject( { balanceMs: 595000, netMs: -5000 } );
         } );
 
         it( 'should not earn in a tab that isn\u2019t in front', async () => {
@@ -151,7 +166,7 @@ describe( 'Earned time in the service worker', () => {
 
         it( 'should spend in a tab where Continue was pressed', async () => {
             expect( await report( VIDEO, 3000 ) ).toEqual(
-                { success: true, role: 'spend', remainingMs: 17000, groups: [ { name: 'Fun', balanceMs: 17000 } ] }
+                { success: true, role: 'spend', remainingMs: 17000, netMs: 17000, groups: [ { name: 'Fun', balanceMs: 17000, debtMs: 0 } ] }
             );
         } );
 
@@ -221,7 +236,7 @@ describe( 'Earned time in the service worker', () => {
 
         const result = await report( VIDEO, 6000 );
 
-        expect( result.groups ).toEqual( [ { name: 'Week', balanceMs: 4000 }, { name: 'Day', balanceMs: 0 } ] );
+        expect( result.groups ).toEqual( [ { name: 'Week', balanceMs: 4000, debtMs: 0 }, { name: 'Day', balanceMs: 0, debtMs: 0 } ] );
         expect( getReplacedTabs() ).toEqual( [] );
     } );
 

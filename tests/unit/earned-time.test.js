@@ -318,6 +318,15 @@ describe( 'Earned time', () => {
             expect( earnedTime.formatMinutes( 90 ) ).toBe( '1 h 30 min' );
             expect( earnedTime.describeRate( makeGroup( { earnMinutes: 2, spendMinutes: 1 } ) ) ).toBe( '2 min on Earn sites earns 1 min' );
         } );
+
+        it( 'shows a loan as one figure below zero that rises through zero', () => {
+            expect( earnedTime.getNetMs( { balanceMs: 60000, debtMs: 312000 } ) ).toBe( -252000 );
+            expect( earnedTime.getNetMs( { balanceMs: 60000 } ) ).toBe( 60000 );
+            expect( earnedTime.formatNetBalance( -252000 ) ).toBe( '\u22124:12' );
+            expect( earnedTime.formatNetBalance( -999 ) ).toBe( '0:00' );
+            expect( earnedTime.formatNetBalance( 5000 ) ).toBe( '0:05' );
+            expect( [ -1000, -999, 0, 1000 ].map( earnedTime.isOwing ) ).toEqual( [ true, false, false, false ] );
+        } );
     } );
 
     describe( 'rates', () => {

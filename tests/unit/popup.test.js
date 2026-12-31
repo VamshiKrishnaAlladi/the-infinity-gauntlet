@@ -255,11 +255,20 @@ describe( 'Popup', () => {
         } );
 
         it( 'should show the earned time left on a Spend site, with each group and debt', async () => {
-            answers.getBlockingStatus = { ...FREE, earnedTime: { role: 'spend', balanceMs: 90000, groups: [
+            answers.getBlockingStatus = { ...FREE, earnedTime: { role: 'spend', balanceMs: 90000, netMs: -210000, groups: [
                 { name: 'Fun', balanceMs: 60000, debtMs: 300000 }, { name: 'Books', balanceMs: 30000, debtMs: 0 }
             ] } };
             await openPopup( YOUTUBE );
-            expect( getStatus( 'Blocking' ) ).toBe( '1:30 of earned time left (Fun 1:00, Books 0:30) \u00b7 owes 5:00 to Fun' );
+            expect( getStatus( 'Blocking' ) ).toBe( '\u22123:30 owed \u00b7 1:30 left to spend (Fun \u22124:00, Books 0:30)' );
+            expect( document.querySelector( '.num.owed' ).textContent ).toBe( '\u22123:30' );
+        } );
+
+        it( 'should show what an Earn site\u2019s group owes as time below zero', async () => {
+            answers.getBlockingStatus = { ...FREE, earnedTime: { role: 'earn', balanceMs: 0, netMs: -252000, groups: [
+                { name: 'Fun', balanceMs: 0, debtMs: 252000 }
+            ] } };
+            await openPopup( YOUTUBE );
+            expect( getStatus( 'Blocking' ) ).toBe( 'Earn site for Fun \u00b7 \u22124:12 owed' );
             expect( getRow( 'Blocking' ).querySelector( '.ctl' ).textContent ).toBe( 'Open' );
         } );
 

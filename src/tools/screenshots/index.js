@@ -16,6 +16,7 @@ const FAILURE_TEXT = {
     'tab-closed': 'Stopped: tab closed',
     lost: 'Stopped by the browser',
     'too-large': 'Page is too large',
+    'page-changed': 'Stopped: page changed',
     'not-saved': 'Not saved to library',
     'not-allowed': 'Can\u2019t capture this',
     failed: 'Capture failed'

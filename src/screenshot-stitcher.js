@@ -16,32 +16,41 @@
         } );
     }
 
-    function getCapturedContentHeight( metrics, image ) {
+    // A page can move its scrolling area while it scrolls, so each tile can bring its own.
+    function getTileArea( tile, metrics ) {
+        return {
+            left: metrics.scrollContainerLeft || 0,
+            top: metrics.scrollContainerTop || 0,
+            right: metrics.scrollContainerRight || metrics.viewportWidth,
+            bottom: metrics.scrollContainerBottom || metrics.viewportHeight,
+            ...tile.area
+        };
+    }
+
+    function getCapturedContentHeight( metrics, image, tile = {} ) {
         const scale = metrics.devicePixelRatio || 1;
         const capturedViewportHeight = image.height / scale;
         if ( !metrics.usesElementScroll ) return capturedViewportHeight;
 
-        const scrollContainerTop = metrics.scrollContainerTop || 0;
-        const scrollContainerBottom = Math.min(
-            metrics.scrollContainerBottom || metrics.viewportHeight || capturedViewportHeight,
-            capturedViewportHeight
-        );
-        return Math.max( 0, scrollContainerBottom - scrollContainerTop );
+        const { top, bottom } = getTileArea( tile, metrics );
+        return Math.max( 0, Math.min( bottom || capturedViewportHeight, capturedViewportHeight ) - top );
     }
 
     function getTileCrop( tile, metrics, image, drawnUntilY ) {
         const scale = metrics.devicePixelRatio || 1;
-        const capturedContentHeight = getCapturedContentHeight( metrics, image );
+        const capturedContentHeight = getCapturedContentHeight( metrics, image, tile );
+        const area = getTileArea( tile, metrics );
         const captureScrollHeight = metrics.captureScrollHeight || metrics.scrollHeight;
         const pageStartY = Math.max( tile.y, drawnUntilY );
         const pageEndY = Math.min( tile.y + capturedContentHeight, captureScrollHeight );
         if ( pageEndY <= pageStartY ) return null;
 
-        const sourceYOffset = metrics.usesElementScroll ? metrics.scrollContainerTop || 0 : 0;
+        const sourceYOffset = metrics.usesElementScroll ? area.top : 0;
         const destinationYOffset = metrics.usesElementScroll ? metrics.scrollContainerTop || 0 : 0;
-        const sourceXOffset = metrics.usesElementScroll ? metrics.scrollContainerLeft || 0 : 0;
+        const sourceXOffset = metrics.usesElementScroll ? area.left : 0;
+        const destinationXOffset = metrics.usesElementScroll ? metrics.scrollContainerLeft || 0 : 0;
         const sourceWidth = metrics.usesElementScroll
-            ? Math.max( 1, ( metrics.scrollContainerRight || metrics.viewportWidth ) - sourceXOffset ) * scale
+            ? Math.max( 1, area.right - sourceXOffset ) * scale
             : Math.min( image.width, metrics.viewportWidth * scale );
         const sourceY = ( sourceYOffset + pageStartY - tile.y ) * scale;
         const sourceHeight = Math.min(
@@ -54,7 +63,7 @@
             sourceY,
             sourceWidth: Math.min( image.width - sourceXOffset * scale, sourceWidth ),
             sourceHeight,
-            destinationX: ( tile.x + sourceXOffset ) * scale,
+            destinationX: ( tile.x + destinationXOffset ) * scale,
             destinationY: ( destinationYOffset + pageStartY ) * scale,
             destinationWidth: Math.min( image.width - sourceXOffset * scale, sourceWidth ),
             destinationHeight: sourceHeight
@@ -266,36 +275,58 @@
         }
     }
 
-    function getInitialElementScrollCrop( metrics, image ) {
+    // A bar under the area moves to the end of the picture, so it is left out of the start.
+    function getInitialElementScrollCrop( metrics, image, tileCount ) {
         const scale = metrics.devicePixelRatio || 1;
+        const isBarMoved = metrics.hasBarBelow && tileCount > 1;
+        const width = Math.min( image.width, metrics.viewportWidth * scale );
+        const height = Math.min( image.height, ( isBarMoved ? metrics.scrollContainerBottom : metrics.viewportHeight ) * scale );
         return {
             sourceX: 0,
             sourceY: 0,
-            sourceWidth: Math.min( image.width, metrics.viewportWidth * scale ),
-            sourceHeight: Math.min( image.height, metrics.viewportHeight * scale ),
+            sourceWidth: width,
+            sourceHeight: height,
             destinationX: 0,
             destinationY: 0,
-            destinationWidth: Math.min( image.width, metrics.viewportWidth * scale ),
-            destinationHeight: Math.min( image.height, metrics.viewportHeight * scale )
+            destinationWidth: width,
+            destinationHeight: height
         };
     }
 
+    // What is beside the area was already drawn with the first tile. Only a bar that also runs under it is drawn whole.
     function getElementScrollBottomChromeCrop( tile, metrics, image ) {
         const scale = metrics.devicePixelRatio || 1;
-        const sourceY = ( metrics.scrollContainerBottom || metrics.viewportHeight ) * scale;
+        const { left, right, bottom } = getTileArea( tile, metrics );
+        const sourceY = bottom * scale;
         const sourceHeight = image.height - sourceY;
         if ( sourceHeight <= 0 ) return null;
 
+        const sourceX = metrics.hasBarBelow ? 0 : left * scale;
+        const sourceWidth = Math.min( image.width, ( metrics.hasBarBelow ? metrics.viewportWidth : right ) * scale ) - sourceX;
         return {
-            sourceX: 0,
+            sourceX,
             sourceY,
-            sourceWidth: Math.min( image.width, metrics.viewportWidth * scale ),
+            sourceWidth,
             sourceHeight,
-            destinationX: 0,
+            destinationX: metrics.hasBarBelow ? 0 : ( metrics.scrollContainerLeft || 0 ) * scale,
             destinationY: ( ( metrics.scrollContainerTop || 0 ) + ( metrics.captureScrollHeight || 0 ) ) * scale,
-            destinationWidth: Math.min( image.width, metrics.viewportWidth * scale ),
+            destinationWidth: sourceWidth,
             destinationHeight: sourceHeight
         };
+    }
+
+    // Bars that were hidden until the last tile can reach further up than what that tile adds.
+    function getEndPartsCrop( tile, metrics, image ) {
+        if ( !tile.endPartsHeight ) return null;
+        const contentEndY = Math.min( tile.y + getCapturedContentHeight( metrics, image, tile ), metrics.captureScrollHeight || metrics.scrollHeight );
+        return getTileCrop( tile, metrics, image, Math.max( tile.y, contentEndY - tile.endPartsHeight ) );
+    }
+
+    function drawEnd( context, image, tile, metrics ) {
+        const endPartsCrop = getEndPartsCrop( tile, metrics, image );
+        if ( endPartsCrop ) drawCrop( context, image, endPartsCrop );
+        const bottomCrop = metrics.usesElementScroll ? getElementScrollBottomChromeCrop( tile, metrics, image ) : null;
+        if ( bottomCrop ) drawCrop( context, image, bottomCrop );
     }
 
     function drawCrop( context, image, crop ) {
@@ -314,7 +345,8 @@
 
     function getSamplePoint( image, metrics ) {
         const scale = metrics.devicePixelRatio || 1;
-        const y = Math.max( 0, image.height - 2 );
+        const bottom = metrics.hasBarBelow ? Math.min( image.height, metrics.scrollContainerBottom * scale ) : image.height;
+        const y = Math.max( 0, Math.floor( bottom ) - 2 );
         let x = 1;
 
         if ( metrics.usesElementScroll ) {
@@ -379,7 +411,7 @@
             const tile = sortedTiles[ index ];
             const image = index === 0 ? firstImage : await loadImage( tile.dataUrl );
             if ( metrics.usesElementScroll && index === 0 ) {
-                drawCrop( context, image, getInitialElementScrollCrop( metrics, image ) );
+                drawCrop( context, image, getInitialElementScrollCrop( metrics, image, sortedTiles.length ) );
                 const firstScrollCrop = getTileCrop( tile, metrics, image, 0 );
                 if ( firstScrollCrop ) {
                     drawCrop( context, image, firstScrollCrop );
@@ -407,22 +439,18 @@
                 metrics,
                 minimumDrawnUntilY
             );
-            if ( !crop ) continue;
-
-            drawCrop( context, image, crop );
-
-            drawnUntilY = Math.max(
-                drawnUntilY,
-                Math.min(
-                    getDrawnUntilY( crop, metrics ),
-                    metrics.captureScrollHeight || metrics.scrollHeight
-                )
-            );
-
-            if ( metrics.usesElementScroll && index === sortedTiles.length - 1 ) {
-                const bottomCrop = getElementScrollBottomChromeCrop( tile, metrics, image );
-                if ( bottomCrop ) drawCrop( context, image, bottomCrop );
+            if ( crop ) {
+                drawCrop( context, image, crop );
+                drawnUntilY = Math.max(
+                    drawnUntilY,
+                    Math.min(
+                        getDrawnUntilY( crop, metrics ),
+                        metrics.captureScrollHeight || metrics.scrollHeight
+                    )
+                );
             }
+
+            if ( index > 0 && index === sortedTiles.length - 1 ) drawEnd( context, image, tile, metrics );
         }
 
         return canvas.toDataURL( 'image/png' );
@@ -453,6 +481,9 @@
             getCropAfterSkippingOverlap,
             getCropWithVisualOverlapFallback,
             getDrawnUntilY,
+            getElementScrollBottomChromeCrop,
+            getEndPartsCrop,
+            getInitialElementScrollCrop,
             getStitchCanvasContext,
             getTileCrop
         };

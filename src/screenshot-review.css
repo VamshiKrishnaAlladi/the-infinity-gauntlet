@@ -153,6 +153,14 @@ body {
     background: var(--danger-soft);
 }
 
+.enote {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    padding: var(--s2) var(--s4);
+    border-bottom: 1px solid var(--line);
+}
+
 .paper {
     position: relative;
     width: max-content;

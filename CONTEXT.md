@@ -12,7 +12,19 @@ A capture made before the Screenshot Library existed. Nothing reads or writes th
 
 ### Full Page Capture
 
-Scrolls the page and joins the pieces into one image. This is what "Capture" does. Only one capture runs at a time.
+Scrolls the page's Scrolling Area and joins the pieces into one image. This is what "Capture" does. Only one capture runs at a time. Parts that stay still while the rest scrolls, such as a sidebar or a chat button, are hidden after the first piece, and bars along the bottom are shown under the last one. A sidebar with its own scroll shows only its visible part.
+
+A list that loads more as it scrolls is followed up to 20,000 pixels, or its starting height if that is larger. A picture that is known to be incomplete keeps a Capture Note.
+
+### Scrolling Area
+
+The part of the page that a Full Page Capture scrolls: the window, or a scrolling element in the page, in an open shadow root, or in a frame at any depth. `src/page-capture.js` runs in every frame to find it, hide what stays still, and put everything back. `src/capture-frames.js` runs in the service worker, picks the area, and adds up the places of the frames around it. A frame proves which one it is by sending its parent a random token made for this capture. Everything else in the message is ignored, because any page can send one.
+
+If the area's place on screen isn't certain, for example in a scaled frame, only the visible part is captured, with a Capture Note.
+
+### Capture Note
+
+Why a screenshot in the library is incomplete: `cut-short`, `visible-only` or `stopped-scrolling`. The editor shows its text, from `CAPTURE_NOTES` in `src/screenshot-store.js`, above the picture.
 
 ### Visible Area Capture
 
@@ -24,11 +36,11 @@ The progress or failure of the latest capture, kept in Chrome session storage un
 
 ### Interrupted Capture
 
-A capture records only the tab it started on. If that tab stops being the active tab, the capture stops, saves nothing, restores the page, and leaves a notice on it.
+A capture records only the tab it started on. If that tab stops being the active tab, the capture stops, saves nothing, restores the page, and leaves a notice on it. The same happens when the page changes too much to go on, for example when the captured frame is removed or the window is resized.
 
 ### Lost Capture
 
-A capture that ended because the browser stopped the extension's service worker. The captured page asks about its capture every two seconds, which normally keeps the worker running and otherwise starts it again. The new worker finds the saved Capture Status, restores the page, and says on the page and in the popup that the capture stopped. Reloading or updating the extension during a capture cuts that link, so the page then stays as it was until it is reloaded.
+A capture that ended because the browser stopped the extension's service worker. The captured page asks about its capture every two seconds, which normally keeps the worker running and otherwise starts it again. The new worker finds the saved Capture Status, restores the page, and says on the page and in the popup that the capture stopped. Reloading or updating the extension during a capture cuts that link, and the page then restores itself.
 
 ### Cancelled Capture
 

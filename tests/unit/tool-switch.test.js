@@ -1,3 +1,4 @@
+const { createFakePage } = require( '../helpers/fake-page' );
 const { getBlockedPage, getReplacedTabs } = require( '../helpers/blocked-tabs' );
 
 const SITE = 'https://www.reddit.com/r/all';
@@ -100,8 +101,7 @@ describe( 'Switching tools off in the background', () => {
     } );
 
     it( 'should say on the page why a capture from the shortcut failed', async () => {
-        const huge = { scrollWidth: 40000, scrollHeight: 40000, viewportHeight: 900 };
-        chrome.scripting.executeScript.mockResolvedValue( [ { result: huge } ] );
+        chrome.scripting.executeScript.mockImplementation( createFakePage( { scrollHeight: 40000 } ).execute );
         await pressShortcut();
 
         const lastCall = chrome.scripting.executeScript.mock.lastCall[ 0 ];

@@ -4,6 +4,9 @@ const {
     getCropAfterSkippingOverlap,
     getCropWithVisualOverlapFallback,
     getDrawnUntilY,
+    getElementScrollBottomChromeCrop,
+    getEndPartsCrop,
+    getInitialElementScrollCrop,
     getStitchCanvasContext,
     getTileCrop
 } = require( '../../src/screenshot-stitcher' );
@@ -248,5 +251,41 @@ describe( 'Screenshot Stitcher Module', () => {
             },
             900
         ) ).toBe( geometryCrop );
+    } );
+
+    describe( 'a scrolling area that is only part of the window', () => {
+        const metrics = {
+            devicePixelRatio: 2, viewportWidth: 1000, viewportHeight: 800, captureScrollHeight: 2000, usesElementScroll: true,
+            scrollContainerLeft: 200, scrollContainerTop: 100, scrollContainerRight: 1000, scrollContainerBottom: 750
+        };
+        const image = { width: 2000, height: 1600 };
+
+        it( 'should take each piece from where the area was, and draw it where the area started', () => {
+            const tile = { x: 0, y: 500, area: { left: 210, top: 60, right: 1000, bottom: 750 } };
+            expect( getCapturedContentHeight( metrics, image, tile ) ).toBe( 690 );
+            expect( getTileCrop( tile, metrics, image, 600 ) ).toEqual( expect.objectContaining( {
+                sourceX: 420, sourceY: 320, sourceWidth: 1580, sourceHeight: 1180, destinationX: 400, destinationY: 1400
+            } ) );
+        } );
+
+        it( 'should not repeat what is beside the area under the last piece', () => {
+            expect( getElementScrollBottomChromeCrop( { y: 1350 }, metrics, image ) ).toEqual( expect.objectContaining( {
+                sourceX: 400, sourceY: 1500, sourceWidth: 1600, sourceHeight: 100, destinationX: 400, destinationY: 4200
+            } ) );
+            expect( getInitialElementScrollCrop( metrics, image, 3 ).sourceHeight ).toBe( 1600 );
+        } );
+
+        it( 'should move a bar that runs under everything to the end', () => {
+            const withBar = { ...metrics, hasBarBelow: true };
+            expect( getElementScrollBottomChromeCrop( { y: 1350 }, withBar, image ) ).toEqual( expect.objectContaining( { sourceX: 0, sourceWidth: 2000, destinationX: 0 } ) );
+            expect( getInitialElementScrollCrop( withBar, image, 3 ).sourceHeight ).toBe( 1500 );
+            expect( getInitialElementScrollCrop( withBar, image, 1 ).sourceHeight ).toBe( 1600 );
+        } );
+
+        it( 'should draw a bar at the end whole, even when the last piece adds less than its height', () => {
+            const crop = getEndPartsCrop( { x: 0, y: 1350, endPartsHeight: 60 }, metrics, image );
+            expect( crop ).toEqual( expect.objectContaining( { sourceY: ( 750 - 60 ) * 2, sourceHeight: 120, destinationY: ( 2100 - 60 ) * 2 } ) );
+            expect( getEndPartsCrop( { x: 0, y: 1350 }, metrics, image ) ).toBeNull();
+        } );
     } );
 } );

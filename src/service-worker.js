@@ -17,6 +17,13 @@ const MINUTE_MS = 60 * 1000;
 const UNDO_BLOCK_WINDOW_MS = 10000;
 const CLOCK_TOLERANCE_MS = 2000;
 const PAGE_ANSWER_LIMIT_MS = 1000;
+const PAGE_CHANGED_MESSAGE = 'Capture stopped because the page changed while it was being captured. Nothing was saved. Try again.';
+const MAX_GROWN_HEIGHT_PX = 20000;
+const MORE_CONTENT_WAIT_MS = 500;
+const GROWING_LIST_WAIT_MS = 2500;
+const MORE_CONTENT_CHECK_MS = 100;
+const END_PARTS_DELAY_MS = 80;
+const MAX_HIDDEN_PX = 1;
 const GOING_BACK_LIMIT_MS = 5000;
 const BYPASSES_KEY = 'allowedUntil';
 const BYPASS_ALARM = 'end-allowed-time';
@@ -97,6 +104,17 @@ if ( !miniPlayerLayout && typeof importScripts === 'function' ) {
 
 if ( !miniPlayerLayout && typeof require !== 'undefined' ) {
     miniPlayerLayout = require( './mini-player-layout' );
+}
+
+let captureFrames = typeof globalThis !== 'undefined' ? globalThis.InfinityGauntletCaptureFrames : undefined;
+
+if ( !captureFrames && typeof importScripts === 'function' ) {
+    importScripts( 'capture-frames.js' );
+    captureFrames = globalThis.InfinityGauntletCaptureFrames;
+}
+
+if ( !captureFrames && typeof require !== 'undefined' ) {
+    captureFrames = require( './capture-frames' );
 }
 
 function isInternalUrl( url ) {
@@ -534,12 +552,16 @@ function wait( ms ) {
     return new Promise( resolve => setTimeout( resolve, ms ) );
 }
 
+function getScrollStep( viewportHeight ) {
+    const overlap = Math.min( SCREENSHOT_TILE_OVERLAP_PX, Math.floor( viewportHeight * 0.5 ) );
+    return Math.max( 1, viewportHeight - overlap );
+}
+
 function buildScrollPositions( scrollHeight, viewportHeight ) {
     if ( scrollHeight <= viewportHeight ) return [ 0 ];
 
     const maxScrollY = Math.max( 0, scrollHeight - viewportHeight );
-    const overlap = Math.min( SCREENSHOT_TILE_OVERLAP_PX, Math.floor( viewportHeight * 0.5 ) );
-    const step = Math.max( 1, viewportHeight - overlap );
+    const step = getScrollStep( viewportHeight );
     const positions = [];
 
     for ( let y = 0; y < maxScrollY; y += step ) {
@@ -561,477 +583,6 @@ async function executeInTab( tabId, func, args = [], frameId = 0 ) {
     } );
 
     return result?.result;
-}
-
-async function getScreenshotFrameIds( tabId ) {
-    if ( !chrome.webNavigation?.getAllFrames ) return [ 0 ];
-
-    try {
-        const frames = await chrome.webNavigation.getAllFrames( { tabId } );
-        if ( !Array.isArray( frames ) || frames.length === 0 ) return [ 0 ];
-
-        const frameIds = frames
-            .map( frame => frame?.frameId )
-            .filter( frameId => typeof frameId === 'number' );
-        return [ ...new Set( [ 0, ...frameIds ] ) ];
-    } catch ( error ) {
-        return [ 0 ];
-    }
-}
-
-async function executeInScreenshotFrames( tabId, func, args = [] ) {
-    const frameIds = await getScreenshotFrameIds( tabId );
-    const results = await Promise.allSettled(
-        frameIds.map( async frameId => ( {
-            frameId,
-            result: await executeInTab( tabId, func, args, frameId )
-        } ) )
-    );
-
-    return results
-        .filter( result => result.status === 'fulfilled' && result.value?.result )
-        .map( result => result.value );
-}
-
-function getScreenshotMetricsScore( metrics ) {
-    if ( !metrics ) return 0;
-
-    const scrollableHeight = Math.max(
-        0,
-        ( metrics.captureScrollHeight || metrics.scrollHeight || 0 ) -
-        ( metrics.captureViewportHeight || metrics.viewportHeight || 0 )
-    );
-    const visibleWidth = Math.max(
-        1,
-        ( metrics.scrollContainerRight || metrics.viewportWidth || 0 ) -
-        ( metrics.scrollContainerLeft || 0 )
-    );
-    return scrollableHeight * visibleWidth;
-}
-
-function selectScreenshotMetricsFrame( frameResults ) {
-    if ( !Array.isArray( frameResults ) || frameResults.length === 0 ) return null;
-
-    return frameResults.reduce( ( best, current ) => {
-        const bestScore = getScreenshotMetricsScore( best.result );
-        const currentScore = getScreenshotMetricsScore( current.result );
-        if ( currentScore > bestScore ) return current;
-        if ( currentScore === bestScore && best.frameId !== 0 && current.frameId === 0 ) return current;
-        return best;
-    } );
-}
-
-async function getScreenshotFrameMetrics( tabId ) {
-    const frameResults = await executeInScreenshotFrames( tabId, getScreenshotPageMetrics );
-    const selectedFrame = selectScreenshotMetricsFrame( frameResults );
-    if ( !selectedFrame ) {
-        return {
-            ...( await executeInTab( tabId, getScreenshotPageMetrics ) ),
-            captureFrameId: 0
-        };
-    }
-
-    return {
-        ...selectedFrame.result,
-        captureFrameId: selectedFrame.frameId
-    };
-}
-
-function getScreenshotPageMetrics() {
-    function isTransparentColor( color ) {
-        return !color || color === 'transparent' || color === 'rgba(0, 0, 0, 0)';
-    }
-
-    function getFrameViewportRect() {
-        try {
-            if ( window.top !== window && window.frameElement ) {
-                const rect = window.frameElement.getBoundingClientRect();
-                return {
-                    isEmbeddedFrame: true,
-                    top: Math.max( 0, rect.top ),
-                    bottom: Math.max( 0, rect.top ) + Math.max( 1, Math.min( rect.height, window.innerHeight ) ),
-                    left: Math.max( 0, rect.left ),
-                    right: Math.max( 0, rect.left ) + Math.max( 1, Math.min( rect.width, window.innerWidth ) )
-                };
-            }
-        } catch ( error ) {
-            // Cross-origin frame metadata is best-effort; fall back to local viewport coordinates.
-        }
-
-        return {
-            isEmbeddedFrame: false,
-            top: 0,
-            bottom: window.innerHeight,
-            left: 0,
-            right: window.innerWidth
-        };
-    }
-
-    function getScreenshotBackgroundColor( scrollElement ) {
-        const candidates = [
-            scrollElement,
-            document.body,
-            document.documentElement
-        ].filter( Boolean );
-
-        for ( const element of candidates ) {
-            const color = window.getComputedStyle( element ).backgroundColor;
-            if ( !isTransparentColor( color ) ) return color;
-        }
-
-        return '#ffffff';
-    }
-
-    function getScrollElementScore( element ) {
-        const scrollHeight = element.scrollHeight || 0;
-        const clientHeight = element.clientHeight || 0;
-        const scrollableHeight = scrollHeight - clientHeight;
-        if ( scrollableHeight < 8 ) return 0;
-
-        if ( element === document.documentElement || element === document.body || element === document.scrollingElement ) {
-            return scrollableHeight * window.innerWidth;
-        }
-
-        const style = window.getComputedStyle( element );
-        const overflowY = style.overflowY;
-        const canScroll = overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'overlay';
-        if ( !canScroll ) return 0;
-
-        const rect = element.getBoundingClientRect();
-        const visibleWidth = Math.max( 0, Math.min( rect.right, window.innerWidth ) - Math.max( rect.left, 0 ) );
-        const visibleHeight = Math.max( 0, Math.min( rect.bottom, window.innerHeight ) - Math.max( rect.top, 0 ) );
-        const visibleArea = visibleWidth * visibleHeight;
-        if ( visibleArea < window.innerWidth * window.innerHeight * 0.2 ) return 0;
-
-        return scrollableHeight * visibleArea;
-    }
-
-    function getScrollElement() {
-        const scrollingElement = document.scrollingElement || document.documentElement;
-        const candidates = [
-            scrollingElement,
-            document.documentElement,
-            document.body,
-            ...Array.from( document.body?.querySelectorAll( '*' ) || [] )
-        ].filter( Boolean );
-
-        let bestElement = scrollingElement;
-        let bestScore = getScrollElementScore( scrollingElement );
-
-        for ( const element of candidates ) {
-            const score = getScrollElementScore( element );
-            if ( score > bestScore ) {
-                bestScore = score;
-                bestElement = element;
-            }
-        }
-
-        return bestElement;
-    }
-
-    const scrollElement = getScrollElement();
-    const isWindowScroll = scrollElement === document.documentElement || scrollElement === document.body;
-    const frameViewportRect = getFrameViewportRect();
-    const rect = scrollElement.getBoundingClientRect();
-    const scrollContainerTop = isWindowScroll
-        ? frameViewportRect.top
-        : frameViewportRect.top + Math.max( 0, rect.top );
-    const scrollContainerBottom = isWindowScroll
-        ? frameViewportRect.bottom
-        : frameViewportRect.top + Math.min( window.innerHeight, rect.bottom );
-    const scrollContainerLeft = isWindowScroll
-        ? frameViewportRect.left
-        : frameViewportRect.left + Math.max( 0, rect.left );
-    const scrollContainerRight = isWindowScroll
-        ? frameViewportRect.right
-        : frameViewportRect.left + Math.min( window.innerWidth, rect.right );
-    const captureViewportHeight = Math.max( 1, scrollContainerBottom - scrollContainerTop );
-    const captureScrollHeight = isWindowScroll
-        ? Math.max( document.documentElement.scrollHeight, document.body?.scrollHeight || 0, window.innerHeight )
-        : scrollElement.scrollHeight;
-    const scrollWidth = Math.max(
-        scrollElement.scrollWidth,
-        document.documentElement.scrollWidth,
-        document.body?.scrollWidth || 0,
-        window.innerWidth
-    );
-    const usesElementScroll = !isWindowScroll || frameViewportRect.isEmbeddedFrame;
-    const outputViewportBottom = frameViewportRect.isEmbeddedFrame ? frameViewportRect.bottom : window.innerHeight;
-    const outputHeight = usesElementScroll
-        ? Math.ceil( scrollContainerTop + captureScrollHeight + Math.max( 0, outputViewportBottom - scrollContainerBottom ) )
-        : captureScrollHeight;
-    const backgroundColor = getScreenshotBackgroundColor( scrollElement );
-
-    return {
-        scrollWidth,
-        scrollHeight: outputHeight,
-        captureScrollHeight,
-        captureViewportHeight,
-        scrollContainerTop,
-        scrollContainerBottom,
-        scrollContainerLeft,
-        scrollContainerRight,
-        viewportWidth: window.innerWidth,
-        viewportHeight: window.innerHeight,
-        scrollX: isWindowScroll ? window.scrollX : scrollElement.scrollLeft,
-        scrollY: isWindowScroll ? window.scrollY : scrollElement.scrollTop,
-        devicePixelRatio: window.devicePixelRatio || 1,
-        backgroundColor,
-        usesElementScroll,
-        title: document.title || 'page'
-    };
-}
-
-function scrollPageForScreenshot( x, y ) {
-    function getScrollElementScore( element ) {
-        const scrollHeight = element.scrollHeight || 0;
-        const clientHeight = element.clientHeight || 0;
-        const scrollableHeight = scrollHeight - clientHeight;
-        if ( scrollableHeight < 8 ) return 0;
-
-        if ( element === document.documentElement || element === document.body || element === document.scrollingElement ) {
-            return scrollableHeight * window.innerWidth;
-        }
-
-        const style = window.getComputedStyle( element );
-        const overflowY = style.overflowY;
-        const canScroll = overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'overlay';
-        if ( !canScroll ) return 0;
-
-        const rect = element.getBoundingClientRect();
-        const visibleWidth = Math.max( 0, Math.min( rect.right, window.innerWidth ) - Math.max( rect.left, 0 ) );
-        const visibleHeight = Math.max( 0, Math.min( rect.bottom, window.innerHeight ) - Math.max( rect.top, 0 ) );
-        const visibleArea = visibleWidth * visibleHeight;
-        if ( visibleArea < window.innerWidth * window.innerHeight * 0.2 ) return 0;
-
-        return scrollableHeight * visibleArea;
-    }
-
-    function getScrollElement() {
-        const scrollingElement = document.scrollingElement || document.documentElement;
-        const candidates = [
-            scrollingElement,
-            document.documentElement,
-            document.body,
-            ...Array.from( document.body?.querySelectorAll( '*' ) || [] )
-        ].filter( Boolean );
-
-        let bestElement = scrollingElement;
-        let bestScore = getScrollElementScore( scrollingElement );
-
-        for ( const element of candidates ) {
-            const score = getScrollElementScore( element );
-            if ( score > bestScore ) {
-                bestScore = score;
-                bestElement = element;
-            }
-        }
-
-        return bestElement;
-    }
-
-    const scrollElement = getScrollElement();
-    const isWindowScroll = scrollElement === document.documentElement || scrollElement === document.body;
-
-    if ( isWindowScroll ) {
-        window.scrollTo( x, y );
-    } else {
-        scrollElement.scrollLeft = x;
-        scrollElement.scrollTop = y;
-    }
-
-    return {
-        scrollX: isWindowScroll ? window.scrollX : scrollElement.scrollLeft,
-        scrollY: isWindowScroll ? window.scrollY : scrollElement.scrollTop
-    };
-}
-
-function getScreenshotScrollPosition() {
-    function getScrollElementScore( element ) {
-        const scrollHeight = element.scrollHeight || 0;
-        const clientHeight = element.clientHeight || 0;
-        const scrollableHeight = scrollHeight - clientHeight;
-        if ( scrollableHeight < 8 ) return 0;
-
-        if ( element === document.documentElement || element === document.body || element === document.scrollingElement ) {
-            return scrollableHeight * window.innerWidth;
-        }
-
-        const style = window.getComputedStyle( element );
-        const overflowY = style.overflowY;
-        const canScroll = overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'overlay';
-        if ( !canScroll ) return 0;
-
-        const rect = element.getBoundingClientRect();
-        const visibleWidth = Math.max( 0, Math.min( rect.right, window.innerWidth ) - Math.max( rect.left, 0 ) );
-        const visibleHeight = Math.max( 0, Math.min( rect.bottom, window.innerHeight ) - Math.max( rect.top, 0 ) );
-        const visibleArea = visibleWidth * visibleHeight;
-        if ( visibleArea < window.innerWidth * window.innerHeight * 0.2 ) return 0;
-
-        return scrollableHeight * visibleArea;
-    }
-
-    function getScrollElement() {
-        const scrollingElement = document.scrollingElement || document.documentElement;
-        const candidates = [
-            scrollingElement,
-            document.documentElement,
-            document.body,
-            ...Array.from( document.body?.querySelectorAll( '*' ) || [] )
-        ].filter( Boolean );
-
-        let bestElement = scrollingElement;
-        let bestScore = getScrollElementScore( scrollingElement );
-
-        for ( const element of candidates ) {
-            const score = getScrollElementScore( element );
-            if ( score > bestScore ) {
-                bestScore = score;
-                bestElement = element;
-            }
-        }
-
-        return bestElement;
-    }
-
-    const scrollElement = getScrollElement();
-    const isWindowScroll = scrollElement === document.documentElement || scrollElement === document.body;
-
-    return {
-        scrollX: isWindowScroll ? window.scrollX : scrollElement.scrollLeft,
-        scrollY: isWindowScroll ? window.scrollY : scrollElement.scrollTop
-    };
-}
-
-function prepareStickyElementsForScreenshot( scrollX, scrollY ) {
-    const scrollbarStyle = document.createElement( 'style' );
-    scrollbarStyle.id = 'infinity-gauntlet-hide-scrollbars';
-    scrollbarStyle.textContent = `
-        * {
-            scrollbar-width: none !important;
-            scrollbar-gutter: auto !important;
-        }
-        *::-webkit-scrollbar {
-            width: 0 !important;
-            height: 0 !important;
-            display: none !important;
-        }
-    `;
-    document.documentElement.appendChild( scrollbarStyle );
-
-    window.__infinityGauntletScreenshot = {
-        trackedElements: [],
-        trackedElementSet: new Set(),
-        scrollbarStyle,
-        scrollX,
-        scrollY
-    };
-
-    return { prepared: true };
-}
-
-function setStickyElementsForScreenshot( mode ) {
-    const state = window.__infinityGauntletScreenshot;
-    if ( !state ) return { normalizedCount: 0 };
-
-    const edgeThreshold = 16;
-    const allElements = [
-        document.documentElement,
-        document.body,
-        ...Array.from( document.body?.querySelectorAll( '*' ) || [] )
-    ].filter( Boolean );
-
-    function rememberElement( element ) {
-        if ( state.trackedElementSet.has( element ) ) return;
-
-        state.trackedElementSet.add( element );
-        state.trackedElements.push( {
-            element,
-            styles: {
-                position: element.style.getPropertyValue( 'position' ),
-                top: element.style.getPropertyValue( 'top' ),
-                right: element.style.getPropertyValue( 'right' ),
-                bottom: element.style.getPropertyValue( 'bottom' ),
-                left: element.style.getPropertyValue( 'left' ),
-                width: element.style.getPropertyValue( 'width' ),
-                height: element.style.getPropertyValue( 'height' ),
-                visibility: element.style.getPropertyValue( 'visibility' )
-            },
-            priorities: {
-                position: element.style.getPropertyPriority( 'position' ),
-                top: element.style.getPropertyPriority( 'top' ),
-                right: element.style.getPropertyPriority( 'right' ),
-                bottom: element.style.getPropertyPriority( 'bottom' ),
-                left: element.style.getPropertyPriority( 'left' ),
-                width: element.style.getPropertyPriority( 'width' ),
-                height: element.style.getPropertyPriority( 'height' ),
-                visibility: element.style.getPropertyPriority( 'visibility' )
-            }
-        } );
-    }
-
-    for ( const element of allElements ) {
-        const style = window.getComputedStyle( element );
-        if ( style.position !== 'fixed' && style.position !== 'sticky' ) continue;
-        if ( style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0' ) continue;
-
-        const rect = element.getBoundingClientRect();
-        if ( rect.width < 40 || rect.height < 20 ) continue;
-
-        const isBottomPinned = window.innerHeight - rect.bottom <= edgeThreshold && rect.top < window.innerHeight - edgeThreshold;
-        const isWideFooter = isBottomPinned && rect.width >= window.innerWidth * 0.4;
-        const isTopPinned = rect.top <= edgeThreshold && rect.bottom > edgeThreshold;
-        const isWideHeader = isTopPinned && rect.width >= window.innerWidth * 0.4;
-        rememberElement( element );
-
-        if ( isWideHeader ) {
-            if ( mode !== 'first' && mode !== 'single' ) {
-                element.style.setProperty( 'visibility', 'hidden', 'important' );
-            }
-            continue;
-        }
-
-        if ( style.position === 'sticky' ) {
-            element.style.setProperty( 'position', 'relative', 'important' );
-            element.style.setProperty( 'top', 'auto', 'important' );
-            element.style.setProperty( 'right', 'auto', 'important' );
-            element.style.setProperty( 'bottom', 'auto', 'important' );
-            element.style.setProperty( 'left', 'auto', 'important' );
-            continue;
-        }
-
-        const documentTop = isWideFooter
-            ? Math.max( 0, document.documentElement.scrollHeight - rect.height )
-            : window.scrollY + rect.top;
-        const documentLeft = window.scrollX + rect.left;
-
-        element.style.setProperty( 'position', 'absolute', 'important' );
-        element.style.setProperty( 'top', `${documentTop}px`, 'important' );
-        element.style.setProperty( 'left', `${documentLeft}px`, 'important' );
-        element.style.setProperty( 'right', 'auto', 'important' );
-        element.style.setProperty( 'bottom', 'auto', 'important' );
-        element.style.setProperty( 'width', `${rect.width}px`, 'important' );
-        element.style.setProperty( 'height', `${rect.height}px`, 'important' );
-    }
-
-    return { normalizedCount: state.trackedElements.length };
-}
-
-function restoreStickyElementsForScreenshot() {
-    const state = window.__infinityGauntletScreenshot;
-    if ( !state ) return { restoredCount: 0 };
-
-    for ( const item of state.trackedElements ) {
-        for ( const [ property, value ] of Object.entries( item.styles ) ) {
-            item.element.style.setProperty( property, value, item.priorities[ property ] );
-        }
-    }
-
-    state.scrollbarStyle?.remove();
-
-    const restoredCount = state.trackedElements.length;
-    delete window.__infinityGauntletScreenshot;
-    return { restoredCount, scrollX: state.scrollX, scrollY: state.scrollY };
 }
 
 function validateScreenshotDimensions( metrics ) {
@@ -1088,8 +639,8 @@ async function reportCaptureProgress( capture, progress ) {
     await saveRunningStatus( capture, progress );
 }
 
-async function saveRunningStatus( { tab, mode, frameId }, progress ) {
-    await saveCaptureStatus( { state: 'running', tabId: tab.id, url: tab.url, mode, frameId, ...progress } );
+async function saveRunningStatus( { tab, mode, frameIds }, progress ) {
+    await saveCaptureStatus( { state: 'running', tabId: tab.id, url: tab.url, mode, frameIds, ...progress } );
 }
 
 function getCaptureFailureReason( error ) {
@@ -1098,7 +649,7 @@ function getCaptureFailureReason( error ) {
 }
 
 // Runs in the page. The messages keep the worker going, and start it again if the browser has stopped it,
-// which is when it notices that the capture was lost.
+// which is when it notices that the capture was lost. A page that can't reach the extension puts itself back.
 function watchCaptureFromPage() {
     const checkIntervalMs = 2000;
     clearInterval( window.__infinityGauntletCaptureWatch );
@@ -1109,20 +660,11 @@ function watchCaptureFromPage() {
         } catch {
             // The worker can stop before it answers, and then the next message starts it.
         }
-        if ( response?.isCapturing === false || !chrome.runtime?.id ) clearInterval( watch );
+        if ( response?.isCapturing !== false && chrome.runtime?.id ) return;
+        clearInterval( watch );
+        if ( window.__infinityGauntletCaptureWatch === watch ) globalThis.InfinityGauntletPageCapture?.restore();
     }, checkIntervalMs );
     window.__infinityGauntletCaptureWatch = watch;
-}
-
-async function restoreLostPage( { tabId, frameId } ) {
-    try {
-        const { scrollX, scrollY } = await waitForPage( executeInTab( tabId, restoreStickyElementsForScreenshot, [], frameId ) );
-        if ( typeof scrollY === 'number' ) {
-            await waitForPage( executeInTab( tabId, scrollPageForScreenshot, [ scrollX, scrollY ], frameId ) );
-        }
-    } catch ( error ) {
-        console.warn( 'Service Worker: Could not restore the page of a lost capture:', error );
-    }
 }
 
 // A running capture, and an image waiting to be downloaded, live in the worker's memory. A saved status that
@@ -1136,7 +678,7 @@ async function endLostCapture() {
             return;
         }
 
-        await restoreLostPage( lost );
+        await captureFrames.restore( lost.tabId, lost.frameIds );
         if ( lost.phase === 'cancelling' ) {
             await saveCaptureStatus( null );
             return;
@@ -1298,11 +840,12 @@ async function openScreenshotReviewTab( sourceTab, screenshotId ) {
     return chrome.tabs.create( createProperties );
 }
 
-async function storeScreenshotForReview( { dataUrl, title, pageUrl } ) {
+async function storeScreenshotForReview( { dataUrl, title, pageUrl, note } ) {
     const record = await screenshotStore.createScreenshotLibraryItem( {
         dataUrl,
         title,
         hostname: new URL( pageUrl ).hostname,
+        note,
         edits: []
     } );
     return record.id;
@@ -1324,79 +867,193 @@ async function downloadCapturedScreenshotFallback( fallbackDownloadId ) {
     return { success: true };
 }
 
-async function captureFullPage( capture ) {
-    const { tab } = capture;
-    const metrics = await getScreenshotFrameMetrics( tab.id );
-    const captureFrameId = metrics.captureFrameId || 0;
-    capture.frameId = captureFrameId;
-    validateScreenshotDimensions( metrics );
-
-    const scrollPositions = buildScrollPositions(
-        metrics.captureScrollHeight || metrics.scrollHeight,
-        metrics.captureViewportHeight || metrics.viewportHeight
-    );
-    const tiles = [];
-    const captureTabWatcher = watchCaptureTab( tab );
-    let interruption = null;
-
+// The page shows what it is asked to, unless it has gone or changed too much to go on.
+async function askCapturedPage( { capture, watcher }, ask ) {
+    throwIfCancelled( capture );
     try {
-        await executeInTab( tab.id, prepareStickyElementsForScreenshot, [ metrics.scrollX, metrics.scrollY ], captureFrameId );
-        await executeInTab( tab.id, scrollPageForScreenshot, [ 0, 0 ], captureFrameId );
-        await wait( SCREENSHOT_CAPTURE_DELAY_MS );
-
-        for ( let index = 0; index < scrollPositions.length; index++ ) {
-            await reportCaptureProgress( capture, {
-                phase: 'capturing',
-                position: index + 1,
-                total: scrollPositions.length
-            } );
-            const y = scrollPositions[ index ];
-            const mode = scrollPositions.length === 1
-                ? 'single'
-                : index === 0
-                ? 'first'
-                : index === scrollPositions.length - 1
-                    ? 'last'
-                    : 'middle';
-
-            const scrollResult = await executeInTab( tab.id, scrollPageForScreenshot, [ 0, y ], captureFrameId );
-            await executeInTab( tab.id, setStickyElementsForScreenshot, [ mode ], captureFrameId );
-            await wait( SCREENSHOT_CAPTURE_DELAY_MS );
-
-            const captureScrollResult = await executeInTab( tab.id, getScreenshotScrollPosition, [], captureFrameId );
-            throwIfCancelled( capture );
-            const dataUrl = await captureTabTile( tab, captureTabWatcher );
-            tiles.push( {
-                dataUrl,
-                x: captureScrollResult?.scrollX ?? scrollResult?.scrollX ?? 0,
-                y: captureScrollResult?.scrollY ?? scrollResult?.scrollY ?? y,
-                mode
-            } );
-        }
+        const answer = await ask();
+        if ( answer !== null ) return answer;
     } catch ( error ) {
-        if ( !( error instanceof CaptureInterruptedError ) ) throw error;
-        interruption = error;
-    } finally {
-        captureTabWatcher.stop();
-        try {
-            await executeInTab( tab.id, restoreStickyElementsForScreenshot, [], captureFrameId );
-            await executeInTab( tab.id, scrollPageForScreenshot, [ metrics.scrollX, metrics.scrollY ], captureFrameId );
-        } catch ( error ) {
-            console.error( 'Service Worker: Error restoring page after screenshot:', error );
-        }
+        await watcher.assertActive();
+        throw new CaptureError( PAGE_CHANGED_MESSAGE, 'page-changed', { cause: error } );
     }
-
-    if ( interruption ) throw interruption;
-
-    await reportCaptureProgress( capture, { phase: 'saving' } );
-    const dataUrl = await stitchScreenshotTiles( {
-        metrics,
-        tiles
-    } );
-    return saveCapture( capture, { dataUrl, title: metrics.title, tileCount: tiles.length } );
+    throw new CaptureError( PAGE_CHANGED_MESSAGE, 'page-changed' );
 }
 
-async function captureVisibleArea( capture ) {
+const getBoxHeight = box => Math.max( 0, box.bottom - box.top );
+
+function roundToPixels( { left, top, right, bottom }, scale ) {
+    const round = value => Math.round( value * scale ) / scale;
+    return { left: round( left ), top: round( top ), right: round( right ), bottom: round( bottom ) };
+}
+
+// An area that isn't the whole window keeps what is above and below it, so the picture is taller than its content.
+function buildScreenshotMetrics( { title, backgroundColor, devicePixelRatio }, area, { contentHeight, endBottom } ) {
+    const box = roundToPixels( area.box, devicePixelRatio );
+    const { width, height } = area.viewport;
+    return {
+        title: title || 'page',
+        backgroundColor,
+        devicePixelRatio,
+        scrollWidth: width,
+        scrollHeight: Math.ceil( area.isWindow ? contentHeight : box.top + contentHeight + height - ( endBottom ?? box.bottom ) ),
+        captureScrollHeight: contentHeight,
+        scrollContainerTop: box.top,
+        scrollContainerBottom: box.bottom,
+        scrollContainerLeft: box.left,
+        scrollContainerRight: box.right,
+        viewportWidth: width,
+        viewportHeight: height,
+        usesElementScroll: !area.isWindow
+    };
+}
+
+function getHeightLimit( { box, viewport, scrollHeight } ) {
+    const largest = Math.min( MAX_SCREENSHOT_DIMENSION, Math.floor( MAX_SCREENSHOT_AREA / viewport.width ) );
+    return Math.min( Math.max( scrollHeight, MAX_GROWN_HEIGHT_PX ), largest - ( viewport.height - getBoxHeight( box ) ) );
+}
+
+async function readCapturedPlace( session ) {
+    const place = await askCapturedPage( session, () => captureFrames.readPlace( session.view ) );
+    const { width, height } = session.view.area.viewport;
+    if ( place.viewport.width === width && place.viewport.height === height ) return place;
+    throw new CaptureError( PAGE_CHANGED_MESSAGE, 'page-changed' );
+}
+
+// A list that has loaded more before is likely to do so again, so it gets longer.
+async function waitForMoreContent( session, place, hasGrown ) {
+    const waitMs = hasGrown ? GROWING_LIST_WAIT_MS : MORE_CONTENT_WAIT_MS;
+    let latest = place;
+    for ( let waited = 0; latest.isAtEnd && waited < waitMs; waited += MORE_CONTENT_CHECK_MS ) {
+        await wait( MORE_CONTENT_CHECK_MS );
+        latest = await readCapturedPlace( session );
+    }
+    return latest;
+}
+
+async function showPiece( session, y ) {
+    const { view, tiles } = session;
+    const startedAt = Date.now();
+    await askCapturedPage( session, async () => {
+        await captureFrames.showPart( view, { y, isFirst: tiles.length === 0 } );
+        return true;
+    } );
+    await wait( Math.max( 0, SCREENSHOT_CAPTURE_DELAY_MS - ( Date.now() - startedAt ) ) );
+
+    const place = await readCapturedPlace( session );
+    if ( !view.hasScroller || !place.isAtEnd || place.y + getBoxHeight( place.box ) >= session.heightLimit - 1 ) return place;
+    return waitForMoreContent( session, place, place.scrollHeight > view.area.scrollHeight + 1 );
+}
+
+function getEndReason( { tiles, heightLimit, isRevealed }, place ) {
+    if ( place.isAtEnd ) return isRevealed || place.hiddenBottom <= MAX_HIDDEN_PX ? 'complete' : null;
+    if ( place.y + getBoxHeight( place.box ) >= heightLimit - 1 ) return 'cut-short';
+    const previous = tiles.at( -1 );
+    return previous && place.y <= previous.y + 0.5 ? 'stopped-scrolling' : null;
+}
+
+async function showEndParts( session ) {
+    const height = await askCapturedPage( session, () => captureFrames.showEnd( session.view ) );
+    if ( height > 0 ) await wait( END_PARTS_DELAY_MS );
+    return height;
+}
+
+async function reportPiece( { capture, tiles }, place, y ) {
+    const position = tiles.length + 1;
+    const left = buildScrollPositions( place.scrollHeight - y, getBoxHeight( place.box ) ).length;
+    await reportCaptureProgress( capture, { phase: 'capturing', position, total: tiles.length + left } );
+}
+
+// The first piece shows the page as it stands. The rest needs the whole area, which the window can cut off.
+async function revealArea( session ) {
+    await askCapturedPage( session, () => captureFrames.reveal( session.view ) );
+    session.isRevealed = true;
+}
+
+async function capturePieces( session ) {
+    const { capture, watcher, view, tiles, heightLimit } = session;
+    const scale = view.devicePixelRatio;
+    let place = view.area;
+    let y = 0;
+    let endReason = null;
+
+    while ( !endReason ) {
+        await reportPiece( session, place, y );
+        place = await showPiece( session, y );
+        endReason = getEndReason( session, place );
+        const endPartsHeight = endReason ? await showEndParts( session ) : 0;
+        throwIfCancelled( capture );
+        tiles.push( {
+            dataUrl: await captureTabTile( capture.tab, watcher ),
+            x: 0,
+            y: Math.round( place.y * scale ) / scale,
+            area: roundToPixels( place.box, scale ),
+            endPartsHeight
+        } );
+        if ( tiles.length === 1 && !endReason ) await revealArea( session );
+        const height = getBoxHeight( place.box );
+        y = Math.min( place.y + getScrollStep( height ), place.scrollHeight - height, heightLimit - height );
+    }
+    return endReason === 'complete' ? null : endReason;
+}
+
+async function watchOtherFrames( { capture, view } ) {
+    const frameIds = [ view.frameId, ...view.holders.map( ( { frameId } ) => frameId ) ].filter( frameId => frameId !== 0 );
+    await Promise.all( frameIds.map( frameId => executeInTab( capture.tab.id, watchCaptureFromPage, [], frameId ) ) );
+}
+
+// Null when the area can't be brought fully into view, so its start couldn't be captured.
+async function prepareCapturedPage( session ) {
+    const { view } = session;
+    await watchOtherFrames( session );
+    await captureFrames.prepare( view );
+    if ( view.area.hiddenTop > MAX_HIDDEN_PX ) await captureFrames.reveal( view );
+    const place = await captureFrames.readPlace( view );
+    return place && place.hiddenTop <= MAX_HIDDEN_PX && getBoxHeight( place.box ) >= 1 ? place : null;
+}
+
+async function captureScrollingArea( session ) {
+    const { view, tiles } = session;
+    view.area = view.area && await prepareCapturedPage( session );
+    if ( !view.area ) return null;
+
+    validateScreenshotDimensions( buildScreenshotMetrics( view, view.area, { contentHeight: view.area.scrollHeight } ) );
+    session.heightLimit = getHeightLimit( view.area );
+    const endReason = await capturePieces( session );
+
+    const last = tiles.at( -1 );
+    const firstArea = { ...view.area, box: tiles[ 0 ].area };
+    const metrics = buildScreenshotMetrics( view, firstArea, { contentHeight: last.y + getBoxHeight( last.area ), endBottom: last.area.bottom } );
+    const hasBarBelow = metrics.usesElementScroll && await captureFrames.hasBarBelow( view, last.area );
+    return { metrics: { ...metrics, hasBarBelow }, note: endReason ?? ( view.isPlaceUnknown ? 'visible-only' : null ) };
+}
+
+async function captureFullPage( capture ) {
+    const { tab } = capture;
+    const watcher = watchCaptureTab( tab );
+    const tiles = [];
+    let captured = null;
+
+    try {
+        const view = await captureFrames.open( tab.id );
+        capture.frameIds = view.frameIds;
+        view.title ||= tab.title;
+        await reportCaptureProgress( capture, { phase: 'starting' } );
+        captured = await captureScrollingArea( { capture, watcher, view, tiles } );
+    } finally {
+        watcher.stop();
+        await captureFrames.restore( tab.id, capture.frameIds );
+    }
+
+    if ( !captured ) return captureVisibleArea( capture, 'visible-only' );
+
+    await reportCaptureProgress( capture, { phase: 'saving' } );
+    const { metrics, note } = captured;
+    const dataUrl = await stitchScreenshotTiles( { metrics, tiles } );
+    return saveCapture( capture, { dataUrl, title: metrics.title, tileCount: tiles.length, note } );
+}
+
+async function captureVisibleArea( capture, note ) {
     const { tab } = capture;
     const captureTabWatcher = watchCaptureTab( tab );
     let dataUrl;
@@ -1405,14 +1062,14 @@ async function captureVisibleArea( capture ) {
     } finally {
         captureTabWatcher.stop();
     }
-    return saveCapture( capture, { dataUrl, title: tab.title || 'page', tileCount: 1 } );
+    return saveCapture( capture, { dataUrl, title: tab.title || 'page', tileCount: 1, note } );
 }
 
-async function saveCapture( capture, { dataUrl, title, tileCount } ) {
+async function saveCapture( capture, { dataUrl, title, tileCount, note } ) {
     throwIfCancelled( capture );
     let screenshotId;
     try {
-        screenshotId = await storeScreenshotForReview( { dataUrl, title, pageUrl: capture.tab.url } );
+        screenshotId = await storeScreenshotForReview( { dataUrl, title, pageUrl: capture.tab.url, note } );
     } catch ( error ) {
         console.error( 'Service Worker: Error saving screenshot to library:', error );
         const fallbackDownloadId = createFallbackDownloadId();
@@ -1423,7 +1080,7 @@ async function saveCapture( capture, { dataUrl, title, tileCount } ) {
         };
         return {
             success: false,
-            error: 'Failed to save screenshot to the library.',
+            error: [ 'Failed to save screenshot to the library.', screenshotStore.CAPTURE_NOTES[ note ] ].filter( Boolean ).join( ' ' ),
             storageError: true,
             canDownloadCapturedPng: true,
             fallbackDownloadId,
@@ -1486,7 +1143,7 @@ async function captureScreenshot( mode ) {
     await lostCaptureEnded;
     if ( activeCapture ) return { success: false, error: 'Another capture is already running.' };
 
-    const capture = { mode, tab: null, frameId: 0, isCancelled: false };
+    const capture = { mode, tab: null, frameIds: [ 0 ], isCancelled: false };
     activeCapture = capture;
     try {
         capture.tab = await getActiveCaptureTab();
@@ -1726,10 +1383,6 @@ if ( typeof module !== 'undefined' && module.exports ) {
         buildScrollPositions,
         captureScreenshot,
         downloadCapturedScreenshotFallback,
-        getScreenshotPageMetrics,
-        prepareStickyElementsForScreenshot,
-        setStickyElementsForScreenshot,
-        restoreStickyElementsForScreenshot,
         renderCaptureNotice,
         removeCaptureNotice,
         getBlockedUrlsCache: () => [ ...blockedUrlsCache ],

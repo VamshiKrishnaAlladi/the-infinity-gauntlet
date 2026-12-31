@@ -13,7 +13,7 @@ import { exportCanvas, exportOriginal } from './tools/screenshots/export.js';
 import { findScreenshots } from './tools/screenshots/finding.js';
 import { readScreenshotSettings, saveIncludeCaptureTime } from './tools/screenshots/settings.js';
 import { createButton } from './ui/controls.js';
-import { createElement } from './ui/elements.js';
+import { createElement, createIcon } from './ui/elements.js';
 import { createProblemLine, createRefresher } from './ui/page-parts.js';
 import { watchStorage } from './utils/settings-store.js';
 
@@ -110,6 +110,13 @@ async function getNeighbours( id ) {
     return { items, index: items.findIndex( item => item.id === id ) };
 }
 
+// It stays while the picture is edited, because the picture stays incomplete.
+function createNoteLine( text ) {
+    if ( !text ) return null;
+    announce( text );
+    return createElement( 'p', { className: 'enote', children: [ createIcon( 'alert' ), createElement( 'span', { children: [ text ] } ) ] } );
+}
+
 function createActions( { item, content, draft, problem, canvas, edits } ) {
     const getExported = () => ( { ...item, title: content.title, edits: edits.getAll() } );
     return {
@@ -148,6 +155,7 @@ async function openEditor( item, image, { redactionStyle, isTimeIncluded } ) {
     const content = { title: item.title };
     const problem = createProblemLine();
     problem.element.classList.add( 'eproblem' );
+    const note = createNoteLine( screenshotStore.CAPTURE_NOTES[ item.note ] );
     const stage = createStage();
     const edits = createEdits( item.edits, ( { needsSaving } ) => {
         if ( needsSaving ) draft.touch();
@@ -209,7 +217,7 @@ async function openEditor( item, image, { redactionStyle, isTimeIncluded } ) {
     }
 
     stage.append( createElement( 'div', { className: 'paper', children: [ canvas.element, selectionBox.element ] } ) );
-    showParts( topBar.element, toolbar.element, problem.element, stage );
+    showParts( topBar.element, toolbar.element, ...( note ? [ note ] : [] ), problem.element, stage );
     showTitle();
     topBar.showStatus( 'saved' );
     canvas.fit();

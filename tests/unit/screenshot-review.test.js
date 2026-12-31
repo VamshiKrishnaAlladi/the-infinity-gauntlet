@@ -120,6 +120,21 @@ describe( 'Screenshot editor', () => {
             expect( button( 'Redact' ).getAttribute( 'aria-pressed' ) ).toBe( 'true' );
         } );
 
+        it( 'should say when the picture is incomplete, and keep saying it after a change is saved', async () => {
+            const note = () => document.querySelector( '.enote' )?.textContent;
+            await openEditor( { item: { note: 'cut-short' } } );
+            expect( note() ).toContain( 'shows only the first part' );
+            expect( document.getElementById( 'announcement' ).textContent ).toContain( note() );
+            await drag( { x: 100, y: 100 }, { x: 300, y: 200 } );
+            await waitForSave();
+            expect( [ status(), note(), ( await saved() ).note ] ).toEqual( [ 'Saved', store.CAPTURE_NOTES[ 'cut-short' ], 'cut-short' ] );
+        } );
+
+        it.each( [ [ 'a complete picture', undefined ], [ 'an unknown reason', 'other' ] ] )( 'should add no line for %s', async ( _name, note ) => {
+            await openEditor( { item: { note } } );
+            expect( document.querySelector( '.enote' ) ).toBeNull();
+        } );
+
         it( 'should draw saved edits of every kind, including one without a style', async () => {
             const edits = [
                 REDACTION, { ...REDACTION, id: 'r2', mode: 'mosaic' }, { ...REDACTION, id: 'r3', mode: 'blur' }, { ...REDACTION, id: 'r4', mode: undefined },

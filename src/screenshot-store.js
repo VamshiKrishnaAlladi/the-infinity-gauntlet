@@ -5,6 +5,11 @@
     const TEMPORARY_STORE_NAME = 'temporaryScreenshots';
     const SCREENSHOT_MISSING = 'screenshot-missing';
     const INCLUDE_CAPTURE_TIME_KEY = 'screenshotIncludeTimestamp';
+    const CAPTURE_NOTES = {
+        'cut-short': 'This page kept loading more, so the screenshot shows only the first part.',
+        'visible-only': 'The extension couldn\u2019t work out where the scrolling part of this page is, so the screenshot shows only its visible part.',
+        'stopped-scrolling': 'This page stopped scrolling before its end, so the screenshot is incomplete.'
+    };
     const memoryLibraryStore = new Map();
 
     function hasIndexedDB() {
@@ -173,7 +178,8 @@
         thumbnailBlob,
         edits = [],
         createdAt = Date.now(),
-        updatedAt = createdAt
+        updatedAt = createdAt,
+        note
     } ) {
         const original = originalBlob || ( dataUrl && dataUrlToBlob( dataUrl ) );
         if ( !original ) throw new Error( 'Screenshot image is required' );
@@ -182,6 +188,7 @@
             id,
             title: normalizeTitle( title ),
             ...( hostname && { hostname } ),
+            ...( note && { note } ),
             createdAt,
             updatedAt,
             originalBlob: original,
@@ -320,6 +327,7 @@
     }
 
     const api = {
+        CAPTURE_NOTES,
         createScreenshotLibraryItem,
         getScreenshotLibraryItem,
         countScreenshotLibraryItems,

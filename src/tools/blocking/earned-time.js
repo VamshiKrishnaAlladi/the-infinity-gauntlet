@@ -570,11 +570,27 @@ export function createEarnedTimeSection( { signal, announce } ) {
             ( row?.querySelector( 'button' ) || newGroup ).focus();
         }
     } );
+    const resetBadge = createButton( {
+        label: 'Reset position',
+        variant: 'quiet',
+        ariaLabel: 'Reset the on-page badge position',
+        async onClick() {
+            const isReset = await listProblem.guard(
+                () => chrome.storage.local.remove( earnedTime.INDICATOR_POSITIONS_KEY ), 'Couldn\u2019t reset the badge.'
+            );
+            if ( isReset ) announce( 'The badge is back in the bottom-left corner on every site.' );
+        }
+    } );
     const element = createSection( {
         title: LABELS.feature,
         description: `Time on ${LABELS.earnSites} pays for time on ${LABELS.spendSites}.`,
         action: newGroup,
-        children: [ list, listProblem.element, editor.element ]
+        children: [
+            list, listProblem.element, editor.element,
+            createElement( 'div', { className: 'inline-field', children: [
+                createElement( 'span', { className: 'small muted', children: [ 'On-page badge' ] } ), resetBadge
+            ] } )
+        ]
     } );
     watchSlowChanges( showPending, signal );
     return { element, refresh };

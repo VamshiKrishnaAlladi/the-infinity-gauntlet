@@ -238,6 +238,13 @@ describe( 'Earned time settings', () => {
         expect( savedGroups()[ 0 ].spendSites ).toEqual( [ 'youtube.com/watch', 'reddit.com' ] );
     } );
 
+    it( 'should put the on-page badge back in the corner on every site', async () => {
+        await openBlocking( { local: { earnedTimeIndicatorPositions: { 'youtube.com': { x: 1, y: 0 } } } } );
+        await click( named( 'Reset the on-page badge position' ) );
+        expect( chrome.storage.local.remove ).toHaveBeenCalledWith( 'earnedTimeIndicatorPositions' );
+        expect( document.getElementById( 'announcement' ).textContent ).toBe( 'The badge is back in the bottom-left corner on every site.' );
+    } );
+
     it( 'should confirm before deleting a group and its balance', async () => {
         await openBlocking( { synced: { earnedTimeGroups: [ { ...FUN, spendSites: [] } ] } } );
         const confirm = jest.spyOn( window, 'confirm' ).mockReturnValueOnce( false ).mockReturnValueOnce( true );

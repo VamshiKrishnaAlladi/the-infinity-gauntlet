@@ -15,6 +15,15 @@
     const INPUT_EVENTS = [ 'pointerdown', 'pointermove', 'keydown', 'wheel', 'scroll', 'touchstart' ];
     const INDICATOR_ID = 'infinity-gauntlet-earned-time';
     const COLLAPSED_KEY = 'earnedTimeIndicatorCollapsed';
+    const POSITIONS_KEY = earnedTime.INDICATOR_POSITIONS_KEY;
+    const EDGE_PX = 12;
+    // A press that moves less than this is still a click, which folds or unfolds the pill.
+    const DRAG_THRESHOLD_PX = 4;
+    const KEY_STEP_PX = 10;
+    const KEY_BIG_STEP_PX = 50;
+    // Bottom left. Positions are shares of the room left around the pill, so it stays inside a resized window.
+    const HOME_POSITION = Object.freeze( { x: 0, y: 1 } );
+    const ARROWS = { ArrowLeft: [ -1, 0 ], ArrowRight: [ 1, 0 ], ArrowUp: [ 0, -1 ], ArrowDown: [ 0, 1 ] };
 
     function isPlaying( video ) {
         return Boolean( video ) && !video.paused && !video.ended && video.readyState > 2;
@@ -67,11 +76,12 @@
 
     const INDICATOR_STYLE = `
         :host { all: initial; }
-        button { position: fixed; z-index: 2147483647; left: 12px; bottom: 12px; display: flex; align-items: center; gap: 8px;
+        button { position: fixed; z-index: 2147483647; left: 12px; bottom: 12px; display: flex; touch-action: none; align-items: center; gap: 8px;
             max-width: min(360px, calc(100vw - 24px)); margin: 0; padding: 5px 12px 5px 10px; border: 1px solid #323743; border-radius: 999px;
             background: rgb(28 31 38 / .92); color: #eceef2; font: 12px/18px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
             box-shadow: 0 4px 16px rgb(0 0 0 / .35); cursor: pointer; opacity: .9; transition: opacity 120ms; }
         button:hover, button:focus-visible { opacity: 1; }
+        [data-dragging="true"] { cursor: grabbing; opacity: 1; transition: none; }
         button:focus-visible { outline: 2px solid #f0c768; outline-offset: 2px; }
         .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #8b93a3; }
         [data-state="earning"] .dot { background: #5cc98a; }
@@ -84,8 +94,18 @@
         [data-collapsed="true"] .label { display: none; }
         .announce { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }`;
 
-    // A small pill in the bottom left corner. Clicking it folds it down to the dot and the time.
-    function createIndicator( doc, { isCollapsed, onToggle } ) {
+    function clampShare( value ) {
+        return Math.round( Math.min( 1, Math.max( 0, value ) ) * 10000 ) / 10000;
+    }
+
+    function readPosition( value ) {
+        return Number.isFinite( value?.x ) && Number.isFinite( value?.y ) ? { x: clampShare( value.x ), y: clampShare( value.y ) } : null;
+    }
+
+    // A small pill, in the bottom left corner until it is dragged elsewhere. Clicking it folds it down to the
+    // dot and the time; double-clicking sends it back to the corner.
+    function createIndicator( doc, { isCollapsed, position: startPosition, onToggle, onMove } ) {
+        const view = doc.defaultView;
         const host = doc.createElement( 'div' );
         host.id = INDICATOR_ID;
         const shadow = host.attachShadow( { mode: 'closed' } );
@@ -105,29 +125,123 @@
         shadow.append( style, button, announcer );
         let collapsed = isCollapsed;
         let shown = null;
+        let position = startPosition || HOME_POSITION;
+        let drag = null;
+        let wasDragged = false;
+
+        function getRoom() {
+            const { width, height } = button.getBoundingClientRect();
+            return {
+                width: Math.max( 0, view.innerWidth - width - 2 * EDGE_PX ),
+                height: Math.max( 0, view.innerHeight - height - 2 * EDGE_PX )
+            };
+        }
+
+        function place() {
+            const room = getRoom();
+            button.style.left = `${EDGE_PX + position.x * room.width}px`;
+            button.style.top = `${EDGE_PX + position.y * room.height}px`;
+            button.style.bottom = 'auto';
+        }
+
+        function moveTo( left, top ) {
+            const room = getRoom();
+            position = {
+                x: room.width > 0 ? clampShare( ( left - EDGE_PX ) / room.width ) : 0,
+                y: room.height > 0 ? clampShare( ( top - EDGE_PX ) / room.height ) : 1
+            };
+            place();
+        }
+
+        function getCorner() {
+            const room = getRoom();
+            return { left: EDGE_PX + position.x * room.width, top: EDGE_PX + position.y * room.height };
+        }
+
+        // Folding, unfolding or a longer label keeps the pill's nearer side where it was.
+        function keepNearerSide( update ) {
+            const before = host.isConnected ? { ...getCorner(), width: button.getBoundingClientRect().width } : null;
+            update();
+            if ( !before ) return place();
+            const { width } = button.getBoundingClientRect();
+            return moveTo( position.x > 0.5 ? before.left + before.width - width : before.left, before.top );
+        }
 
         function render() {
-            if ( !shown ) return;
+            if ( shown ) keepNearerSide( fill );
+        }
+
+        function fill() {
             button.dataset.state = shown.state;
             button.dataset.collapsed = String( collapsed );
             time.textContent = shown.time;
             label.textContent = shown.label;
             const name = `${earnedTime.LABELS.feature}: ${shown.time} ${shown.label}`;
             button.title = name;
-            button.setAttribute( 'aria-label', `${name}. ${collapsed ? 'Show more' : 'Show less'}` );
+            button.setAttribute( 'aria-label', `${name}. ${collapsed ? 'Show more' : 'Show less'}. Arrow keys move it.` );
         }
 
+        button.addEventListener( 'pointerdown', event => {
+            if ( event.button !== 0 ) return;
+            wasDragged = false;
+            drag = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, ...getCorner(), isMoving: false };
+            button.setPointerCapture?.( event.pointerId );
+        } );
+        button.addEventListener( 'pointermove', event => {
+            if ( !drag || event.pointerId !== drag.pointerId ) return;
+            const dx = event.clientX - drag.startX;
+            const dy = event.clientY - drag.startY;
+            if ( !drag.isMoving && Math.hypot( dx, dy ) < DRAG_THRESHOLD_PX ) return;
+            drag.isMoving = true;
+            button.dataset.dragging = 'true';
+            moveTo( drag.left + dx, drag.top + dy );
+        } );
+        const endDrag = event => {
+            if ( !drag || event.pointerId !== drag.pointerId ) return;
+            wasDragged = drag.isMoving;
+            drag = null;
+            delete button.dataset.dragging;
+            if ( wasDragged ) onMove( position );
+        };
+        button.addEventListener( 'pointerup', endDrag );
+        button.addEventListener( 'pointercancel', endDrag );
+
         button.addEventListener( 'click', () => {
+            if ( wasDragged ) {
+                wasDragged = false;
+                return;
+            }
             collapsed = !collapsed;
             render();
             onToggle( collapsed );
         } );
+        // The two clicks before it have folded and unfolded the pill, so only its place changes.
+        button.addEventListener( 'dblclick', () => {
+            position = HOME_POSITION;
+            place();
+            onMove( null );
+        } );
+        button.addEventListener( 'keydown', event => {
+            const arrow = ARROWS[ event.key ];
+            if ( !arrow ) return;
+            event.preventDefault();
+            event.stopPropagation();
+            const step = event.shiftKey ? KEY_BIG_STEP_PX : KEY_STEP_PX;
+            const { left, top } = getCorner();
+            moveTo( left + arrow[ 0 ] * step, top + arrow[ 1 ] * step );
+            onMove( position );
+        } );
+        view.addEventListener( 'resize', place );
 
         return {
             show( state ) {
+                const isNew = !host.isConnected;
+                if ( isNew ) ( doc.body || doc.documentElement ).append( host );
                 shown = state;
-                render();
-                if ( !host.isConnected ) ( doc.body || doc.documentElement ).append( host );
+                if ( isNew ) {
+                    fill();
+                    place();
+                } else render();
             },
             announce( text ) {
                 announcer.textContent = text;
@@ -136,7 +250,12 @@
                 collapsed = value;
                 render();
             },
+            setPosition( value ) {
+                position = value || HOME_POSITION;
+                place();
+            },
             remove() {
+                view.removeEventListener( 'resize', place );
                 host.remove();
             }
         };
@@ -163,6 +282,8 @@
         let timer = null;
         let indicator = null;
         let isCollapsed = false;
+        let position = null;
+        const site = win.location.hostname || win.location.origin;
 
         const noteInput = () => { lastInputAt = clock(); };
         const flush = () => {
@@ -179,13 +300,26 @@
         function getIndicator() {
             indicator ||= createIndicator( win.document, {
                 isCollapsed,
+                position,
                 onToggle( collapsed ) {
                     isCollapsed = collapsed;
                     storage.local.set( { [ COLLAPSED_KEY ]: collapsed } )
                         .catch( error => console.error( 'Infinity Gauntlet: Could not save the indicator size:', error ) );
+                },
+                onMove( moved ) {
+                    position = moved;
+                    savePosition( moved ).catch( error => console.error( 'Infinity Gauntlet: Could not save the indicator place:', error ) );
                 }
             } );
             return indicator;
+        }
+
+        // Each site keeps its own place, since pages put their own controls in different corners.
+        async function savePosition( moved ) {
+            const positions = { ...( await storage.local.get( [ POSITIONS_KEY ] ) )?.[ POSITIONS_KEY ] };
+            if ( moved ) positions[ site ] = moved;
+            else delete positions[ site ];
+            await storage.local.set( { [ POSITIONS_KEY ]: positions } );
         }
 
         function hideIndicator() {
@@ -294,8 +428,9 @@
         const keys = [ earnedTime.GROUPS_KEY, earnedTime.BLOCK_LIST_KEY, toolState.getToolKey( TOOL_ID ) ];
 
         async function load() {
-            const [ settings, local ] = await Promise.all( [ storage.sync.get( keys ), storage.local.get( [ COLLAPSED_KEY ] ) ] );
+            const [ settings, local ] = await Promise.all( [ storage.sync.get( keys ), storage.local.get( [ COLLAPSED_KEY, POSITIONS_KEY ] ) ] );
             isCollapsed = local?.[ COLLAPSED_KEY ] === true;
+            position = readPosition( local?.[ POSITIONS_KEY ]?.[ site ] );
             followSettings( settings );
         }
 
@@ -303,6 +438,10 @@
             if ( areaName === 'local' && COLLAPSED_KEY in changes ) {
                 isCollapsed = changes[ COLLAPSED_KEY ].newValue === true;
                 indicator?.setCollapsed( isCollapsed );
+            }
+            if ( areaName === 'local' && POSITIONS_KEY in changes ) {
+                position = readPosition( changes[ POSITIONS_KEY ].newValue?.[ site ] );
+                indicator?.setPosition( position );
             }
             // Another tab or the mini player changed the balance this page shows. A page with its own seconds to
             // report waits for its next report, or each report would set off another.
@@ -324,6 +463,6 @@
     }
 
     if ( typeof module !== 'undefined' && module.exports ) {
-        module.exports = { createTracker, getActivity, describeWarning, describeIndicator, IDLE_AFTER_MS, INDICATOR_ID };
+        module.exports = { createTracker, getActivity, describeWarning, describeIndicator, IDLE_AFTER_MS, INDICATOR_ID, POSITIONS_KEY };
     }
 } )();

@@ -16,6 +16,8 @@
     // where the time was spent, like allowances.
     const GROUPS_KEY = 'earnedTimeGroups';
     const BALANCES_KEY = 'earnedTime';
+    // Where the on-page badge was dragged to, by site, on this device.
+    const INDICATOR_POSITIONS_KEY = 'earnedTimeIndicatorPositions';
     const BLOCK_LIST_KEY = 'blockedUrls';
     // What an empty group can borrow, one loan at a time. It is paid back from the group's next earnings.
     const BORROW_MINUTES = [ 5, 10 ];
@@ -375,6 +377,7 @@
         LABELS,
         GROUPS_KEY,
         BALANCES_KEY,
+        INDICATOR_POSITIONS_KEY,
         BLOCK_LIST_KEY,
         BORROW_MINUTES,
         DEFAULTS,

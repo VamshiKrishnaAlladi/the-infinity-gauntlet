@@ -25,9 +25,11 @@ function makeWindow( { href = 'https://learn.example/course', visible = true, fo
         addEventListener: ( type, listener ) => { listeners[ `document:${type}` ] = listener; },
         removeEventListener: type => { delete listeners[ `document:${type}` ]; }
     };
-    return {
-        location: { href },
+    const win = {
+        location: { href, hostname: new URL( href ).hostname },
         document: doc,
+        innerWidth: 1000,
+        innerHeight: 600,
         documentPictureInPicture: miniPlayerMedia
             ? { window: { closed: false, document: { querySelectorAll: () => [ miniPlayerMedia ] } } }
             : undefined,
@@ -35,6 +37,8 @@ function makeWindow( { href = 'https://learn.example/course', visible = true, fo
         removeEventListener: type => { delete listeners[ type ]; },
         listeners
     };
+    doc.defaultView = win;
+    return win;
 }
 
 describe( 'Earned time tracker', () => {
@@ -238,6 +242,102 @@ describe( 'Earned time tracker', () => {
             await tick( 1, tracker );
             expect( pill().dataset.collapsed ).toBe( 'true' );
             tracker.stop();
+        } );
+
+        describe( 'moving it', () => {
+            const settle = async () => {
+                for ( let step = 0; step < 5; step++ ) await Promise.resolve();
+            };
+            const pointer = ( type, clientX, clientY ) => {
+                const event = new MouseEvent( type, { bubbles: true, cancelable: true, clientX, clientY, button: 0 } );
+                Object.defineProperty( event, 'pointerId', { value: 1 } );
+                return event;
+            };
+            const place = () => [ parseFloat( pill().style.left ), parseFloat( pill().style.top ) ];
+            const savedPlaces = () => saved.earnedTimeIndicatorPositions;
+
+            async function drag( from, to ) {
+                pill().dispatchEvent( pointer( 'pointerdown', ...from ) );
+                pill().dispatchEvent( pointer( 'pointermove', ...to ) );
+                pill().dispatchEvent( pointer( 'pointerup', ...to ) );
+                pill().click();
+                await settle();
+            }
+
+            beforeEach( () => {
+                jest.spyOn( Element.prototype, 'getBoundingClientRect' ).mockReturnValue( { width: 100, height: 28 } );
+            } );
+
+            it( 'starts in the bottom-left corner', async () => {
+                const tracker = await track( makeWindow() );
+                await tick( 1, tracker );
+                expect( place() ).toEqual( [ 12, 560 ] );
+                tracker.stop();
+            } );
+
+            it( 'follows a drag, keeps its size, and remembers the place for this site', async () => {
+                const tracker = await track( makeWindow() );
+                await tick( 1, tracker );
+                await drag( [ 50, 580 ], [ 500, 300 ] );
+                expect( place()[ 0 ] ).toBeCloseTo( 462, 0 );
+                expect( place()[ 1 ] ).toBeCloseTo( 280, 0 );
+                expect( pill().dataset.collapsed ).toBe( 'false' );
+                expect( savedPlaces() ).toEqual( { 'learn.example': { x: 0.5137, y: 0.4891 } } );
+                tracker.stop();
+            } );
+
+            it( 'still folds on a click that moves a little', async () => {
+                const tracker = await track( makeWindow() );
+                await tick( 1, tracker );
+                await drag( [ 50, 580 ], [ 52, 578 ] );
+                expect( pill().dataset.collapsed ).toBe( 'true' );
+                expect( place() ).toEqual( [ 12, 560 ] );
+                expect( savedPlaces() ).toBeUndefined();
+                tracker.stop();
+            } );
+
+            it( 'stays inside the window when dragged past it or when the window shrinks', async () => {
+                const win = makeWindow();
+                const tracker = await track( win );
+                await tick( 1, tracker );
+                await drag( [ 50, 580 ], [ 5000, -500 ] );
+                expect( place() ).toEqual( [ 888, 12 ] );
+                win.innerWidth = 500;
+                win.listeners.resize();
+                expect( place() ).toEqual( [ 388, 12 ] );
+                tracker.stop();
+            } );
+
+            it( 'moves with the arrow keys while focused, further with Shift', async () => {
+                const tracker = await track( makeWindow() );
+                await tick( 1, tracker );
+                const key = ( name, shiftKey = false ) => pill().dispatchEvent( new KeyboardEvent( 'keydown', { key: name, shiftKey, bubbles: true, cancelable: true } ) );
+                key( 'ArrowRight' );
+                key( 'ArrowUp', true );
+                await settle();
+                expect( place()[ 0 ] ).toBeCloseTo( 22, 0 );
+                expect( place()[ 1 ] ).toBeCloseTo( 510, 0 );
+                expect( savedPlaces()[ 'learn.example' ] ).toBeDefined();
+                tracker.stop();
+            } );
+
+            it( 'goes back to the corner on a double-click, or when settings reset it', async () => {
+                saved = { earnedTimeIndicatorPositions: { 'learn.example': { x: 1, y: 0 }, 'other.example': { x: 0.5, y: 0.5 } } };
+                const tracker = await track( makeWindow() );
+                await tick( 1, tracker );
+                expect( place() ).toEqual( [ 888, 12 ] );
+
+                pill().dispatchEvent( new MouseEvent( 'dblclick', { bubbles: true } ) );
+                await settle();
+                expect( place() ).toEqual( [ 12, 560 ] );
+                expect( savedPlaces() ).toEqual( { 'other.example': { x: 0.5, y: 0.5 } } );
+
+                tracker.handleChange( { earnedTimeIndicatorPositions: { newValue: { 'learn.example': { x: 1, y: 1 } } } }, 'local' );
+                expect( place() ).toEqual( [ 888, 560 ] );
+                tracker.handleChange( { earnedTimeIndicatorPositions: { newValue: undefined } }, 'local' );
+                expect( place() ).toEqual( [ 12, 560 ] );
+                tracker.stop();
+            } );
         } );
 
         it( 'reports every second near the end of a Spend site\u2019s time', async () => {

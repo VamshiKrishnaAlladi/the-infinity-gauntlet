@@ -144,7 +144,7 @@ Opening a Spend Site with time left first shows the Blocked Page asking whether 
 
 ### Earned Time Indicator
 
-A small pill in the bottom-left corner of Earn and Spend Sites, in its own closed shadow root: on an Earn Site it shows whether time is being earned and the group's Balance, on a Spend Site the time left counting down. Clicking folds it to the dot and time; that choice is kept in Chrome local storage under `earnedTimeIndicatorCollapsed`. About a minute before a Spend Site runs out it unfolds and says so.
+A small pill on Earn and Spend Sites, in its own closed shadow root, that starts in the bottom-left corner: on an Earn Site it shows whether time is being earned and the group's Balance, on a Spend Site the time left counting down. Clicking folds it to the dot and time; that choice is kept in Chrome local storage under `earnedTimeIndicatorCollapsed`. It can be dragged anywhere, or moved with the arrow keys while focused, and stays inside the window when it is resized. Its place is kept per hostname in Chrome local storage under `earnedTimeIndicatorPositions`; double-clicking it, or the reset on the Blocking settings page, puts it back in the corner. About a minute before a Spend Site runs out it unfolds and says so.
 
 ### Balance
 

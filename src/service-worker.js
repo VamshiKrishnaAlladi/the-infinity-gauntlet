@@ -703,9 +703,16 @@ function getEarnedBalances( { groups, state } ) {
 // Reports from several tabs change the same balances, so they take turns. `miniPlayerMs` is the part of
 // `activeMs` that a video played in the mini player; the rest counts only for the tab in front.
 function recordActivity( { url, activeMs, miniPlayerMs = 0 }, sender ) {
-    const task = earnedTimeQueue.then( () => applyActivity( sender?.url || url, { activeMs, miniPlayerMs }, sender?.tab?.id ) );
+    const task = earnedTimeQueue.then( () => applyActivity( getSenderAddress( sender, url ), { activeMs, miniPlayerMs }, sender?.tab?.id ) );
     earnedTimeQueue = task.catch( () => { } );
     return task;
+}
+
+// `sender.url` keeps the address the page loaded with, even after the page changes it in place, as YouTube
+// does with `&pp=`. The tab's own address follows those changes.
+function getSenderAddress( sender, url ) {
+    if ( sender?.frameId === 0 && sender.tab?.url ) return sender.tab.url;
+    return sender?.url || url;
 }
 
 function isValidReport( url, { activeMs, miniPlayerMs } ) {
@@ -875,9 +882,12 @@ function takeBackEarning( state, period ) {
     recentSpending.push( period );
 }
 
+// The tab is blocked at the address it shows now, which may have changed since its page reported.
 async function blockSpentTab( tabId, url ) {
     try {
-        await replaceWithBlockedPage( tabId, url );
+        const { url: current } = await chrome.tabs.get( tabId );
+        if ( current && current !== url && !isOutOfEarnedTime( current, await readEarnedTime() ) ) return;
+        await replaceWithBlockedPage( tabId, current || url );
     } catch ( error ) {
         console.error( 'Service Worker: Error blocking a tab whose earned time ran out:', error );
     }

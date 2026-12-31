@@ -136,7 +136,7 @@ A site rule in one Earned Time Group whose active time adds to that group's Bala
 
 ### Spend Site
 
-A site rule whose active time, by the same rule as an Earn Site, uses up the Balance of its groups; tabs in the back spend nothing. One Spend Site can be in several groups: it uses the positive minutes that expire soonest first, then an open Loan, and it is blocked only when none of those groups has anything left to spend. While a Spend Site is in use nothing is earned, and time is counted once however many tabs report it.
+A site rule whose active time, by the same rule as an Earn Site, uses up the Balance of its groups; tabs in the back spend nothing. One Spend Site can be in several groups: it uses the positive minutes that expire soonest first, then an open Loan, and it is blocked only when none of those groups has anything left to spend. The tab is blocked at the address it shows then, which a page such as YouTube may have changed in place since it loaded. While a Spend Site is in use nothing is earned, and time is counted once however many tabs report it.
 
 ### Spend Session
 
@@ -144,7 +144,7 @@ Opening a Spend Site with time left first covers the page with the Spend Questio
 
 ### Earned Time Indicator
 
-A small pill on Earn and Spend Sites, in its own closed shadow root, that starts in the bottom-left corner: on an Earn Site it shows whether time is being earned and the group's Balance, on a Spend Site the Balance counting down, below zero in gold marked "borrowed" while a Loan is spent. On an Earn Site a Balance below zero is red and marked "owed", and rises through 0:00. Clicking folds it to the dot and time; that choice is kept in Chrome local storage under `earnedTimeIndicatorCollapsed`. It can be dragged anywhere, or moved with the arrow keys while focused, and stays inside the window when it is resized. Its place is kept per hostname in Chrome local storage under `earnedTimeIndicatorPositions`; double-clicking it, or the reset on the Blocking settings page, puts it back in the corner. About a minute before a Spend Site runs out it unfolds and says so.
+A small pill on Earn and Spend Sites, in its own closed shadow root, that starts in the bottom-left corner: on an Earn Site it shows whether time is being earned and the group's Balance, on a Spend Site the Balance counting down, below zero in gold marked "borrowed" while a Loan is spent. It never counts past what can be spent, so it stops at 0:00, or at the loan's limit, until the Blocked Page takes over. On an Earn Site a Balance below zero is red and marked "owed", and rises through 0:00. Clicking folds it to the dot and time; that choice is kept in Chrome local storage under `earnedTimeIndicatorCollapsed`. It can be dragged anywhere, or moved with the arrow keys while focused, and stays inside the window when it is resized. Its place is kept per hostname in Chrome local storage under `earnedTimeIndicatorPositions`; double-clicking it, or the reset on the Blocking settings page, puts it back in the corner. About a minute before a Spend Site runs out it unfolds and says so.
 
 ### Balance
 

@@ -272,6 +272,35 @@ describe( 'Earned time tracker', () => {
             tracker.stop();
         } );
 
+        it.each( [
+            [ 'at 0:00 with no loan', 2000, 0, '0:00left \u00b7 Fun' ],
+            [ 'at the loan\u2019s limit', -298000, 300000, '\u22125:00borrowed \u00b7 Fun' ]
+        ] )( 'stops counting %s and reports at once, so the tab can be blocked', async ( _, balanceMs, loanMs, shown ) => {
+            const answer = spentMs => ( {
+                success: true, role: 'spend', remainingMs: 2000 - spentMs, balanceMs: balanceMs - spentMs,
+                groups: [ { name: 'Fun', balanceMs: balanceMs - spentMs, loanMs } ]
+            } );
+            let spentMs = 0;
+            send.mockImplementation( async ( { activeMs } ) => {
+                spentMs = Math.min( spentMs + activeMs, 2000 );
+                return answer( spentMs );
+            } );
+            const tracker = await track( makeWindow( { href: 'https://www.youtube.com/watch?v=1' } ) );
+            await tick( 2, tracker );
+            send.mockClear();
+
+            const shownEachStep = [];
+            for ( let step = 0; step < 6; step++ ) {
+                now += 500;
+                await tracker.check();
+                shownEachStep.push( pill().textContent );
+            }
+
+            expect( shownEachStep ).toEqual( Array( 6 ).fill( shown ) );
+            expect( reports() ).toEqual( Array( 6 ).fill( [ 500, 0 ] ) );
+            tracker.stop();
+        } );
+
         it( 'folds when clicked, and remembers it', async () => {
             const tracker = await track( makeWindow() );
             await tick( 1, tracker );

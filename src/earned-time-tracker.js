@@ -596,7 +596,12 @@
             if ( page.role === 'earn' ) {
                 return page.balanceMs + pendingMs * page.rate;
             }
-            return ( page.balanceMs ?? page.remainingMs ) - pendingMs;
+            // Never past what can be spent: the worker blocks the tab there.
+            return ( page.balanceMs ?? page.remainingMs ) - Math.min( pendingMs, Math.max( 0, page.remainingMs ) );
+        }
+
+        function isSpentOut() {
+            return page?.role === 'spend' && !isAsking && page.remainingMs - frontMs - miniMs <= 0;
         }
 
         function showPage() {
@@ -673,7 +678,8 @@
             if ( activity === 'front' ) frontMs += step;
             // The first report on each address only reads the balance, so the page can show it, or ask, at once.
             const isNewAddress = win.location.href !== reportedHref;
-            if ( !hasReported || isNewAddress || frontMs + miniMs > 0 && now - reportedAt >= getReportInterval() ) return report();
+            const isDue = now - reportedAt >= getReportInterval() || isSpentOut();
+            if ( !hasReported || isNewAddress || frontMs + miniMs > 0 && isDue ) return report();
             showPage();
             return null;
         }

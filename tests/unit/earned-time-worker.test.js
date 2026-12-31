@@ -5,6 +5,7 @@ const COURSE = 'https://learn.example/course/1';
 const VIDEO = 'https://www.youtube.com/watch?v=1';
 const SHORT = 'https://www.youtube.com/shorts/1';
 const HOME = 'https://www.youtube.com/';
+const REWRITTEN = `${VIDEO}&pp=ygU`;
 
 describe( 'Earned time in the service worker', () => {
     let worker;
@@ -15,9 +16,14 @@ describe( 'Earned time in the service worker', () => {
 
     const copy = value => JSON.parse( JSON.stringify( value ) );
     const settle = async () => { for ( let turn = 0; turn < 30; turn++ ) await Promise.resolve(); };
-    const report = ( url, activeMs, tabId = 4, miniPlayerMs = 0 ) => worker.handleMessage(
-        { type: 'recordActivity', url: 'ignored', activeMs, miniPlayerMs }, { url, tab: { id: tabId } }
-    );
+    // `loadedUrl` is the address the page loaded with, which Chrome keeps as the sender's even after the page
+    // changes its address in place.
+    const report = ( url, activeMs, tabId = 4, miniPlayerMs = 0, loadedUrl = url ) => {
+        browser.addresses[ tabId ] = url;
+        return worker.handleMessage(
+            { type: 'recordActivity', url: 'ignored', activeMs, miniPlayerMs }, { frameId: 0, url: loadedUrl, tab: { id: tabId, url } }
+        );
+    };
     const status = ( url, tabId ) => worker.handleMessage( { type: 'getBlockingStatus', url }, tabId ? { tab: { id: tabId } } : undefined );
     const confirm = tabId => worker.handleMessage( { type: 'confirmSpend' }, { tab: { id: tabId } } );
     const balanceOf = async url => ( await status( url ) ).earnedTime.balanceMs;
@@ -45,7 +51,7 @@ describe( 'Earned time in the service worker', () => {
         jest.spyOn( console, 'error' ).mockImplementation( () => { } );
         local = {};
         session = {};
-        browser = { front: 4 };
+        browser = { front: 4, addresses: {} };
         setGroups( [
             { id: 'fun', name: 'Fun', earnSites: [ 'learn.example' ], spendSites: [ 'youtube.com/watch' ] }
         ], [ 'youtube.com' ] );
@@ -57,7 +63,7 @@ describe( 'Earned time in the service worker', () => {
         chrome.storage.sync.set.mockImplementation( async changes => { Object.assign( sync, copy( changes ) ); } );
         chrome.windows.getAll.mockImplementation( async () => [ { id: 1, focused: browser.front !== null } ] );
         chrome.tabs.query.mockImplementation( async query => ( query.active && browser.front !== null ? [ { id: browser.front } ] : [] ) );
-        chrome.tabs.get.mockImplementation( async id => ( { id, url: 'https://other.example/' } ) );
+        chrome.tabs.get.mockImplementation( async id => ( { id, url: browser.addresses[ id ] ?? 'https://other.example/' } ) );
         jest.isolateModules( () => {
             worker = require( '../../src/service-worker' );
         } );
@@ -210,6 +216,22 @@ describe( 'Earned time in the service worker', () => {
             expect( getReplacedTabs() ).toEqual( [ [ 4, getBlockedPage( VIDEO ) ] ] );
             expect( ( await status( VIDEO ) ).earnedTime ).toMatchObject( { isOut: true, lenderId: 'fun' } );
         } );
+
+        it( 'should block at 0:00, offering to borrow, after the page changed its address in place', async () => {
+            const result = await report( REWRITTEN, 25000, 4, 0, VIDEO );
+            expect( result ).toMatchObject( { remainingMs: 0, balanceMs: 0 } );
+            expect( getReplacedTabs() ).toEqual( [ [ 4, getBlockedPage( REWRITTEN ) ] ] );
+            expect( ( await status( REWRITTEN ) ).earnedTime ).toMatchObject( { balanceMs: 0, isOut: true, lenderId: 'fun', borrowMinutes: [ 5, 10 ] } );
+        } );
+
+        it( 'should not block a tab that left Spend sites before its last report was counted', async () => {
+            browser.addresses[ 4 ] = COURSE;
+            await worker.handleMessage(
+                { type: 'recordActivity', url: VIDEO, activeMs: 25000 }, { frameId: 0, url: VIDEO, tab: { id: 4, url: VIDEO } }
+            );
+            expect( getReplacedTabs() ).toEqual( [] );
+            expect( chrome.tabs.update ).not.toHaveBeenCalled();
+        } );
     } );
 
     it( 'should let the most specific rule decide between the block list and a Spend site', async () => {
@@ -325,12 +347,39 @@ describe( 'Earned time in the service worker', () => {
     describe( 'borrowing', () => {
         const borrow = ( minutes, url = VIDEO, tabId = 4 ) => worker.handleMessage( { type: 'borrowEarnedTime', url, minutes }, { tab: { id: tabId } } );
 
-        async function spendFor( ms ) {
+        async function spendFor( ms, url = VIDEO, loadedUrl = url ) {
             for ( let spent = 0; spent < ms; spent += 30000 ) {
                 later( 30000 );
-                await report( VIDEO, Math.min( 30000, ms - spent ) );
+                await report( url, Math.min( 30000, ms - spent ), 4, 0, loadedUrl );
             }
         }
+
+        it.each( [ 5, 10 ] )( 'should block at \u2212%i:00 after the page changed its address in place', async minutes => {
+            await borrow( minutes );
+            await spendFor( minutes * MINUTE_MS, REWRITTEN, VIDEO );
+            expect( getReplacedTabs() ).toEqual( [ [ 4, getBlockedPage( REWRITTEN ) ] ] );
+            expect( ( await status( REWRITTEN ) ).earnedTime ).toMatchObject( { balanceMs: -minutes * MINUTE_MS, isOut: true } );
+        } );
+
+        it( 'should block a site in two groups once both are spent, after the page changed its address in place', async () => {
+            setGroups( [
+                { id: 'a', name: 'A', earnSites: [ 'learn.example' ], spendSites: [ 'youtube.com/watch' ] },
+                { id: 'b', name: 'B', earnSites: [ 'read.example' ], spendSites: [ 'youtube.com/watch' ] }
+            ] );
+            await report( COURSE, 3000 );
+            later( 1000 );
+            await report( 'https://read.example/', 3000 );
+            later( 60000 );
+            await confirm( 4 );
+
+            await report( REWRITTEN, 3000, 4, 0, VIDEO );
+            expect( getReplacedTabs() ).toEqual( [] );
+            later( 3000 );
+            await report( REWRITTEN, 3000, 4, 0, VIDEO );
+
+            expect( getReplacedTabs() ).toEqual( [ [ 4, getBlockedPage( REWRITTEN ) ] ] );
+            expect( ( await status( REWRITTEN ) ).earnedTime ).toMatchObject( { isOut: true, lenderId: 'a' } );
+        } );
 
         it( 'should offer 5 or 10 min at exactly 0:00, add no time, and go straight in', async () => {
             expect( ( await status( VIDEO ) ).earnedTime ).toMatchObject( { isOut: true, lenderId: 'fun', borrowMinutes: [ 5, 10 ] } );

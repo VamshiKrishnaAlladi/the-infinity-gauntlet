@@ -213,6 +213,21 @@ main {
     border-top: 1px solid var(--line);
 }
 
+/* A row's own hover and focus fill follows the rounded corners of the box it sits in. */
+.rows > :first-child {
+    border-top-left-radius: var(--r-inner);
+    border-top-right-radius: var(--r-inner);
+}
+
+.rows > :last-child {
+    border-bottom-left-radius: var(--r-inner);
+    border-bottom-right-radius: var(--r-inner);
+}
+
+.rows {
+    --r-inner: calc(var(--r-box) - 1px);
+}
+
 .rows > .joined {
     flex-wrap: wrap;
     padding: 0 var(--s4) var(--s4) 46px;
@@ -340,12 +355,31 @@ main {
 .editor {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: var(--s3);
+    gap: var(--s4);
     padding: var(--s4);
 }
 
-.editor {
-    gap: var(--s4);
+/* A group's card: its head, and the editor under it while it is open. */
+.rows > .group-card {
+    display: block;
+    padding: 0;
+}
+
+.group-head {
+    display: flex;
+    align-items: center;
+    min-height: 56px;
+    padding: 10px var(--s4);
+    border-radius: inherit;
+}
+
+.group-card.open > .group-head {
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+}
+
+.group-card > .editor {
+    border-top: 1px solid var(--line);
 }
 
 .editor-top {
@@ -492,12 +526,63 @@ main {
     outline-offset: -2px;
 }
 
-.rows > li:has(.row-open) {
-    gap: 0;
+.group-head > .row-open:not(:last-child) {
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
 }
 
-.rows > li:has(.row-open) > .btn {
+.group-head > .btn {
     margin-left: var(--s3);
+}
+
+/* A blocked entry turns into a field in place when it is clicked. */
+.entry-edit {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    margin: -4px calc(-1 * var(--s2));
+    padding: 4px var(--s2);
+    border: 0;
+    border-radius: var(--r-control);
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: text;
+}
+
+.entry-edit > .grow {
+    min-width: 0;
+}
+
+.entry-edit:hover {
+    background: var(--sunken);
+}
+
+.entry-edit:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+}
+
+.entry-editing {
+    display: grid;
+    gap: var(--s2);
+    min-width: 0;
+}
+
+.entry-form {
+    display: flex;
+    gap: var(--s2);
+}
+
+.entry-form select {
+    width: 150px;
+    flex: none;
+}
+
+.entry-editing .error,
+.entry-editing .prompt {
+    margin: 0;
 }
 
 .inline-field {

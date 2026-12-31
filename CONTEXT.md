@@ -96,7 +96,7 @@ A pixelated rectangle redaction mode. It destroys more visual detail than Gaussi
 
 ### Blocked Entry
 
-One line of the block list, stored as a string in Chrome sync storage under `blockedUrls`. Entries are interpreted when a page opens and are never rewritten.
+One line of the block list, stored as a string in Chrome sync storage under `blockedUrls`. Entries are interpreted when a page opens and are never rewritten. Clicking one in settings turns it into a field with its scope, in its own row: Enter or leaving the row saves, Escape puts it back. Saving is checked like adding, including the question about a group site, and then adds the new entry at once and removes the old one as Weakening a Block, counted down in the old entry's row.
 
 ### Site Rule
 
@@ -128,7 +128,7 @@ The 10 seconds after blocking from the popup in which Undo removes the new Block
 
 ### Earned Time Group
 
-A set of Earn Sites and Spend Sites with a rate (kept as whole minutes on Earn Sites for minutes on Spend Sites, shown and entered as minutes to spend per minute earned, such as `1 : 0.5`), an expiry in days and a cap. Groups are kept in Chrome sync storage under `earnedTimeGroups`. The names the person sees, such as "Earn sites", are in `LABELS` in `src/utils/earned-time.js`. In settings, clicking a group's row opens its editor below the list: Earn Sites and Spend Sites side by side with the rate between them. Valid changes save by themselves 600 ms after typing stops or when a field is left; a new group is kept only once it has a name, an Earn Site and a Spend Site, and one left empty is dropped on Close. Editing a group so that more time can be spent, deleting one that has Spend Sites, or moving a site off the block list into one is Weakening a Block.
+A set of Earn Sites and Spend Sites with a rate (kept as whole minutes on Earn Sites for minutes on Spend Sites, shown and entered as minutes to spend per minute earned, such as `1 : 0.5`), an expiry in days and a cap. Groups are kept in Chrome sync storage under `earnedTimeGroups`. The names the person sees, such as "Earn sites", are in `LABELS` in `src/utils/earned-time.js`. In settings, clicking a group's card opens its editor inside that card, one group at a time: Earn Sites and Spend Sites side by side with the rate between them. Clicking the card's head or × closes it; New group opens a card of its own at the end of the list. Redrawing the list keeps the open card as it is, so typing isn't interrupted. Valid changes save by themselves 600 ms after typing stops or when a field is left; a new group is kept only once it has a name, an Earn Site and a Spend Site, and one left empty is dropped on closing. Editing a group so that more time can be spent, deleting one that has Spend Sites, or moving a site off the block list into one is Weakening a Block.
 
 ### Earn Site
 
@@ -160,7 +160,7 @@ A Blocked Entry is a hard block, opened only through a Wait. A Spend Site is blo
 
 ### Main Page
 
-`src/main.html`, one page for every setting, also used as Chrome's Options page. Its address names the page inside it, such as `#/blocking`. An address without one opens the page used last on this device, kept in Chrome local storage under `lastPage`, or Overview. From 1260 px wide a page's sections sit in two columns; the reading and Tab order is the same as in one column, left column first.
+`src/main.html`, one page for every setting, also used as Chrome's Options page. Its address names the page inside it, such as `#/blocking`. An address without one opens the page used last on this device, kept in Chrome local storage under `lastPage`, or Overview. From 1260 px wide a page's sections sit in two columns; the reading and Tab order is the same as in one column, left column first. Across the extension, every remove or delete action shows the trash icon, and × only closes something, such as an open group.
 
 ### Tool
 

@@ -169,7 +169,10 @@ describe( 'Screenshots page', () => {
             await choose( 'Map', 'Delete' );
             expect( titles() ).toHaveLength( 3 );
 
-            await choose( 'Map', 'Delete' );
+            await click( named( 'Actions for Map' ) );
+            const remove = button( 'Delete', named( 'Actions for Map' ).parentElement );
+            expect( remove.querySelector( '.icon' ).dataset.icon ).toBe( 'trash' );
+            await click( remove );
             expect( titles() ).toEqual( [ 'Alps', 'Budget' ] );
             expect( document.activeElement ).toBe( document.querySelector( 'ul.shots' ) );
             await expect( store.countScreenshotLibraryItems() ).resolves.toBe( 2 );

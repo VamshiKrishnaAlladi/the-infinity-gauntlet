@@ -37,11 +37,8 @@ function createAddForm( { problem, onAdd, onEdit } ) {
         }
     } );
     address.element.className = 'grow';
-    const scope = createElement( 'select', {
-        className: 'field',
-        attributes: { id: 'block-scope' },
-        children: SCOPES.map( ( { value, label } ) => createElement( 'option', { attributes: { value }, children: [ label ] } ) )
-    } );
+    const scope = createScopeSelect( 'block-scope', 'site' );
+    scope.removeAttribute( 'aria-label' );
     const form = createElement( 'form', {
         className: 'formline',
         attributes: { novalidate: '' },
@@ -83,14 +80,32 @@ function getPendingRemovals() {
     return getSlowChangeIds().filter( id => id.startsWith( REMOVAL_PREFIX ) );
 }
 
+// The text an entry is edited as. A page keeps its scheme, so leaving it as it was changes nothing.
+function getEditText( entry ) {
+    const trimmed = entry.trim();
+    return siteRules.getEntryScope( trimmed ) === 'page' ? trimmed.replace( /^page:/i, '' ) : getEntryTitle( trimmed );
+}
+
+function createScopeSelect( id, selected ) {
+    const select = createElement( 'select', {
+        className: 'field',
+        attributes: { ...( id && { id } ), 'aria-label': 'Block' },
+        children: SCOPES.map( ( { value, label } ) => createElement( 'option', { attributes: { value }, children: [ label ] } ) )
+    } );
+    select.value = selected;
+    return select;
+}
+
 function createBlockedSites( { signal, announce } ) {
     const list = createElement( 'ul', { className: 'box rows', attributes: { 'aria-label': 'Blocked sites' } } );
     const addProblem = createProblemLine( 'site-address-problem' );
     const groupPrompt = createChoicePrompt( 'Site in an earned time group' );
     const listProblem = createProblemLine();
     let entries = [];
+    let allowances = [];
     let countdowns = new AbortController();
-    let entryToFocus = null;
+    let focusAfterLoad = null;
+    let editing = null;
     const counts = new Map();
     signal.addEventListener( 'abort', () => countdowns.abort(), { once: true } );
 
@@ -105,21 +120,33 @@ function createBlockedSites( { signal, announce } ) {
         if ( isRemoved ) announce( `${title} is no longer blocked.` );
     }
 
+    // `replacedBy` is the entry an edit put in its place, which is blocked already.
+    function startRemoval( entry, title, replacedBy ) {
+        startSlowChange( getRemovalId( entry ), {
+            seconds: WEAKENING_SECONDS, value: replacedBy, apply: () => removeEntry( entry, title )
+        } );
+    }
+
     function createPendingRow( entry, title ) {
-        const count = createElement( 'span', { className: 'num', children: [ getSlowChange( getRemovalId( entry ) ).remaining ] } );
+        const change = getSlowChange( getRemovalId( entry ) );
+        const count = createElement( 'span', { className: 'num', children: [ change.remaining ] } );
         counts.set( getRemovalId( entry ), count );
         const keep = createButton( {
             label: 'Keep blocked',
             ariaLabel: `Keep ${title} blocked`,
             onClick() {
-                entryToFocus = entry;
+                focusAfterLoad = { key: entry };
                 cancelSlowChange( getRemovalId( entry ) );
             }
         } );
-        return createRow( entry, [ createSiteText( title, [ 'Removing in ', count, ' s' ] ), keep ] );
+        const detail = change.value
+            ? [ `Changed to ${getEntryTitle( change.value )} \u00b7 removing in `, count, ' s' ]
+            : [ 'Removing in ', count, ' s' ];
+        return createRow( entry, [ createSiteText( title, detail ), keep ] );
     }
 
-    function createEntryRow( entry, allowances ) {
+    function createEntryRow( entry ) {
+        if ( editing?.entry === entry ) return editing.row;
         const title = getEntryTitle( entry );
         if ( getSlowChange( getRemovalId( entry ) ) ) return createPendingRow( entry, title );
 
@@ -127,14 +154,18 @@ function createBlockedSites( { signal, announce } ) {
         const status = allowance && [
             'Allowed for ', createClock( allowance, { signal: countdowns.signal, onEnded: refresh } ), ' more'
         ];
+        const edit = createElement( 'button', {
+            className: 'entry-edit',
+            attributes: { type: 'button', 'aria-label': `Edit ${title}`, title: 'Click to edit' },
+            children: [ createSiteText( title, status ) ]
+        } );
+        edit.addEventListener( 'click', () => startEdit( entry ) );
         const remove = createButton( {
             ariaLabel: `Remove ${title}`,
             children: [ createIcon( 'trash' ) ],
             onClick() {
-                entryToFocus = entry;
-                startSlowChange( getRemovalId( entry ), {
-                    seconds: WEAKENING_SECONDS, apply: () => removeEntry( entry, title )
-                } );
+                focusAfterLoad = { key: entry };
+                startRemoval( entry, title );
                 announce( `${title} will be removed in ${WEAKENING_SECONDS} seconds.` );
             }
         } );
@@ -143,18 +174,133 @@ function createBlockedSites( { signal, announce } ) {
 
         return createRow( entry, [
             createSiteMark( getSiteInitial( siteRules.getEntryHostname( entry.trim() ) || title ) ),
-            createSiteText( title, status ),
+            edit,
             createElement( 'span', { className: 'tag', children: [ scope.tag ] } ),
             ...( allowance ? [ createEndButton( title, allowance, { problem: listProblem, announce, onEnded: refresh } ) ] : [] ),
             remove
         ] );
     }
 
-    // Starting or stopping a removal swaps the button that was pressed for the one that undoes it.
+    // ---------- editing an entry in place ----------
+
+    // Enter or leaving the row saves, and Escape puts the entry back as it was.
+    function createEditRow( entry ) {
+        const title = getEntryTitle( entry );
+        const problem = createProblemLine( 'entry-edit-problem' );
+        const prompt = createChoicePrompt( 'Site in an earned time group' );
+        const input = createElement( 'input', {
+            className: 'field grow',
+            attributes: {
+                type: 'text', 'aria-label': `Edit ${title}`, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false',
+                'aria-describedby': 'entry-edit-problem'
+            }
+        } );
+        input.value = getEditText( entry );
+        const scope = createScopeSelect( null, siteRules.getEntryScope( entry.trim() ) );
+        const form = createElement( 'form', {
+            className: 'entry-form', attributes: { novalidate: '', 'aria-label': `Edit ${title}` }, children: [ input, scope ]
+        } );
+        const row = createRow( entry, [
+            createSiteMark( getSiteInitial( siteRules.getEntryHostname( entry.trim() ) || title ) ),
+            createElement( 'div', { className: 'grow entry-editing', children: [ form, problem.element, prompt.element ] } )
+        ] );
+        row.classList.add( 'editing' );
+
+        form.addEventListener( 'submit', event => {
+            event.preventDefault();
+            saveEdit();
+        } );
+        form.addEventListener( 'input', () => {
+            input.setAttribute( 'aria-invalid', 'false' );
+            problem.clear();
+            prompt.hide();
+        } );
+        row.addEventListener( 'keydown', event => {
+            if ( event.key !== 'Escape' ) return;
+            event.preventDefault();
+            stopEdit( { isFocused: true, isCancelled: true } );
+        } );
+        row.addEventListener( 'focusout', event => {
+            if ( !row.contains( event.relatedTarget ) ) saveEdit();
+        } );
+        return { entry, title, row, input, scope, problem, prompt, isBusy: false, isCancelled: false };
+    }
+
+    function startEdit( entry ) {
+        if ( editing ) stopEdit();
+        editing = createEditRow( entry );
+        render();
+        editing.input.focus();
+        editing.input.select();
+    }
+
+    // Moving on to another entry still saves this one; only Escape or keeping a group site drops it.
+    function stopEdit( { isFocused = false, isCancelled = false } = {} ) {
+        if ( !editing ) return;
+        const { entry, title, row } = editing;
+        const hadFocus = row.contains( document.activeElement );
+        editing.isCancelled = isCancelled;
+        editing = null;
+        if ( isFocused || hadFocus ) focusAfterLoad = { key: entry, name: `Edit ${title}` };
+        render();
+    }
+
+    // An edit removes the old entry and adds the new one: adding is at once, removing waits like any removal.
+    async function saveEdit() {
+        const edit = editing;
+        if ( !edit || edit.isBusy || !edit.prompt.element.hidden ) return;
+        const entry = toEntry( edit.input.value, edit.scope.value );
+        if ( entry && isSameEntry( entry, edit.entry ) ) {
+            stopEdit();
+            return;
+        }
+        const problemText = describeProblem( entry, edit.entry );
+        if ( problemText ) {
+            edit.problem.show( problemText );
+            edit.input.setAttribute( 'aria-invalid', 'true' );
+            return;
+        }
+        const title = getEntryTitle( entry );
+        const sameSites = await findGroupSites( entry );
+        if ( edit.isCancelled ) return;
+        if ( sameSites.length > 0 ) {
+            // The question needs the row, so an edit that was left for another entry is dropped.
+            if ( editing !== edit ) return;
+            askAboutGroups( edit.prompt, title, sameSites, {
+                onBlock: () => replaceEntry( edit, entry, true ),
+                onKeep() {
+                    announce( `${title} is not blocked. ${edit.title} stays blocked.` );
+                    stopEdit( { isFocused: true, isCancelled: true } );
+                }
+            } );
+            return;
+        }
+        await replaceEntry( edit, entry, false );
+    }
+
+    async function replaceEntry( edit, entry, replaceGroupSites ) {
+        edit.isBusy = true;
+        const title = getEntryTitle( entry );
+        const isAdded = await edit.problem.guard(
+            () => requestFromWorker( { type: 'addUrl', url: entry, replaceGroupSites } ), 'Couldn\u2019t block it.'
+        );
+        edit.isBusy = false;
+        if ( !isAdded || edit.isCancelled ) return;
+        startRemoval( edit.entry, edit.title, entry );
+        announce( `${title} blocked. ${edit.title} will be removed in ${WEAKENING_SECONDS} seconds.` );
+        if ( edit.row.contains( document.activeElement ) ) focusAfterLoad = { key: edit.entry };
+        if ( editing === edit ) editing = null;
+        await refresh();
+    }
+
+    // ---------- the list ----------
+
     function moveFocus() {
-        const row = [ ...list.children ].find( ( { dataset } ) => dataset.key === entryToFocus );
-        entryToFocus = null;
-        row?.querySelector( 'button:last-of-type' ).focus();
+        const { key, name } = focusAfterLoad;
+        focusAfterLoad = null;
+        const row = [ ...list.children ].find( ( { dataset } ) => dataset.key === key );
+        const named = name && [ ...row?.querySelectorAll( 'button' ) || [] ].find( button => button.getAttribute( 'aria-label' ) === name );
+        ( named || row?.querySelector( 'button:last-of-type' ) )?.focus();
     }
 
     function showRemovals() {
@@ -164,22 +310,28 @@ function createBlockedSites( { signal, announce } ) {
         else for ( const [ id, count ] of counts ) count.textContent = getSlowChange( id ).remaining;
     }
 
+    function render() {
+        countdowns.abort();
+        countdowns = new AbortController();
+        counts.clear();
+        const rows = entries.map( createEntryRow ).reverse();
+        replaceRows( list, rows.length > 0 ? rows : [ createEmptyRow( 'Nothing is blocked yet. Add a site above.' ) ] );
+        if ( focusAfterLoad !== null ) moveFocus();
+    }
+
     async function load() {
-        const [ { urls }, allowances ] = await Promise.all( [
+        const [ { urls }, latestAllowances ] = await Promise.all( [
             requestFromWorker( { type: 'getBlockedUrls' } ), getAllowances()
         ] );
         if ( signal.aborted ) return;
 
         entries = urls.filter( entry => typeof entry === 'string' );
-        countdowns.abort();
-        countdowns = new AbortController();
-        counts.clear();
+        allowances = latestAllowances;
+        if ( editing && !entries.includes( editing.entry ) ) editing = null;
         for ( const id of getPendingRemovals() ) {
             if ( !entries.some( entry => getRemovalId( entry ) === id ) ) cancelSlowChange( id );
         }
-        const rows = entries.map( entry => createEntryRow( entry, allowances ) ).reverse();
-        replaceRows( list, rows.length > 0 ? rows : [ createEmptyRow( 'Nothing is blocked yet. Add a site above.' ) ] );
-        if ( entryToFocus !== null ) moveFocus();
+        render();
     }
 
     const refresh = createRefresher( () => load().catch( error => {
@@ -187,21 +339,40 @@ function createBlockedSites( { signal, announce } ) {
         listProblem.show( 'Couldn\u2019t load your blocked sites. Reload this page to try again.' );
     } ) );
 
+    // `replacing` is an entry being edited, which doesn't count as the same entry.
+    function describeProblem( entry, replacing ) {
+        if ( !entry ) return 'Enter an address such as example.com.';
+        const others = replacing ? entries.filter( other => !isSameEntry( other, replacing ) ) : entries;
+        if ( hasEntry( others, entry ) ) return `${getEntryTitle( entry )} is already blocked.`;
+        return null;
+    }
+
+    async function findGroupSites( entry ) {
+        const groups = earnedTime.readGroups( await readSettings( { [ earnedTime.GROUPS_KEY ]: undefined } ) );
+        return earnedTime.findSameSites( entry, groups );
+    }
+
     async function addEntry( value, scope ) {
         const entry = toEntry( value, scope );
-        if ( !entry ) {
-            addProblem.show( 'Enter an address such as example.com.' );
+        const problemText = describeProblem( entry );
+        if ( problemText ) {
+            addProblem.show( problemText );
             return false;
         }
         const title = getEntryTitle( entry );
-        if ( hasEntry( entries, entry ) ) {
-            addProblem.show( `${title} is already blocked.` );
-            return false;
-        }
-        const groups = earnedTime.readGroups( await readSettings( { [ earnedTime.GROUPS_KEY ]: undefined } ) );
-        const sameSites = earnedTime.findSameSites( entry, groups );
+        const sameSites = await findGroupSites( entry );
         if ( sameSites.length > 0 ) {
-            askAboutGroups( entry, title, sameSites );
+            const address = document.getElementById( 'site-address' );
+            askAboutGroups( groupPrompt, title, sameSites, {
+                async onBlock() {
+                    if ( await block( entry, title, true ) ) address.value = '';
+                    address.focus();
+                },
+                onKeep() {
+                    announce( `${title} is not blocked.` );
+                    address.focus();
+                }
+            } );
             return null;
         }
         return block( entry, title, false );
@@ -218,31 +389,17 @@ function createBlockedSites( { signal, announce } ) {
     }
 
     // The same rule can't be a hard block and a group site, so the person picks one.
-    function askAboutGroups( entry, title, sameSites ) {
+    function askAboutGroups( prompt, title, sameSites, { onBlock, onKeep } ) {
         const roles = [ ...new Set( sameSites.map( site => site.role ) ) ];
         const groupNames = [ ...new Set( sameSites.map( site => site.group.name ) ) ].join( ' and ' );
         const role = roles.length === 1 ? roles[ 0 ] : null;
         const label = role === 'earn' ? `an ${LABELS.earnSite}` : `a ${LABELS.spendSite}`;
-        const address = document.getElementById( 'site-address' );
-        groupPrompt.ask(
+        prompt.ask(
             `${title} is ${role ? label : `an ${LABELS.earnSite} or ${LABELS.spendSite}`} in ${groupNames}. ` +
                 `Hard-block it and take it out of ${groupNames}, or keep it as it is?`,
             [
-                {
-                    label: 'Hard-block it',
-                    isPrimary: true,
-                    async onSelect() {
-                        if ( await block( entry, title, true ) ) address.value = '';
-                        address.focus();
-                    }
-                },
-                {
-                    label: role ? `Keep it ${label}` : 'Keep it in its groups',
-                    onSelect() {
-                        announce( `${title} is not blocked.` );
-                        address.focus();
-                    }
-                }
+                { label: 'Hard-block it', isPrimary: true, onSelect: onBlock },
+                { label: role ? `Keep it ${label}` : 'Keep it in its groups', onSelect: onKeep }
             ]
         );
     }

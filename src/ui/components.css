@@ -289,6 +289,12 @@ button {
     outline-offset: -2px;
 }
 
+.menu button.with-icon {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+}
+
 .menu .danger {
     color: var(--danger);
 }

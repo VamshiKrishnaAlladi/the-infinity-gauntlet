@@ -102,7 +102,7 @@ function createSiteList( { role, label, singular, placeholder } ) {
             }
         } );
         input.value = value;
-        const remove = createButton( { children: [ createIcon( 'close' ) ], onClick: () => removeRow( row ) } );
+        const remove = createButton( { children: [ createIcon( 'trash' ) ], onClick: () => removeRow( row ) } );
         remove.classList.add( 'quiet', 'icon-only' );
         const nameRemove = () => remove.setAttribute( 'aria-label', `Remove ${input.value.trim() || singular}` );
         input.addEventListener( 'input', nameRemove );
@@ -245,14 +245,15 @@ function formatWait( seconds ) {
 
 // Changes save by themselves once typing stops or a field is left. A new group is a draft until it has a name,
 // an Earn site and a Spend site.
-function createEditor( { onSave, onDelete, onClose, getWaitSeconds } ) {
+function createEditor( { onSave, onDelete, onOpen, onClose, getWaitSeconds } ) {
     const problem = createProblemLine( 'group-problem' );
     const prompt = createChoicePrompt( 'Sites on the block list' );
     const name = createElement( 'input', {
         className: 'field group-name',
         attributes: { id: 'group-name', autocomplete: 'off', maxlength: '60', placeholder: 'Group name', 'aria-label': 'Group name' }
     } );
-    const close = createButton( { label: 'Close', variant: 'quiet', onClick: () => closeEditor() } );
+    const close = createButton( { ariaLabel: 'Close', variant: 'quiet icon-only', children: [ createIcon( 'close' ) ], onClick: () => closeEditor() } );
+    close.title = 'Close';
     const siteLists = {
         earn: createSiteList( { role: 'earn', label: LABELS.earnSites, singular: LABELS.earnSite, placeholder: 'linkedin.com/learning' } ),
         spend: createSiteList( { role: 'spend', label: LABELS.spendSites, singular: LABELS.spendSite, placeholder: 'youtube.com' } )
@@ -267,10 +268,12 @@ function createEditor( { onSave, onDelete, onClose, getWaitSeconds } ) {
         } ) )
     ] } );
     const status = createElement( 'span', { className: 'save-status small muted', attributes: { role: 'status' } } );
-    const remove = createButton( { label: 'Delete group', variant: 'quiet', onClick: () => onDelete( editing.id ) } );
+    const remove = createButton( {
+        variant: 'quiet', children: [ createIcon( 'trash' ), 'Delete group' ], onClick: () => onDelete( editing.id )
+    } );
     remove.classList.add( 'danger' );
     const form = createElement( 'form', {
-        className: 'box editor',
+        className: 'editor',
         attributes: { novalidate: '', 'aria-label': 'Group' },
         children: [
             createElement( 'div', { className: 'editor-top', children: [ name, close ] } ),
@@ -292,6 +295,7 @@ function createEditor( { onSave, onDelete, onClose, getWaitSeconds } ) {
     function nameEditor( groupName ) {
         form.setAttribute( 'aria-label', groupName ? `Edit ${groupName}` : 'New group' );
         remove.setAttribute( 'aria-label', groupName ? `Delete ${groupName}` : 'Delete group' );
+        close.setAttribute( 'aria-label', groupName ? `Close ${groupName}` : 'Close new group' );
     }
 
     function markInvalid( input ) {
@@ -465,6 +469,7 @@ function createEditor( { onSave, onDelete, onClose, getWaitSeconds } ) {
         prompt.hide();
         form.hidden = false;
         showStatus();
+        onOpen( editing.id );
         if ( isFocused ) name.focus();
     }
 
@@ -517,6 +522,8 @@ export function createEarnedTimeSection( { signal, announce } ) {
     let balances = {};
     let loans = {};
     let focusAfterLoad = null;
+    // The open group's card. It is kept, not drawn again, so typing in the editor is never interrupted.
+    let openRow = null;
 
     function getPendingIds() {
         return getSlowChangeIds().filter( id => id.startsWith( EDIT_PREFIX ) || id.startsWith( DELETE_PREFIX ) );
@@ -662,7 +669,49 @@ export function createEarnedTimeSection( { signal, announce } ) {
                 }
             }
         } );
-        return createRow( group.id, [ createOpenButton( group, createSiteText( group.name, [ text, count, ' s' ] ) ), keep ] );
+        return createCard( group.id, [ createOpenButton( group, createSiteText( group.name, [ text, count, ' s' ] ) ), keep ] );
+    }
+
+    function createCard( id, headChildren ) {
+        if ( openRow?.dataset.key === id ) {
+            updateHead( openRow, headChildren );
+            return openRow;
+        }
+        const row = createRow( id, [ createElement( 'div', { className: 'group-head', children: headChildren } ) ] );
+        row.classList.add( 'group-card' );
+        return row;
+    }
+
+    // Keeps the focus on the same control when the open card's head is drawn again.
+    function updateHead( row, children ) {
+        const head = row.querySelector( '.group-head' );
+        const focusedName = head.contains( document.activeElement ) ? document.activeElement.getAttribute( 'aria-label' ) : null;
+        head.replaceChildren( ...children );
+        if ( focusedName ) [ ...head.querySelectorAll( 'button' ) ].find( button => button.getAttribute( 'aria-label' ) === focusedName )?.focus();
+    }
+
+    // A new group has no row yet, so it opens in a card of its own at the end of the list.
+    function createDraftCard( id ) {
+        const button = createElement( 'button', {
+            className: 'row-open',
+            attributes: { type: 'button', 'aria-label': 'Close new group', 'aria-expanded': 'true' },
+            children: [ createSiteText( 'New group', `Add a name, ${LABELS.earnSites.toLowerCase()} and ${LABELS.spendSites.toLowerCase()}` ) ]
+        } );
+        button.addEventListener( 'click', () => editor.close() );
+        return createCard( id, [ button ] );
+    }
+
+    function placeEditor( id ) {
+        const row = [ ...list.children ].find( ( { dataset } ) => dataset.key === id ) || createDraftCard( id );
+        if ( openRow && openRow !== row ) openRow.classList.remove( 'open' );
+        openRow = row;
+        row.classList.add( 'open' );
+        row.append( editor.element );
+        if ( !row.isConnected ) {
+            list.querySelector( 'li:not([data-key])' )?.remove();
+            list.append( row );
+        }
+        refreshExpanded();
     }
 
     // The whole row opens the group's editor, showing a change that is still waiting.
@@ -681,14 +730,13 @@ export function createEarnedTimeSection( { signal, announce } ) {
             const waiting = getSlowChange( `${EDIT_PREFIX}${group.id}` );
             const isSaved = groups.some( other => other.id === group.id );
             editor.open( waiting ? JSON.parse( waiting.value ).group : group, { isSaved } );
-            refreshExpanded();
             editor.element.scrollIntoView?.( { block: 'nearest' } );
         } );
         return button;
     }
 
     function refreshExpanded() {
-        for ( const button of list.querySelectorAll( '.row-open' ) ) {
+        for ( const button of list.querySelectorAll( '.group-head .row-open' ) ) {
             button.setAttribute( 'aria-expanded', String( button.closest( 'li' ).dataset.key === editor.getEditingId() ) );
         }
     }
@@ -711,7 +759,7 @@ export function createEarnedTimeSection( { signal, announce } ) {
         if ( getSlowChange( `${EDIT_PREFIX}${group.id}` ) ) {
             return createPendingRow( group, `${EDIT_PREFIX}${group.id}`, 'Changes apply in ', 'Keep as it is' );
         }
-        return createRow( group.id, [ createOpenButton( group, createSiteText( group.name, describeGroup( group ) ) ) ] );
+        return createCard( group.id, [ createOpenButton( group, createSiteText( group.name, describeGroup( group ) ) ) ] );
     }
 
     function moveFocus() {
@@ -733,6 +781,7 @@ export function createEarnedTimeSection( { signal, announce } ) {
             if ( id.startsWith( DELETE_PREFIX ) && !groups.some( group => id === `${DELETE_PREFIX}${group.id}` ) ) cancelSlowChange( id );
         }
         const rows = [ ...groups.map( createGroupRow ), ...findWaitingNewGroups().map( createNewGroupRow ) ];
+        if ( openRow && !rows.includes( openRow ) ) rows.push( createDraftCard( openRow.dataset.key ) );
         replaceRows( list, rows.length > 0 ? rows : [ createEmptyRow(
             'No groups yet.'
         ) ] );
@@ -757,7 +806,7 @@ export function createEarnedTimeSection( { signal, announce } ) {
         label: 'New group',
         onClick() {
             editor.open( null );
-            refreshExpanded();
+            editor.element.scrollIntoView?.( { block: 'nearest' } );
         }
     } );
     const editor = createEditor( {
@@ -766,11 +815,18 @@ export function createEarnedTimeSection( { signal, announce } ) {
             const group = groups.find( other => other.id === id );
             if ( group ) askToDelete( group );
         },
+        onOpen: placeEditor,
         onClose( id ) {
+            const hadFocus = editor.element.contains( document.activeElement ) || openRow?.contains( document.activeElement ) ||
+                document.activeElement === document.body;
+            editor.element.remove();
+            openRow?.classList.remove( 'open' );
+            openRow = null;
             refreshExpanded();
-            const row = [ ...list.children ].find( ( { dataset } ) => dataset.key === id );
-            const target = row?.querySelector( '.row-open' ) || newGroup;
-            if ( editor.element.contains( document.activeElement ) || document.activeElement === document.body ) target.focus();
+            const isListed = groups.some( group => group.id === id ) || findWaitingNewGroups().some( group => group.id === id );
+            const row = isListed ? [ ...list.children ].find( ( { dataset } ) => dataset.key === id ) : null;
+            if ( !isListed ) refresh();
+            if ( hadFocus ) ( row?.querySelector( '.row-open' ) || newGroup ).focus();
         },
         getWaitSeconds: id => getSlowChange( `${EDIT_PREFIX}${id}` )?.remaining
     } );
@@ -790,7 +846,7 @@ export function createEarnedTimeSection( { signal, announce } ) {
         description: `Time on ${LABELS.earnSites} pays for time on ${LABELS.spendSites}.`,
         action: newGroup,
         children: [
-            list, listProblem.element, editor.element,
+            list, listProblem.element,
             createElement( 'div', { className: 'inline-field', children: [
                 createElement( 'span', { className: 'small muted', children: [ 'On-page badge' ] } ), resetBadge
             ] } )

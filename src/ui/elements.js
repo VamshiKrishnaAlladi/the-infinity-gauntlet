@@ -47,6 +47,7 @@ function createSvg( shapes ) {
 export function createIcon( name ) {
     const icon = createSvg( ICON_SHAPES[ name ] );
     icon.setAttribute( 'class', 'icon' );
+    icon.dataset.icon = name;
     return icon;
 }
 

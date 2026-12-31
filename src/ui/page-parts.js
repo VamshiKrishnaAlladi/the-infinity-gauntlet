@@ -111,13 +111,25 @@ function getControlName( element ) {
     return element.getAttribute( 'aria-label' ) || element.textContent;
 }
 
+// A row already in the list that is passed again is never taken out or moved, so a field being typed in
+// keeps its focus, caret and composition.
+function placeRows( list, rows ) {
+    for ( const child of [ ...list.children ] ) {
+        if ( !rows.includes( child ) ) child.remove();
+    }
+    rows.forEach( ( row, index ) => {
+        const current = list.children[ index ];
+        if ( current !== row ) list.insertBefore( row, current || null );
+    } );
+}
+
 // Draws a list again without losing the person's place. If the control they were on is gone, the list
 // itself takes the focus, so pressing Enter again can't act on the row that moved up.
 export function replaceRows( list, rows ) {
     const focused = list.contains( document.activeElement ) ? document.activeElement : null;
     const focusedKey = focused?.closest( '[data-key]' )?.dataset.key;
     const focusedName = focused && getControlName( focused );
-    list.replaceChildren( ...rows );
+    placeRows( list, rows );
     if ( !focused ) return;
     if ( focused.isConnected ) {
         focused.focus();

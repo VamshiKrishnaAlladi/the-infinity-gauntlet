@@ -110,7 +110,7 @@ function createCard( item, { createPicture, actions } ) {
                         items: [
                             { label: 'Export', onSelect: () => actions.exportEdited( id ) },
                             { label: 'Export original', hint: 'Without your edits', onSelect: () => actions.exportOriginal( id ) },
-                            { label: 'Delete', isDanger: true, onSelect: () => actions.remove( item ) }
+                            { label: 'Delete', icon: 'trash', isDanger: true, onSelect: () => actions.remove( item ) }
                         ]
                     } )
                 ]

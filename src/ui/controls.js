@@ -89,15 +89,15 @@ function attachMenu( container, trigger, menu ) {
 }
 
 // An item with isChosen set is one of several styles or modes, of which one is always on.
-function createActionItem( { label, hint, isDanger, isChosen, onSelect }, close ) {
+function createActionItem( { label, hint, icon, isDanger, isChosen, onSelect }, close ) {
     const isOption = isChosen !== undefined;
     const item = createElement( 'button', {
-        className: isDanger ? 'danger' : '',
+        className: [ isDanger && 'danger', icon && 'with-icon' ].filter( Boolean ).join( ' ' ),
         attributes: {
             type: 'button', role: isOption ? 'menuitemradio' : 'menuitem', tabindex: '-1',
             ...( isOption && { 'aria-checked': String( isChosen ) } )
         },
-        children: [ label ]
+        children: icon ? [ createIcon( icon ), label ] : [ label ]
     } );
     if ( hint ) item.append( createElement( 'span', { className: 'hint', attributes: { title: hint }, children: [ hint ] } ) );
     item.addEventListener( 'click', () => {

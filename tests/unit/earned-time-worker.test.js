@@ -158,9 +158,9 @@ describe( 'Earned time in the service worker', () => {
         it( 'should spend nothing in another tab, and ask there instead', async () => {
             bringToFront( 7 );
             const result = await report( VIDEO, 3000, 7 );
-            expect( result ).toMatchObject( { role: 'spend', isAsking: true } );
+            expect( result ).toMatchObject( { role: 'spend', isAsking: true, remainingMs: 20000 } );
             expect( await balanceOf( VIDEO ) ).toBe( 20000 );
-            expect( getReplacedTabs() ).toEqual( [ [ 7, getBlockedPage( VIDEO ) ] ] );
+            expect( getReplacedTabs() ).toEqual( [] );
         } );
 
         it( 'should not spend in a tab in the back, even with sound', async () => {
@@ -235,10 +235,14 @@ describe( 'Earned time in the service worker', () => {
             chrome.tabs.update.mockClear();
         } );
 
-        it( 'should ask when a tab opens a Spend site with time left', async () => {
+        const isAsking = async ( url, tabId = 4 ) => ( await report( url, 0, tabId ) ).isAsking === true;
+
+        it( 'should ask on the page, without leaving it, when a tab opens a Spend site with time left', async () => {
             await start( VIDEO );
-            expect( askedTabs() ).toEqual( [ [ 4, getBlockedPage( VIDEO ) ] ] );
-            expect( ( await status( VIDEO, 4 ) ).earnedTime.isConfirmed ).toBe( false );
+            await arrive( VIDEO );
+            expect( askedTabs() ).toEqual( [] );
+            expect( getReplacedTabs() ).toEqual( [] );
+            expect( await report( VIDEO, 0 ) ).toMatchObject( { isAsking: true, remainingMs: 20000, groups: [ { name: 'Fun', balanceMs: 20000 } ] } );
         } );
 
         it( 'should not ask again while the tab moves between Spend pages', async () => {
@@ -246,16 +250,14 @@ describe( 'Earned time in the service worker', () => {
             await arrive( VIDEO );
             await start( 'https://www.youtube.com/watch?v=2' );
             await arrive( 'https://www.youtube.com/watch?v=3' );
-            expect( askedTabs() ).toEqual( [] );
-            expect( getReplacedTabs() ).toEqual( [] );
-            expect( ( await status( VIDEO, 4 ) ).earnedTime.isConfirmed ).toBe( true );
+            expect( await isAsking( 'https://www.youtube.com/watch?v=3' ) ).toBe( false );
         } );
 
         it( 'should ask again after the tab leaves Spend sites', async () => {
             await confirm( 4 );
             await arrive( 'https://learn.example/course/2' );
-            await start( VIDEO );
-            expect( askedTabs() ).toEqual( [ [ 4, getBlockedPage( VIDEO ) ] ] );
+            await arrive( VIDEO );
+            expect( await isAsking( VIDEO ) ).toBe( true );
         } );
 
         it( 'should ask when a page moves to a Spend page without loading', async () => {
@@ -263,13 +265,18 @@ describe( 'Earned time in the service worker', () => {
             await confirm( 4 );
             await arrive( HOME );
             await arrive( VIDEO );
-            expect( getReplacedTabs() ).toEqual( [ [ 4, getBlockedPage( VIDEO ) ] ] );
+            expect( await isAsking( VIDEO ) ).toBe( true );
         } );
 
         it( 'should keep asking only in the tab that pressed Continue', async () => {
             await confirm( 4 );
-            await start( VIDEO, 8 );
-            expect( askedTabs() ).toEqual( [ [ 8, getBlockedPage( VIDEO ) ] ] );
+            expect( await isAsking( VIDEO, 8 ) ).toBe( true );
+            expect( await isAsking( VIDEO, 4 ) ).toBe( false );
+        } );
+
+        it( 'should go back in the tab whose page asked', async () => {
+            await worker.handleMessage( { type: 'goBack' }, { tab: { id: 4 } } );
+            expect( chrome.tabs.goBack ).toHaveBeenCalledWith( 4 );
         } );
 
         it( 'should forget a closed tab', async () => {
@@ -288,9 +295,8 @@ describe( 'Earned time in the service worker', () => {
         } );
 
         it( 'should not ask for an Earn site or a page outside every group', async () => {
-            await start( COURSE );
-            await start( 'https://example.com/' );
-            expect( askedTabs() ).toEqual( [] );
+            expect( await isAsking( COURSE ) ).toBe( false );
+            expect( await isAsking( 'https://example.com/' ) ).toBe( false );
         } );
     } );
 
@@ -300,7 +306,8 @@ describe( 'Earned time in the service worker', () => {
         it( 'should lend once, go straight in, and pay it back first from earnings', async () => {
             expect( await borrow( 10 ) ).toEqual( { success: true, groupName: 'Fun' } );
             const lent = ( await status( VIDEO, 4 ) ).earnedTime;
-            expect( lent ).toMatchObject( { balanceMs: 10 * MINUTE_MS, isOut: false, isConfirmed: true } );
+            expect( lent ).toMatchObject( { balanceMs: 10 * MINUTE_MS, isOut: false } );
+            expect( ( await report( VIDEO, 0 ) ).isAsking ).toBeUndefined();
             expect( lent.groups[ 0 ].debtMs ).toBe( 10 * MINUTE_MS );
 
             await report( VIDEO, 30000 );

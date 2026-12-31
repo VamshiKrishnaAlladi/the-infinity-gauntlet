@@ -22,6 +22,7 @@ function makeWindow( { href = 'https://learn.example/course', visible = true, fo
         pictureInPictureElement: null,
         createElement: tag => document.createElement( tag ),
         body: document.body,
+        documentElement: document.documentElement,
         addEventListener: ( type, listener ) => { listeners[ `document:${type}` ] = listener; },
         removeEventListener: type => { delete listeners[ `document:${type}` ]; }
     };
@@ -30,6 +31,7 @@ function makeWindow( { href = 'https://learn.example/course', visible = true, fo
         document: doc,
         innerWidth: 1000,
         innerHeight: 600,
+        MutationObserver: window.MutationObserver,
         documentPictureInPicture: miniPlayerMedia
             ? { window: { closed: false, document: { querySelectorAll: () => [ miniPlayerMedia ] } } }
             : undefined,
@@ -145,7 +147,7 @@ describe( 'Earned time tracker', () => {
         it( 'reads the balance at once, then reports time in front every five seconds', async () => {
             const tracker = await track( makeWindow() );
             await tick( 6, tracker );
-            expect( reports() ).toEqual( [ [ 1000, 0 ], [ 5000, 0 ] ] );
+            expect( reports() ).toEqual( [ [ 0, 0 ], [ 5000, 0 ] ] );
             expect( send ).toHaveBeenCalledWith( expect.objectContaining( { type: 'recordActivity', url: 'https://learn.example/course' } ) );
             tracker.stop();
         } );
@@ -153,7 +155,7 @@ describe( 'Earned time tracker', () => {
         it( 'reports mini player time apart from time in front', async () => {
             const tracker = await track( makeWindow( { visible: false, focused: false, miniPlayerMedia: makeMedia() } ) );
             await tick( 6, tracker );
-            expect( reports() ).toEqual( [ [ 1000, 1000 ], [ 5000, 5000 ] ] );
+            expect( reports() ).toEqual( [ [ 0, 0 ], [ 5000, 5000 ] ] );
             tracker.stop();
         } );
 
@@ -163,7 +165,7 @@ describe( 'Earned time tracker', () => {
             await tick( 3, tracker );
             win.listeners.blur();
             await Promise.resolve();
-            expect( reports() ).toEqual( [ [ 1000, 0 ], [ 2000, 0 ] ] );
+            expect( reports() ).toEqual( [ [ 0, 0 ], [ 3000, 0 ] ] );
             tracker.stop();
         } );
 
@@ -189,7 +191,7 @@ describe( 'Earned time tracker', () => {
             now += 60 * 60 * 1000;
             win.listeners.pointerdown();
             await tick( 1, tracker );
-            expect( reports().at( -1 ) ).toEqual( [ 2000, 0 ] );
+            expect( reports().at( -1 ) ).toEqual( [ 3000, 0 ] );
             tracker.stop();
         } );
 
@@ -197,7 +199,7 @@ describe( 'Earned time tracker', () => {
             const tracker = await track( makeWindow() );
             await tick( 1, tracker );
             expect( pill().textContent ).toBe( '1:00Earning \u00b7 Fun' );
-            await tick( 4, tracker );
+            await tick( 3, tracker );
             expect( pill().textContent ).toBe( '1:02Earning \u00b7 Fun' );
             expect( pill().dataset.state ).toBe( 'earning' );
             tracker.stop();
@@ -215,7 +217,7 @@ describe( 'Earned time tracker', () => {
         it( 'counts down on a Spend site and warns with about a minute left', async () => {
             send.mockResolvedValue( { success: true, role: 'spend', remainingMs: 62000, groups: [ { name: 'Fun', balanceMs: 62000 } ] } );
             const tracker = await track( makeWindow( { href: 'https://www.youtube.com/watch?v=1' } ) );
-            await tick( 1, tracker );
+            await Promise.resolve();
             expect( pill().textContent ).toBe( '1:02left \u00b7 Fun' );
             await tick( 3, tracker );
             expect( pill().textContent ).toBe( '0:59About a minute left \u00b7 Fun' );
@@ -344,16 +346,171 @@ describe( 'Earned time tracker', () => {
             send.mockResolvedValue( { success: true, role: 'spend', remainingMs: 8000, groups: [ { name: 'Fun', balanceMs: 8000 } ] } );
             const tracker = await track( makeWindow( { href: 'https://www.youtube.com/watch?v=1' } ) );
             await tick( 3, tracker );
-            expect( send ).toHaveBeenCalledTimes( 3 );
+            expect( send ).toHaveBeenCalledTimes( 4 );
             tracker.stop();
         } );
 
-        it( 'shows nothing while the worker asks before spending', async () => {
-            send.mockResolvedValue( { success: true, role: 'spend', remainingMs: null, isAsking: true } );
-            const tracker = await track( makeWindow( { href: 'https://www.youtube.com/watch?v=1' } ) );
-            await tick( 2, tracker );
-            expect( indicator() ).toBeNull();
-            tracker.stop();
+        describe( 'asking before spending', () => {
+            const ASKING = { success: true, role: 'spend', remainingMs: 754000, groups: [ { name: 'Fun', balanceMs: 754000 } ], isAsking: true };
+            const VIDEO_PAGE = 'https://www.youtube.com/watch?v=1';
+            const question = () => document.getElementById( 'infinity-gauntlet-spend-question' );
+            const part = selector => question().shadowRoot.querySelector( selector );
+            const button = label => [ ...question().shadowRoot.querySelectorAll( 'button' ) ].find( element => element.textContent === label );
+            const playable = () => ( { ...makeMedia(), pause: jest.fn( function() { this.paused = true; } ), play: jest.fn( async function() { this.paused = false; } ) } );
+
+            // Keys and focus go through the real window, as they do on a page.
+            function makePage( options ) {
+                const win = makeWindow( { href: VIDEO_PAGE, ...options } );
+                const own = { add: win.addEventListener, remove: win.removeEventListener };
+                win.addEventListener = ( type, listener, options ) => {
+                    own.add( type, listener );
+                    window.addEventListener( type, listener, options );
+                };
+                win.removeEventListener = ( type, listener, options ) => {
+                    own.remove( type );
+                    window.removeEventListener( type, listener, options );
+                };
+                return win;
+            }
+
+            beforeEach( () => {
+                send.mockImplementation( async ( { type } ) => ( type === 'recordActivity' ? ASKING : { success: true } ) );
+            } );
+
+            it( 'asks over the page at once, with the time left, and shows no badge', async () => {
+                const tracker = await track( makePage() );
+                await Promise.resolve();
+                expect( question().parentNode ).toBe( document.documentElement );
+                expect( part( 'h2' ).textContent ).toBe( 'youtube.com' );
+                expect( part( '.time' ).textContent ).toBe( '12:34' );
+                expect( part( 'ul' ).hidden ).toBe( true );
+                expect( part( '[role="dialog"]' ).getAttribute( 'aria-modal' ) ).toBe( 'true' );
+                expect( indicator() ).toBeNull();
+                expect( question().shadowRoot.activeElement ).toBe( button( 'Continue' ) );
+                tracker.stop();
+                expect( question() ).toBeNull();
+            } );
+
+            it( 'shows each group when the site is in several', async () => {
+                send.mockResolvedValue( { ...ASKING, remainingMs: 90000, groups: [ { name: 'Fun', balanceMs: 60000 }, { name: 'Books', balanceMs: 30000 } ] } );
+                const tracker = await track( makePage() );
+                await Promise.resolve();
+                expect( part( '.time' ).textContent ).toBe( '1:30' );
+                expect( [ ...question().shadowRoot.querySelectorAll( 'li' ) ].map( item => item.textContent ) ).toEqual( [ 'Fun1:00', 'Books0:30' ] );
+                tracker.stop();
+            } );
+
+            it( 'holds media until Continue, then plays what it paused and shows the badge', async () => {
+                const playing = playable();
+                const stopped = { ...playable(), paused: true };
+                const win = makePage( { media: [ playing, stopped ] } );
+                const tracker = await track( win );
+                await Promise.resolve();
+                expect( playing.pause ).toHaveBeenCalled();
+                const late = playable();
+                win.listeners[ 'document:play' ]( { target: late } );
+                expect( late.pause ).toHaveBeenCalled();
+
+                send.mockImplementation( async ( { type } ) => ( type === 'recordActivity' ? { ...ASKING, isAsking: undefined } : { success: true } ) );
+                button( 'Continue' ).click();
+                for ( let step = 0; step < 5; step++ ) await Promise.resolve();
+                expect( send ).toHaveBeenCalledWith( { type: 'confirmSpend' } );
+                expect( question() ).toBeNull();
+                expect( playing.play ).toHaveBeenCalled();
+                expect( late.play ).toHaveBeenCalled();
+                expect( stopped.play ).not.toHaveBeenCalled();
+                expect( indicator() ).not.toBeNull();
+                tracker.stop();
+            } );
+
+            it( 'stays when Continue fails', async () => {
+                jest.spyOn( console, 'error' ).mockImplementation( () => { } );
+                const tracker = await track( makePage() );
+                await Promise.resolve();
+                send.mockImplementation( async ( { type } ) => ( type === 'confirmSpend' ? { success: false, error: 'No' } : ASKING ) );
+                button( 'Continue' ).click();
+                for ( let step = 0; step < 5; step++ ) await Promise.resolve();
+                expect( question() ).not.toBeNull();
+                expect( button( 'Continue' ).disabled ).toBe( false );
+                expect( part( '[role="alert"]' ).textContent ).toBe( 'That didn\u2019t work. Try again.' );
+                tracker.stop();
+            } );
+
+            it( 'goes back with Go back', async () => {
+                const tracker = await track( makePage() );
+                await Promise.resolve();
+                button( 'Go back' ).click();
+                await Promise.resolve();
+                expect( send ).toHaveBeenCalledWith( { type: 'goBack' } );
+                tracker.stop();
+            } );
+
+            it( 'comes back when the page removes or hides it', async () => {
+                const tracker = await track( makePage() );
+                await Promise.resolve();
+                const host = question();
+                host.remove();
+                await Promise.resolve();
+                expect( question() ).toBe( host );
+                expect( host.shadowRoot.activeElement ).toBe( button( 'Continue' ) );
+                host.setAttribute( 'style', 'display: none' );
+                host.setAttribute( 'hidden', '' );
+                await Promise.resolve();
+                expect( host.getAttribute( 'style' ) ).toContain( 'display: block !important' );
+                expect( host.hasAttribute( 'hidden' ) ).toBe( false );
+                tracker.stop();
+            } );
+
+            it( 'keeps keys and focus from the page, ignores Escape, and keeps Tab inside', async () => {
+                const tracker = await track( makePage() );
+                await Promise.resolve();
+                const heard = jest.fn();
+                document.addEventListener( 'keydown', heard );
+                const outside = document.body.appendChild( document.createElement( 'button' ) );
+                outside.focus();
+                expect( question().shadowRoot.activeElement ).toBe( button( 'Continue' ) );
+
+                const escape = new KeyboardEvent( 'keydown', { key: 'Escape', bubbles: true, cancelable: true, composed: true } );
+                button( 'Continue' ).dispatchEvent( escape );
+                button( 'Go back' ).focus();
+                document.activeElement.blur();
+                document.body.dispatchEvent( new KeyboardEvent( 'keydown', { key: 'k', bubbles: true, cancelable: true } ) );
+                expect( question().shadowRoot.activeElement ).toBe( button( 'Continue' ) );
+                expect( escape.defaultPrevented ).toBe( true );
+                expect( heard ).not.toHaveBeenCalled();
+                expect( question() ).not.toBeNull();
+
+                button( 'Continue' ).dispatchEvent( new KeyboardEvent( 'keydown', { key: 'Tab', bubbles: true, cancelable: true, composed: true } ) );
+                expect( question().shadowRoot.activeElement ).toBe( button( 'Go back' ) );
+                expect( heard ).not.toHaveBeenCalled();
+                button( 'Go back' ).dispatchEvent( new KeyboardEvent( 'keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true } ) );
+                expect( question().shadowRoot.activeElement ).toBe( button( 'Continue' ) );
+                document.removeEventListener( 'keydown', heard );
+                tracker.stop();
+            } );
+
+            it( 'asks at once on a new address in the same page', async () => {
+                const win = makePage();
+                send.mockResolvedValue( { ...ASKING, isAsking: undefined } );
+                const tracker = await track( win );
+                await Promise.resolve();
+                expect( question() ).toBeNull();
+                send.mockResolvedValue( ASKING );
+                win.location.href = 'https://www.youtube.com/watch?v=2';
+                await tick( 1, tracker );
+                expect( send ).toHaveBeenLastCalledWith( expect.objectContaining( { url: 'https://www.youtube.com/watch?v=2', activeMs: 1000 } ) );
+                expect( question() ).not.toBeNull();
+                tracker.stop();
+            } );
+
+            it( 'doesn\u2019t ask with nothing left, since the block page takes over', async () => {
+                send.mockResolvedValue( { ...ASKING, remainingMs: 0 } );
+                const tracker = await track( makePage() );
+                await Promise.resolve();
+                expect( question() ).toBeNull();
+                expect( indicator() ).toBeNull();
+                tracker.stop();
+            } );
         } );
 
         it( 'reads the balance again when another tab changes it, unless it has its own seconds to report', async () => {

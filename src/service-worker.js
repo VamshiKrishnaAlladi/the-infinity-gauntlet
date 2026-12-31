@@ -588,7 +588,7 @@ async function undoBlock( url ) {
     return response;
 }
 
-async function getBlockingStatus( url, tabId ) {
+async function getBlockingStatus( url ) {
     const [ blockedUrls, earned ] = await Promise.all( [ getBlockedUrls(), readEarnedTime() ] );
     const matches = findBlockingEntries( url, blockedUrls, earned );
     const undo = getUndoableBlock();
@@ -600,7 +600,7 @@ async function getBlockingStatus( url, tabId ) {
         inForce: findEntriesInForce( url, blockedUrls, earned ),
         bypass: getActiveBypass( matches ),
         undo: undo && matches.includes( undo.entry ) ? undo : null,
-        earnedTime: described && { ...described, isConfirmed: await isSpendTab( tabId ) }
+        earnedTime: described
     };
 }
 
@@ -704,13 +704,11 @@ async function applyActivity( url, report, tabId ) {
     const now = Date.now();
     const frontMs = await getFrontMs( tabId, report.activeMs - report.miniPlayerMs, now );
     const ms = Math.min( report.miniPlayerMs + frontMs, MAX_ACTIVITY_REPORT_MS );
-    if ( found.role === 'spend' && !await isSpendTab( tabId ) ) {
-        if ( ms > 0 ) await askBeforeSpending( tabId, url );
-        return { success: true, role: 'spend', remainingMs: null, isAsking: true };
-    }
     // Groups that were deleted leave their balances behind otherwise.
     const state = Object.fromEntries( groups.map( group => [ group.id, earnedTime.readGroupState( saved, group.id ) ] ) );
-    if ( ms > 0 ) {
+    // A tab that hasn't pressed Continue on the page's question spends nothing.
+    const isAsking = found.role === 'spend' && !await isSpendTab( tabId );
+    if ( ms > 0 && !isAsking ) {
         changeBalances( state, found, ms, now );
         await chrome.storage.local.set( { [ earnedTime.BALANCES_KEY ]: state } );
     }
@@ -722,7 +720,7 @@ async function applyActivity( url, report, tabId ) {
         return { success: true, role: 'earn', remainingMs: null, balanceMs: totalMs, groups: balances, rate: group.spendMinutes / group.earnMinutes };
     }
     if ( totalMs <= 0 && typeof tabId === 'number' ) await blockSpentTab( tabId, url );
-    return { success: true, role: 'spend', remainingMs: totalMs, groups: balances };
+    return { success: true, role: 'spend', remainingMs: totalMs, groups: balances, ...( isAsking && { isAsking } ) };
 }
 
 function changeBalances( state, found, ms, now ) {
@@ -805,24 +803,10 @@ async function setSpendTab( tabId, isSpending ) {
 }
 
 // A tab asks when it comes to a Spend site from anywhere else, and not while it moves between Spend sites.
-async function isAskingBeforeSpending( url, tabId, earned ) {
-    if ( typeof tabId !== 'number' ) return false;
-    const described = describeEarnedTime( url, earned );
-    return described?.role === 'spend' && !described.isOut && !await isSpendTab( tabId );
-}
-
 async function followSpendSession( tabId, url ) {
     if ( !await isSpendTab( tabId ) ) return;
     const address = isBlockedPage( url ) ? new URL( url ).searchParams.get( 'url' ) : url;
     if ( describeEarnedTime( address, await readEarnedTime() )?.role !== 'spend' ) await setSpendTab( tabId, false );
-}
-
-async function askBeforeSpending( tabId, url ) {
-    try {
-        await replaceWithBlockedPage( tabId, url );
-    } catch ( error ) {
-        console.error( 'Service Worker: Error asking before spending earned time:', error );
-    }
 }
 
 async function confirmSpending( tabId ) {
@@ -1527,7 +1511,7 @@ async function handleMessage( message, sender ) {
             return { success: true, urls: await getBlockedUrls() };
 
         case 'getBlockingStatus':
-            return getBlockingStatus( url, sender?.tab?.id );
+            return getBlockingStatus( url );
 
         case 'addUrl':
             return addBlockedUrl( url, { replaceGroupSites: message.replaceGroupSites === true } );
@@ -1552,7 +1536,7 @@ async function handleMessage( message, sender ) {
             return { success: true };
 
         case 'goBack':
-            await goBack( tabId );
+            await goBack( tabId ?? sender?.tab?.id );
             return { success: true };
 
         case 'recordActivity':
@@ -1590,12 +1574,11 @@ async function handleMessage( message, sender ) {
 }
 
 // A blocked page counts as the address it stands for.
-async function isStillBlocked( url, tabId ) {
+async function isStillBlocked( url ) {
     const address = isBlockedPage( url ) ? new URL( url ).searchParams.get( 'url' ) : url;
     if ( !address || isInternalUrl( address ) ) return false;
     const [ blockedUrls, earned ] = await Promise.all( [ getBlockedUrls(), readEarnedTime() ] );
-    const isBlocked = findEntriesInForce( address, blockedUrls, earned ).length > 0 || isOutOfEarnedTime( address, earned ) ||
-        await isAskingBeforeSpending( address, tabId, earned );
+    const isBlocked = findEntriesInForce( address, blockedUrls, earned ).length > 0 || isOutOfEarnedTime( address, earned );
     return isBlocked && await isToolOn( BLOCKING_TOOL );
 }
 
@@ -1630,10 +1613,10 @@ async function handleNavigationStart( { frameId, tabId, url } ) {
     try {
         await bypassesReady;
         if ( getGoingBack( tabId ) ) {
-            if ( await isStillBlocked( url, tabId ) ) await goBack( tabId, url );
+            if ( await isStillBlocked( url ) ) await goBack( tabId, url );
             return;
         }
-        if ( isInternalUrl( url ) || !await isStillBlocked( url, tabId ) ) return;
+        if ( isInternalUrl( url ) || !await isStillBlocked( url ) ) return;
 
         const tab = await chrome.tabs.get( tabId );
         // From the blocked page this is often the Back button. Stopping it here would leave the tab stuck on
@@ -1653,7 +1636,7 @@ async function handleNavigation( { frameId, tabId, url } ) {
     try {
         await bypassesReady;
         await followSpendSession( tabId, url );
-        if ( !await isStillBlocked( url, tabId ) ) {
+        if ( !await isStillBlocked( url ) ) {
             tabsGoingBack.delete( tabId );
             return;
         }

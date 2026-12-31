@@ -348,14 +348,160 @@ main {
     padding: var(--s4);
 }
 
-.editor h3:focus {
-    outline: none;
+.editor {
+    gap: var(--s4);
 }
 
-.site-fields {
+.editor-top {
+    display: flex;
+    gap: var(--s2);
+    align-items: center;
+}
+
+.editor-top .field {
+    flex: 1;
+    min-width: 0;
+}
+
+/* Earn on the left, Spend on the right, and the rate on the arrow between them. */
+.group-flow {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    grid-template-columns: minmax(0, 1fr) 96px minmax(0, 1fr);
     gap: var(--s3);
+    align-items: start;
+}
+
+.role-tag {
+    padding: 0;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+}
+
+.site-list.earn .role-tag {
+    color: var(--good);
+}
+
+.site-list.spend .role-tag {
+    color: var(--accent-text);
+}
+
+.flow-rate {
+    display: grid;
+    justify-items: center;
+    gap: var(--s2);
+    padding-top: 22px;
+    text-align: center;
+}
+
+.flow-arrow {
+    color: var(--text-2);
+    font-size: 24px;
+    line-height: 1;
+}
+
+.rate-pill {
+    padding: 4px 12px;
+    border-radius: 999px;
+    background: var(--sunken);
+    font-size: 13px;
+}
+
+.rate-pill b {
+    font-weight: inherit;
+}
+
+.rate-entry {
+    display: flex;
+    align-items: center;
+    gap: var(--s1);
+}
+
+.btn.link {
+    min-height: 24px;
+    padding: 0 var(--s1);
+    color: var(--accent-text);
+}
+
+.btn.danger {
+    color: var(--danger);
+}
+
+.add-site.btn {
+    justify-content: flex-start;
+    gap: var(--s1);
+    border-style: dashed;
+    background: none;
+    color: var(--text-2);
+    font-weight: 400;
+}
+
+.editor-foot {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s2) var(--s3);
+    align-items: center;
+}
+
+.editor-foot .more {
+    margin-right: auto;
+}
+
+.editor-foot .more[open] {
+    flex-basis: 100%;
+}
+
+.save-status {
+    display: inline-flex;
+    gap: var(--s1);
+    align-items: center;
+}
+
+.save-status .icon {
+    width: 14px;
+    height: 14px;
+    color: var(--good);
+}
+
+.row-open {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: var(--s3);
+    min-width: 0;
+    margin: -10px calc(-1 * var(--s4));
+    padding: 10px var(--s4);
+    border: 0;
+    border-radius: inherit;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.row-open > :first-child {
+    flex: 1;
+    min-width: 0;
+}
+
+.row-open:hover,
+.row-open[aria-expanded="true"] {
+    background: var(--sunken);
+}
+
+.row-open:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+}
+
+.rows > li:has(.row-open) {
+    gap: 0;
+}
+
+.rows > li:has(.row-open) > .btn {
+    margin-left: var(--s3);
 }
 
 .inline-field {
@@ -397,7 +543,7 @@ main {
 }
 
 .site-list > .btn {
-    justify-self: start;
+    justify-self: stretch;
 }
 
 .field.number,
@@ -410,10 +556,6 @@ main {
 
 .field.rate {
     width: 64px;
-}
-
-.rate-field .btn {
-    min-height: 28px;
 }
 
 .more summary {
@@ -678,6 +820,21 @@ main {
 
     main {
         padding: var(--s5) var(--s4);
+    }
+
+    .group-flow {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .flow-rate {
+        grid-auto-flow: column;
+        justify-content: start;
+        align-items: center;
+        padding-top: 0;
+    }
+
+    .flow-arrow {
+        rotate: 90deg;
     }
 
     .formline,

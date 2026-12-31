@@ -128,7 +128,7 @@ The 10 seconds after blocking from the popup in which Undo removes the new Block
 
 ### Earned Time Group
 
-A set of Earn Sites and Spend Sites with a rate (kept as whole minutes on Earn Sites for minutes on Spend Sites, shown and entered as minutes to spend per minute earned, such as `1 : 0.5`), an expiry in days and a cap. Groups are kept in Chrome sync storage under `earnedTimeGroups`. The names the person sees, such as "Earn sites", are in `LABELS` in `src/utils/earned-time.js`. Editing a group so that more time can be spent, deleting one that has Spend Sites, or moving a site off the block list into one is Weakening a Block.
+A set of Earn Sites and Spend Sites with a rate (kept as whole minutes on Earn Sites for minutes on Spend Sites, shown and entered as minutes to spend per minute earned, such as `1 : 0.5`), an expiry in days and a cap. Groups are kept in Chrome sync storage under `earnedTimeGroups`. The names the person sees, such as "Earn sites", are in `LABELS` in `src/utils/earned-time.js`. In settings, clicking a group's row opens its editor below the list: Earn Sites and Spend Sites side by side with the rate between them. Valid changes save by themselves 600 ms after typing stops or when a field is left; a new group is kept only once it has a name, an Earn Site and a Spend Site, and one left empty is dropped on Close. Editing a group so that more time can be spent, deleting one that has Spend Sites, or moving a site off the block list into one is Weakening a Block.
 
 ### Earn Site
 
@@ -140,7 +140,7 @@ A site rule whose active time, by the same rule as an Earn Site, uses up the Bal
 
 ### Spend Session
 
-Opening a Spend Site with time left first shows the Blocked Page asking whether to spend it, with the time left per group. Nothing is spent until Continue (or a Loan), and that tab may then move between Spend Sites without asking again. Leaving Spend Sites in that tab ends the session, so coming back asks again. Sessions are kept per tab in Chrome session storage under `earnedTimeSpendTabs`.
+Opening a Spend Site with time left first covers the page with the Spend Question: a card over the blurred page, in a closed shadow root that is put back if the page removes it, with the time left per group. The page hears no keys, Escape does nothing, focus stays on Go back and Continue, and its videos and sounds stay paused. Nothing is spent until Continue (or a Loan), and that tab may then move between Spend Sites without asking again. Go back goes back in the tab, or leaves it. At zero the Blocked Page takes over instead. Leaving Spend Sites in that tab ends the session, so coming back asks again. Sessions are kept per tab in Chrome session storage under `earnedTimeSpendTabs`.
 
 ### Earned Time Indicator
 

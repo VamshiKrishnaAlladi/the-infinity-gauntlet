@@ -16,6 +16,9 @@ const earnedTime = globalThis.InfinityGauntletEarnedTime;
 const { LABELS, GROUPS_KEY, BLOCK_LIST_KEY, LIMITS } = earnedTime;
 const EDIT_PREFIX = 'group-edit:';
 const DELETE_PREFIX = 'group-delete:';
+// Saving waits this long after the last keystroke.
+const SAVE_DELAY_MS = 600;
+const SAVED_SHOWN_MS = 2000;
 const NUMBER_FIELDS = [
     { name: 'expiryDays', unit: 'days', label: 'Earned time expires after', after: 'days' },
     { name: 'capMinutes', unit: 'minutes', label: 'Balance holds at most', after: 'min' }
@@ -79,11 +82,11 @@ function createRowProblem( id ) {
 function createSiteList( { role, label, singular, placeholder } ) {
     const rows = createElement( 'div', { className: 'site-rows' } );
     const add = createButton( {
-        ariaLabel: `Add ${singular}`, children: [ createIcon( 'plus' ) ], onClick: () => addRow( '' ).input.focus()
+        ariaLabel: `Add ${singular}`, children: [ createIcon( 'plus' ), 'Add site' ], onClick: () => addRow( '' ).input.focus()
     } );
-    add.classList.add( 'quiet', 'icon-only' );
-    const element = createElement( 'fieldset', { className: 'site-list', children: [
-        createElement( 'legend', { className: 'lbl', children: [ label ] } ), rows, add
+    add.classList.add( 'add-site' );
+    const element = createElement( 'fieldset', { className: `site-list ${role}`, children: [
+        createElement( 'legend', { className: 'role-tag', children: [ label ] } ), rows, add
     ] } );
     const entries = new Map();
     let count = 0;
@@ -151,7 +154,15 @@ function createSiteList( { role, label, singular, placeholder } ) {
         for ( const { problem } of entries.values() ) problem.clear();
     }
 
-    return { element, set, read, findInput, showProblem, clearProblems, has: input => element.contains( input ) };
+    function readAll() {
+        return [ ...entries.values() ].map( ( { input } ) => input.value.trim() ).filter( Boolean );
+    }
+
+    return {
+        element, set, read, readAll, findInput, showProblem, clearProblems,
+        isEmpty: () => readAll().length === 0,
+        has: input => element.contains( input )
+    };
 }
 
 function createNumberInput( { name, label } ) {
@@ -176,6 +187,7 @@ function createInlineField( { id, label, input, after } ) {
 function createRateField() {
     const [ lowest, highest ] = earnedTime.RATE_FACTOR_LIMITS;
     const shown = createElement( 'b', { className: 'num' } );
+    const pill = createElement( 'span', { className: 'rate-pill num', children: [ '1 : ', shown ] } );
     const input = createElement( 'input', {
         className: 'field rate',
         attributes: {
@@ -183,19 +195,20 @@ function createRateField() {
             'aria-label': 'Minutes to spend per minute earned', 'aria-describedby': 'group-rate-hint group-problem'
         }
     } );
+    const entry = createElement( 'span', { className: 'rate-entry num', children: [ '1 : ', input ] } );
     const hint = createElement( 'span', { className: 'small muted', attributes: { id: 'group-rate-hint' }, children: [ 'min to spend per min earned' ] } );
     const change = createButton( { label: 'Change', variant: 'quiet', ariaLabel: 'Change rate', onClick: () => edit() } );
-    const element = createElement( 'div', { className: 'inline-field rate-field', children: [
-        createElement( 'span', { className: 'small muted', children: [ 'Rate' ] } ),
-        createElement( 'span', { className: 'num', children: [ '1 :' ] } ),
-        shown, input, hint, change
+    change.classList.add( 'link' );
+    const element = createElement( 'div', { className: 'flow-rate', attributes: { role: 'group', 'aria-label': 'Rate' }, children: [
+        createElement( 'span', { className: 'flow-arrow', attributes: { 'aria-hidden': 'true' }, children: [ '\u2192' ] } ),
+        pill, entry, hint, change
     ] } );
     let saved = null;
 
     function show( isEditing ) {
-        shown.hidden = isEditing;
+        pill.hidden = isEditing;
         change.hidden = isEditing;
-        input.hidden = !isEditing;
+        entry.hidden = !isEditing;
         hint.hidden = !isEditing;
     }
 
@@ -214,55 +227,76 @@ function createRateField() {
 
     // An untouched rate keeps its exact minutes, so a group saved with another ratio doesn't change.
     function read() {
-        if ( input.hidden || input.value.trim() === shown.textContent ) return { rate: saved };
+        if ( entry.hidden || input.value.trim() === shown.textContent ) return { rate: saved };
         const rate = earnedTime.parseRateFactor( input.value );
         return rate ? { rate } : { input, text: `Enter a number from ${lowest} to ${highest}, such as 0.5.` };
     }
 
-    return { element, input, set, read, edit };
+    return { element, input, set, read };
 }
 
-function createEditor( { onSave, onCancel } ) {
+function describeLimits( values ) {
+    return `Expires after ${countOf( values.expiryDays, 'day', 'days' )} \u00b7 Holds ${earnedTime.formatMinutes( values.capMinutes )}`;
+}
+
+function formatWait( seconds ) {
+    return earnedTime.formatBalance( seconds * 1000 );
+}
+
+// Changes save by themselves once typing stops or a field is left. A new group is a draft until it has a name,
+// an Earn site and a Spend site.
+function createEditor( { onSave, onDelete, onClose, getWaitSeconds } ) {
     const problem = createProblemLine( 'group-problem' );
     const prompt = createChoicePrompt( 'Sites on the block list' );
-    const name = createField( { id: 'group-name', label: 'Group name', attributes: { autocomplete: 'off', maxlength: '60' } } );
+    const name = createElement( 'input', {
+        className: 'field group-name',
+        attributes: { id: 'group-name', autocomplete: 'off', maxlength: '60', placeholder: 'Group name', 'aria-label': 'Group name' }
+    } );
+    const close = createButton( { label: 'Close', variant: 'quiet', onClick: () => closeEditor() } );
     const siteLists = {
         earn: createSiteList( { role: 'earn', label: LABELS.earnSites, singular: LABELS.earnSite, placeholder: 'linkedin.com/learning' } ),
         spend: createSiteList( { role: 'spend', label: LABELS.spendSites, singular: LABELS.spendSite, placeholder: 'youtube.com' } )
     };
     const rate = createRateField();
     const numbers = Object.fromEntries( NUMBER_FIELDS.map( ( { name: field, label } ) => [ field, createNumberInput( { name: field, label } ) ] ) );
+    const limits = createElement( 'summary', { className: 'small muted' } );
     const more = createElement( 'details', { className: 'more', children: [
-        createElement( 'summary', { className: 'small muted', children: [ 'More' ] } ),
+        limits,
         ...NUMBER_FIELDS.map( ( { name: field, label, after } ) => createInlineField( {
             id: `group-${field}`, label, input: numbers[ field ], after
         } ) )
     ] } );
-    const heading = createElement( 'h3', { attributes: { tabindex: '-1' } } );
-    const save = createElement( 'button', { className: 'btn primary', attributes: { type: 'submit' }, children: [ 'Save group' ] } );
+    const status = createElement( 'span', { className: 'save-status small muted', attributes: { role: 'status' } } );
+    const remove = createButton( { label: 'Delete group', variant: 'quiet', onClick: () => onDelete( editing.id ) } );
+    remove.classList.add( 'danger' );
     const form = createElement( 'form', {
         className: 'box editor',
         attributes: { novalidate: '', 'aria-label': 'Group' },
         children: [
-            heading,
-            name.element,
-            createElement( 'div', { className: 'site-fields', children: [ siteLists.earn.element, siteLists.spend.element ] } ),
-            rate.element,
-            more,
+            createElement( 'div', { className: 'editor-top', children: [ name, close ] } ),
+            createElement( 'div', { className: 'group-flow', children: [ siteLists.earn.element, rate.element, siteLists.spend.element ] } ),
             problem.element,
             prompt.element,
-            createElement( 'div', { className: 'actions', children: [
-                save, createButton( { label: 'Cancel', variant: 'quiet', onClick: () => onCancel( editing ) } )
-            ] } )
+            createElement( 'div', { className: 'editor-foot', children: [ more, status, remove ] } )
         ]
     } );
     form.hidden = true;
     let editing = null;
+    let timer = null;
+    let saving = Promise.resolve();
+    let lastSent = null;
+    let savedUntil = 0;
+    let wasWaiting = false;
+    let draft = null;
+
+    function nameEditor( groupName ) {
+        form.setAttribute( 'aria-label', groupName ? `Edit ${groupName}` : 'New group' );
+        remove.setAttribute( 'aria-label', groupName ? `Delete ${groupName}` : 'Delete group' );
+    }
 
     function markInvalid( input ) {
         for ( const field of form.querySelectorAll( '.field' ) ) field.setAttribute( 'aria-invalid', String( field === input ) );
         if ( input && more.contains( input ) ) more.open = true;
-        input?.focus();
     }
 
     function showProblem( input, text ) {
@@ -300,25 +334,100 @@ function createEditor( { onSave, onCancel } ) {
         if ( !spend.sites ) return spend;
         const { values, ...numberProblem } = readNumbers();
         if ( !values ) return numberProblem;
+        const isComplete = name.value.trim() && ( editing.saved || ( earn.sites.length > 0 && spend.sites.length > 0 ) );
+        if ( !isComplete ) return { isIncomplete: true };
         return { group: earnedTime.normalizeGroup( {
-            id: editing.id, name: name.input.value, earnSites: earn.sites, spendSites: spend.sites, ...values
+            id: editing.id, name: name.value, earnSites: earn.sites, spendSites: spend.sites, ...values
         } ) };
     }
 
-    form.addEventListener( 'submit', async event => {
-        event.preventDefault();
-        const draft = readDraft();
-        if ( !draft.group ) {
-            showProblem( draft.input, draft.text );
+    function isEmpty() {
+        return !name.value.trim() && siteLists.earn.isEmpty() && siteLists.spend.isEmpty();
+    }
+
+    function showStatus() {
+        if ( !editing ) return;
+        const seconds = getWaitSeconds( editing.id );
+        if ( wasWaiting && !seconds ) savedUntil = Date.now() + SAVED_SHOWN_MS;
+        wasWaiting = Boolean( seconds );
+        if ( seconds ) status.replaceChildren( `Applies in ${formatWait( seconds )}` );
+        else if ( Date.now() < savedUntil ) status.replaceChildren( createIcon( 'check' ), 'Saved' );
+        else status.replaceChildren();
+    }
+
+    function flashSaved() {
+        savedUntil = Date.now() + SAVED_SHOWN_MS;
+        showStatus();
+        setTimeout( showStatus, SAVED_SHOWN_MS + 50 );
+    }
+
+    function showResult( result ) {
+        if ( !result || !editing ) return;
+        if ( result.text ) {
+            lastSent = null;
+            showFailure( result );
             return;
         }
-        prompt.hide();
-        showFailure( await onSave( draft.group, editing.previous ) );
+        if ( result.group ) {
+            if ( !result.isWaiting ) editing.saved = result.group;
+            else if ( !editing.saved ) editing.isWaitingNew = true;
+            remove.hidden = !editing.saved;
+            nameEditor( result.group.name );
+            syncSites( result.group );
+        }
+        if ( result.isWaiting ) showStatus();
+        else if ( result.group ) flashSaved();
+    }
+
+    // Sites kept on the block list leave the editor too, so they aren't asked about again.
+    function syncSites( group ) {
+        for ( const role of [ 'earn', 'spend' ] ) {
+            const shownSites = siteLists[ role ].read().sites || [];
+            if ( shownSites.some( entry => !group[ `${role}Sites` ].includes( entry ) ) ) siteLists[ role ].set( group[ `${role}Sites` ] );
+        }
+    }
+
+    function save() {
+        clearTimeout( timer );
+        timer = null;
+        saving = saving.then( async () => {
+            if ( !editing || !prompt.element.hidden ) return;
+            const result = readDraft();
+            if ( result.input ) {
+                showProblem( result.input, result.text );
+                return;
+            }
+            if ( !result.group ) return;
+            const sent = JSON.stringify( result.group );
+            if ( sent === lastSent ) return;
+            lastSent = sent;
+            showResult( await onSave( result.group, editing.saved ) );
+        } ).catch( error => {
+            lastSent = null;
+            console.error( 'Main page: Error saving an earned time group:', error );
+            problem.show( 'Couldn\u2019t save it. Try again.' );
+        } );
+        return saving;
+    }
+
+    form.addEventListener( 'submit', event => {
+        event.preventDefault();
+        save();
     } );
-    form.addEventListener( 'input', () => {
+    form.addEventListener( 'input', event => {
         clearProblems();
         prompt.hide();
+        if ( NUMBER_FIELDS.some( ( { name: field } ) => numbers[ field ] === event.target ) ) limits.textContent = describeLimits( readLimits() );
+        clearTimeout( timer );
+        timer = setTimeout( save, SAVE_DELAY_MS );
     } );
+    form.addEventListener( 'focusout', event => {
+        if ( event.target.matches?.( 'input' ) ) save();
+    } );
+
+    function readLimits() {
+        return Object.fromEntries( NUMBER_FIELDS.map( ( { name: field } ) => [ field, Number( numbers[ field ].value ) || 0 ] ) );
+    }
 
     function showFailure( failure ) {
         if ( !failure ) return;
@@ -330,29 +439,71 @@ function createEditor( { onSave, onCancel } ) {
         }
     }
 
-    function open( group ) {
-        const values = group || { ...earnedTime.DEFAULTS, name: '', earnSites: [], spendSites: [] };
-        editing = { id: group?.id || createGroupId(), previous: group || null };
-        heading.textContent = group ? `Edit ${group.name}` : 'New group';
-        name.input.value = values.name;
+    function fill( values ) {
+        name.value = values.name;
         siteLists.earn.set( values.earnSites );
         siteLists.spend.set( values.spendSites );
         rate.set( values );
         for ( const { name: field } of NUMBER_FIELDS ) numbers[ field ].value = String( values[ field ] );
+        limits.textContent = describeLimits( values );
+    }
+
+    // `isSaved` is false for a new group that is still waiting to be added.
+    function open( group, { isSaved = Boolean( group ), isFocused = true } = {} ) {
+        if ( editing && !editing.saved && !editing.isWaitingNew && editing.id !== group?.id ) keepDraft();
+        const values = group || draft?.values || { ...earnedTime.DEFAULTS, name: '', earnSites: [], spendSites: [] };
+        editing = { id: group?.id || draft?.id || createGroupId(), saved: isSaved ? group : null, isWaitingNew: Boolean( group ) && !isSaved };
+        draft = group ? draft : null;
+        nameEditor( group?.name );
+        fill( values );
         more.open = false;
+        remove.hidden = !isSaved;
+        lastSent = group ? JSON.stringify( earnedTime.normalizeGroup( group ) ) : null;
+        savedUntil = 0;
+        wasWaiting = false;
         clearProblems();
         prompt.hide();
         form.hidden = false;
-        name.input.focus();
+        showStatus();
+        if ( isFocused ) name.focus();
     }
 
-    function close() {
+    // A new group that isn't complete yet comes back with New group, unless it was left empty.
+    function keepDraft() {
+        draft = isEmpty() ? null : {
+            id: editing.id,
+            values: {
+                ...earnedTime.DEFAULTS, ...readLimits(), ...rate.read().rate,
+                name: name.value, earnSites: siteLists.earn.readAll(), spendSites: siteLists.spend.readAll()
+            }
+        };
+    }
+
+    // `isSaving` is false when the group is being deleted.
+    async function closeEditor( { isSaving = true } = {} ) {
+        if ( isSaving ) await save();
+        const closing = editing;
+        if ( !closing ) return;
+        if ( isSaving && !closing.saved && !closing.isWaitingNew ) keepDraft();
+        clearTimeout( timer );
+        timer = null;
         form.hidden = true;
         editing = null;
+        onClose( closing.id );
+    }
+
+    // A new group that waited is saved once its change applies.
+    function noteGroups( groups ) {
+        const saved = editing && groups.find( group => group.id === editing.id );
+        if ( !saved || editing.saved ) return;
+        editing.saved = saved;
+        editing.isWaitingNew = false;
+        remove.hidden = false;
     }
 
     return {
-        element: form, open, close, showFailure, ask: prompt.ask, isOpen: () => !form.hidden, getEditingId: () => editing?.id
+        element: form, open, close: closeEditor, save, showResult, showStatus, noteGroups, ask: prompt.ask,
+        getEditingId: () => editing?.id
     };
 }
 
@@ -396,18 +547,17 @@ export function createEarnedTimeSection( { signal, announce } ) {
                 }, `Couldn\u2019t save ${group.name}.` )
             } );
             announce( `Changes to ${group.name} apply in ${WEAKENING_SECONDS} seconds.` );
-        } else {
-            let failure = null;
-            const isSaved = await listProblem.guard( async () => { failure = await applyGroup( group, [] ); }, 'Couldn\u2019t save it.' );
-            if ( failure ) return failure;
-            if ( !isSaved ) return { text: 'Couldn\u2019t save it. Try again.' };
-            cancelSlowChange( `${EDIT_PREFIX}${group.id}` );
-            announce( previous ? `${group.name} saved.` : `${group.name} added.` );
+            await refresh();
+            return { group, isWaiting: true };
         }
-        editor.close();
-        focusAfterLoad = { key: group.id, name: `Edit ${group.name}` };
+        let failure = null;
+        const isSaved = await listProblem.guard( async () => { failure = await applyGroup( group, [] ); }, 'Couldn\u2019t save it.' );
+        if ( failure ) return failure;
+        if ( !isSaved ) return { text: 'Couldn\u2019t save it. Try again.' };
+        cancelSlowChange( `${EDIT_PREFIX}${group.id}` );
+        announce( previous ? `${group.name} saved.` : `${group.name} added.` );
         await refresh();
-        return null;
+        return { group };
     }
 
     function askAboutBlockList( group, previous, clashes ) {
@@ -430,19 +580,20 @@ export function createEarnedTimeSection( { signal, announce } ) {
             {
                 label: clashes.length === 1 ? `Make it ${article} ${label}` : 'Move them into this group',
                 isPrimary: true,
-                onSelect: () => commitGroup( group, previous, unblock ).then( editor.showFailure )
+                onSelect: () => commitGroup( group, previous, unblock ).then( editor.showResult )
             },
             {
                 label: clashes.length === 1 ? 'Keep it hard-blocked' : 'Keep them hard-blocked',
-                onSelect: () => commitGroup( without, previous, [] ).then( editor.showFailure )
+                onSelect: () => commitGroup( without, previous, [] ).then( editor.showResult )
             }
         ] );
     }
 
-    async function saveGroup( group, previous ) {
-        const others = groups.filter( other => other.id !== group.id );
-        const [ problem ] = earnedTime.findGroupProblems( group, others );
+    // Compared with what is saved, not with a change still waiting, so waiting can't be skipped.
+    async function saveGroup( group ) {
+        const [ problem ] = earnedTime.findGroupProblems( group, groups.filter( other => other.id !== group.id ) );
         if ( problem ) return problem;
+        const previous = ( await readGroups() ).find( other => other.id === group.id ) || null;
         const clashes = earnedTime.findBlockListClashes( group, await readBlockList() );
         if ( clashes.length > 0 ) {
             askAboutBlockList( group, previous, clashes );
@@ -463,9 +614,10 @@ export function createEarnedTimeSection( { signal, announce } ) {
         const balance = earnedTime.formatBalance( balances[ group.id ] || 0 );
         const question = `Delete \u201c${group.name}\u201d? Its ${LABELS.balance.toLowerCase()} of ${balance} will be discarded.`;
         if ( !window.confirm( question ) ) return;
-        if ( editor.getEditingId() === group.id ) editor.close();
+        if ( editor.getEditingId() === group.id ) editor.close( { isSaving: false } );
         // Without Spend sites, deleting a group can't open anything, so it needn't wait.
         if ( group.spendSites.length === 0 ) {
+            focusAfterLoad = { key: null };
             deleteGroup( group ).then( refresh );
             return;
         }
@@ -493,9 +645,42 @@ export function createEarnedTimeSection( { signal, announce } ) {
             onClick() {
                 focusAfterLoad = { key: group.id, name: `Edit ${group.name}` };
                 cancelSlowChange( changeId );
+                if ( editor.getEditingId() === group.id && changeId.startsWith( EDIT_PREFIX ) ) {
+                    const saved = groups.find( other => other.id === group.id );
+                    if ( saved ) editor.open( saved, { isFocused: false } );
+                    else editor.close( { isSaving: false } );
+                }
             }
         } );
-        return createRow( group.id, [ createSiteText( group.name, [ text, count, ' s' ] ), createBalance( group ), keep ] );
+        return createRow( group.id, [ createOpenButton( group, createSiteText( group.name, [ text, count, ' s' ] ) ), keep ] );
+    }
+
+    // The whole row opens the group's editor, showing a change that is still waiting.
+    function createOpenButton( group, text ) {
+        const isOpen = editor.getEditingId() === group.id;
+        const button = createElement( 'button', {
+            className: 'row-open',
+            attributes: { type: 'button', 'aria-label': `Edit ${group.name}`, 'aria-expanded': String( isOpen ) },
+            children: [ text, createBalance( group ) ]
+        } );
+        button.addEventListener( 'click', () => {
+            if ( editor.getEditingId() === group.id ) {
+                editor.close();
+                return;
+            }
+            const waiting = getSlowChange( `${EDIT_PREFIX}${group.id}` );
+            const isSaved = groups.some( other => other.id === group.id );
+            editor.open( waiting ? JSON.parse( waiting.value ).group : group, { isSaved } );
+            refreshExpanded();
+            editor.element.scrollIntoView?.( { block: 'nearest' } );
+        } );
+        return button;
+    }
+
+    function refreshExpanded() {
+        for ( const button of list.querySelectorAll( '.row-open' ) ) {
+            button.setAttribute( 'aria-expanded', String( button.closest( 'li' ).dataset.key === editor.getEditingId() ) );
+        }
     }
 
     // A new group that waits isn't saved yet, so its row comes from the change itself.
@@ -516,12 +701,7 @@ export function createEarnedTimeSection( { signal, announce } ) {
         if ( getSlowChange( `${EDIT_PREFIX}${group.id}` ) ) {
             return createPendingRow( group, `${EDIT_PREFIX}${group.id}`, 'Changes apply in ', 'Keep as it is' );
         }
-        const edit = createButton( { label: 'Edit', ariaLabel: `Edit ${group.name}`, onClick: () => editor.open( group ) } );
-        const remove = createButton( {
-            ariaLabel: `Delete ${group.name}`, children: [ createIcon( 'trash' ) ], onClick: () => askToDelete( group )
-        } );
-        remove.classList.add( 'quiet', 'icon-only' );
-        return createRow( group.id, [ createSiteText( group.name, describeGroup( group ) ), createBalance( group ), edit, remove ] );
+        return createRow( group.id, [ createOpenButton( group, createSiteText( group.name, describeGroup( group ) ) ) ] );
     }
 
     function moveFocus() {
@@ -546,6 +726,7 @@ export function createEarnedTimeSection( { signal, announce } ) {
         replaceRows( list, rows.length > 0 ? rows : [ createEmptyRow(
             'No groups yet.'
         ) ] );
+        editor.noteGroups( groups );
         if ( focusAfterLoad ) moveFocus();
     }
 
@@ -559,16 +740,29 @@ export function createEarnedTimeSection( { signal, announce } ) {
         const isSame = pending.length === counts.size && pending.every( id => counts.has( id ) );
         if ( !isSame ) refresh();
         else for ( const [ id, count ] of counts ) count.textContent = getSlowChange( id ).remaining;
+        editor.showStatus();
     }
 
-    const newGroup = createButton( { label: 'New group', onClick: () => editor.open( null ) } );
+    const newGroup = createButton( {
+        label: 'New group',
+        onClick() {
+            editor.open( null );
+            refreshExpanded();
+        }
+    } );
     const editor = createEditor( {
         onSave: saveGroup,
-        onCancel( editing ) {
-            editor.close();
-            const row = editing?.previous && [ ...list.children ].find( ( { dataset } ) => dataset.key === editing.id );
-            ( row?.querySelector( 'button' ) || newGroup ).focus();
-        }
+        onDelete( id ) {
+            const group = groups.find( other => other.id === id );
+            if ( group ) askToDelete( group );
+        },
+        onClose( id ) {
+            refreshExpanded();
+            const row = [ ...list.children ].find( ( { dataset } ) => dataset.key === id );
+            const target = row?.querySelector( '.row-open' ) || newGroup;
+            if ( editor.element.contains( document.activeElement ) || document.activeElement === document.body ) target.focus();
+        },
+        getWaitSeconds: id => getSlowChange( `${EDIT_PREFIX}${id}` )?.remaining
     } );
     const resetBadge = createButton( {
         label: 'Reset position',

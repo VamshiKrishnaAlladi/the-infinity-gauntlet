@@ -14,6 +14,13 @@
     const IDLE_AFTER_MS = 60 * 1000;
     const INPUT_EVENTS = [ 'pointerdown', 'pointermove', 'keydown', 'wheel', 'scroll', 'touchstart' ];
     const INDICATOR_ID = 'infinity-gauntlet-earned-time';
+    const QUESTION_ID = 'infinity-gauntlet-spend-question';
+    const ICON_PATH = 'assets/icons/gauntlet-192.png';
+    // Inline and important, so the page's own styles can't hide or shrink the question.
+    const QUESTION_HOST_STYLE = [
+        'all: initial', 'position: fixed', 'inset: 0', 'z-index: 2147483647', 'display: block', 'visibility: visible',
+        'opacity: 1', 'pointer-events: auto', 'transform: none', 'filter: none', 'clip-path: none'
+    ].map( rule => `${rule} !important` ).join( '; ' );
     const COLLAPSED_KEY = 'earnedTimeIndicatorCollapsed';
     const POSITIONS_KEY = earnedTime.INDICATOR_POSITIONS_KEY;
     const EDGE_PX = 12;
@@ -93,6 +100,161 @@
         [data-collapsed="true"] { padding: 5px 10px; }
         [data-collapsed="true"] .label { display: none; }
         .announce { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }`;
+
+    const QUESTION_STYLE = `
+        .scrim { position: fixed; inset: 0; display: grid; place-items: center; padding: 16px; box-sizing: border-box;
+            background: rgb(10 11 14 / .5); backdrop-filter: blur(8px) brightness(.7); -webkit-backdrop-filter: blur(8px) brightness(.7);
+            font: 14px/20px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #eceef2; }
+        .card { box-sizing: border-box; width: min(380px, 100%); display: grid; gap: 16px; padding: 24px; border: 1px solid #323743;
+            border-radius: 14px; background: #1c1f26; box-shadow: 0 20px 60px rgb(0 0 0 / .6); outline: none; }
+        .head { display: flex; align-items: center; gap: 12px; }
+        .head img { width: 40px; height: 40px; flex: none; }
+        h2 { margin: 0; font-size: 17px; line-height: 22px; font-weight: 650; overflow-wrap: anywhere; }
+        .muted { color: #aab1be; font-size: 13px; line-height: 18px; }
+        .time { margin: 0; font-size: 40px; line-height: 44px; font-weight: 650; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+        ul { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+        li { display: flex; justify-content: space-between; gap: 12px; color: #aab1be; font-size: 13px; line-height: 18px; }
+        .problem { margin: 0; color: #ff9389; font-size: 13px; line-height: 18px; }
+        [hidden] { display: none !important; }
+        li b { color: #eceef2; font-weight: 600; font-variant-numeric: tabular-nums; }
+        .actions { display: flex; gap: 8px; }
+        button { flex: 1; min-height: 36px; margin: 0; padding: 0 14px; border: 1px solid transparent; border-radius: 6px;
+            background: transparent; color: #eceef2; font: 600 14px/20px inherit; font-family: inherit; cursor: pointer; }
+        button:hover { background: #272b34; }
+        button.primary { border-color: #e9b949; background: #e9b949; color: #1d1605; }
+        button.primary:hover { filter: brightness(1.06); }
+        button:focus-visible { outline: 2px solid #8ab4ff; outline-offset: 2px; }`;
+
+    function createPart( doc, tag, { className, text, children = [] } = {} ) {
+        const element = doc.createElement( tag );
+        if ( className ) element.className = className;
+        if ( text !== undefined ) element.textContent = text;
+        element.append( ...children );
+        return element;
+    }
+
+    // Asks before a Spend site uses earned time, over the page itself. Pages can't reach into it, remove it
+    // for good or move focus out of it; nothing is spent and media stays paused until Continue.
+    function createSpendQuestion( doc, { site, iconUrl, onContinue, onLeave } ) {
+        const view = doc.defaultView;
+        const host = doc.createElement( 'div' );
+        host.id = QUESTION_ID;
+        const shadow = host.attachShadow( { mode: 'closed' } );
+        const style = createPart( doc, 'style', { text: QUESTION_STYLE } );
+        const icon = doc.createElement( 'img' );
+        icon.alt = '';
+        if ( iconUrl ) icon.src = iconUrl;
+        const heading = createPart( doc, 'h2', { text: site } );
+        heading.id = 'question-heading';
+        const time = createPart( doc, 'p', { className: 'time' } );
+        const shares = createPart( doc, 'ul' );
+        const problem = createPart( doc, 'p', { className: 'problem' } );
+        problem.setAttribute( 'role', 'alert' );
+        problem.hidden = true;
+        const leave = createPart( doc, 'button', { text: 'Go back' } );
+        const proceed = createPart( doc, 'button', { className: 'primary', text: 'Continue' } );
+        for ( const button of [ leave, proceed ] ) button.type = 'button';
+        const card = createPart( doc, 'div', { className: 'card', children: [
+            createPart( doc, 'div', { className: 'head', children: [
+                icon, createPart( doc, 'div', { children: [ heading, createPart( doc, 'div', { className: 'muted', text: 'uses earned time' } ) ] } )
+            ] } ),
+            createPart( doc, 'div', { children: [ time, createPart( doc, 'div', { className: 'muted', text: 'left to spend' } ) ] } ),
+            shares,
+            problem,
+            createPart( doc, 'div', { className: 'actions', children: [ leave, proceed ] } )
+        ] } );
+        card.setAttribute( 'role', 'dialog' );
+        card.setAttribute( 'aria-modal', 'true' );
+        card.setAttribute( 'aria-labelledby', heading.id );
+        card.tabIndex = -1;
+        shadow.append( style, createPart( doc, 'div', { className: 'scrim', children: [ card ] } ) );
+        const buttons = [ leave, proceed ];
+        let isBusy = false;
+
+        function attach() {
+            if ( host.getAttribute( 'style' ) !== QUESTION_HOST_STYLE ) host.setAttribute( 'style', QUESTION_HOST_STYLE );
+            for ( const name of [ ...host.getAttributeNames() ] ) {
+                if ( name !== 'id' && name !== 'style' ) host.removeAttribute( name );
+            }
+            if ( host.isConnected ) return;
+            doc.documentElement.append( host );
+            focusInside();
+        }
+
+        const watcher = new view.MutationObserver( attach );
+
+        function focusInside() {
+            if ( !buttons.includes( shadow.activeElement ) ) proceed.focus();
+        }
+
+        async function choose( action ) {
+            if ( isBusy ) return;
+            isBusy = true;
+            problem.hidden = true;
+            for ( const button of buttons ) button.disabled = true;
+            try {
+                await action();
+            } catch ( error ) {
+                console.error( 'Infinity Gauntlet: Could not answer the earned time question:', error );
+                problem.textContent = 'That didn\u2019t work. Try again.';
+                problem.hidden = false;
+            } finally {
+                isBusy = false;
+                for ( const button of buttons ) button.disabled = false;
+            }
+        }
+
+        leave.addEventListener( 'click', () => choose( onLeave ) );
+        proceed.addEventListener( 'click', () => choose( onContinue ) );
+        card.addEventListener( 'keydown', event => {
+            if ( event.key !== 'Tab' ) return;
+            event.preventDefault();
+            const index = buttons.indexOf( shadow.activeElement );
+            buttons[ ( index + ( event.shiftKey ? -1 : 1 ) + buttons.length ) % buttons.length ].focus();
+        } );
+        // The page hears no keys, scrolling or focus while the question is open, and Escape does nothing.
+        const stopKey = event => {
+            if ( event.target === host && event.key !== 'Escape' ) return;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            if ( event.target !== host ) proceed.focus();
+        };
+        const keepFocus = event => {
+            if ( event.target !== host ) proceed.focus();
+        };
+        const stopScroll = event => event.preventDefault();
+        for ( const type of [ 'keydown', 'keyup', 'keypress' ] ) host.addEventListener( type, event => event.stopPropagation() );
+
+        function render( { remainingMs, groups } ) {
+            time.textContent = earnedTime.formatBalance( remainingMs );
+            shares.replaceChildren( ...( groups.length > 1 ? groups.map( group => createPart( doc, 'li', { children: [
+                createPart( doc, 'span', { text: group.name } ), createPart( doc, 'b', { text: earnedTime.formatBalance( group.balanceMs ) } )
+            ] } ) ) : [] ) );
+            shares.hidden = groups.length < 2;
+        }
+
+        return {
+            show( answer ) {
+                render( answer );
+                if ( host.isConnected ) return;
+                attach();
+                watcher.observe( doc.documentElement, { childList: true } );
+                watcher.observe( host, { attributes: true } );
+                for ( const type of [ 'keydown', 'keyup', 'keypress' ] ) view.addEventListener( type, stopKey, true );
+                view.addEventListener( 'focusin', keepFocus, true );
+                host.addEventListener( 'wheel', stopScroll, { passive: false } );
+                host.addEventListener( 'touchmove', stopScroll, { passive: false } );
+                focusInside();
+            },
+            isShown: () => host.isConnected,
+            remove() {
+                watcher.disconnect();
+                for ( const type of [ 'keydown', 'keyup', 'keypress' ] ) view.removeEventListener( type, stopKey, true );
+                view.removeEventListener( 'focusin', keepFocus, true );
+                host.remove();
+            }
+        };
+    }
 
     function clampShare( value ) {
         return Math.round( Math.min( 1, Math.max( 0, value ) ) * 10000 ) / 10000;
@@ -284,6 +446,10 @@
         let isCollapsed = false;
         let position = null;
         const site = win.location.hostname || win.location.origin;
+        let question = null;
+        let isAsking = false;
+        let reportedHref = null;
+        const pausedMedia = new Set();
 
         const noteInput = () => { lastInputAt = clock(); };
         const flush = () => {
@@ -327,13 +493,67 @@
             page = null;
         }
 
+        function pauseMedia() {
+            for ( const media of win.document.querySelectorAll( 'video, audio' ) ) {
+                if ( media.paused ) continue;
+                media.pause();
+                pausedMedia.add( media );
+            }
+        }
+
+        const holdPlayback = event => {
+            if ( !isAsking || !event.target?.pause ) return;
+            event.target.pause();
+            pausedMedia.add( event.target );
+        };
+
+        function resumeMedia() {
+            for ( const media of pausedMedia ) {
+                media.play?.()?.catch?.( () => { } );
+            }
+            pausedMedia.clear();
+        }
+
+        function getQuestion() {
+            question ||= createSpendQuestion( win.document, {
+                site: site.replace( /^www\./, '' ),
+                iconUrl: chrome.runtime?.getURL?.( ICON_PATH ),
+                async onContinue() {
+                    const answer = await send( { type: 'confirmSpend' } );
+                    if ( !answer?.success ) throw new Error( answer?.error || 'The worker did not confirm' );
+                    stopAsking();
+                    resumeMedia();
+                    await report();
+                },
+                async onLeave() {
+                    await send( { type: 'goBack' } );
+                }
+            } );
+            return question;
+        }
+
+        function ask( answer ) {
+            isAsking = true;
+            hideIndicator();
+            pauseMedia();
+            getQuestion().show( answer );
+        }
+
+        function stopAsking() {
+            isAsking = false;
+            question?.remove();
+        }
+
         function stop() {
             clearInterval( timer );
             timer = null;
             for ( const type of INPUT_EVENTS ) win.removeEventListener( type, noteInput, true );
             win.removeEventListener( 'blur', flush );
             win.document.removeEventListener( 'visibilitychange', flushWhenHidden );
+            win.document.removeEventListener( 'play', holdPlayback, true );
             hideIndicator();
+            stopAsking();
+            resumeMedia();
         }
 
         // What the page shows between reports, counting the seconds the worker hasn't heard about yet.
@@ -360,6 +580,14 @@
         }
 
         function follow( answer ) {
+            if ( answer?.success && answer.isAsking && answer.remainingMs > 0 ) {
+                ask( answer );
+                return;
+            }
+            if ( isAsking ) {
+                stopAsking();
+                resumeMedia();
+            }
             if ( !answer?.success || !answer.role || answer.isAsking ) {
                 hideIndicator();
                 return;
@@ -375,8 +603,9 @@
             miniMs = 0;
             reportedAt = clock();
             hasReported = true;
+            reportedHref = win.location.href;
             try {
-                follow( await send( { type: 'recordActivity', url: win.location.href, activeMs, miniPlayerMs } ) );
+                follow( await send( { type: 'recordActivity', url: reportedHref, activeMs, miniPlayerMs } ) );
             } catch ( error ) {
                 // Reloading or removing the extension cuts this page off for good.
                 if ( !chrome.runtime?.id ) stop();
@@ -396,14 +625,18 @@
                 frontMs = 0;
                 miniMs = 0;
                 hideIndicator();
+                stopAsking();
+                resumeMedia();
                 return null;
             }
+            if ( isAsking ) pauseMedia();
             const activity = getActivity( { win, now, lastInputAt } );
             isCounting = Boolean( activity );
             if ( activity === 'mini' ) miniMs += step;
             if ( activity === 'front' ) frontMs += step;
-            // The first report only reads the balance, so the page can show it at once.
-            if ( !hasReported || frontMs + miniMs > 0 && now - reportedAt >= getReportInterval() ) return report();
+            // The first report on each address only reads the balance, so the page can show it, or ask, at once.
+            const isNewAddress = win.location.href !== reportedHref;
+            if ( !hasReported || isNewAddress || frontMs + miniMs > 0 && now - reportedAt >= getReportInterval() ) return report();
             showPage();
             return null;
         }
@@ -422,7 +655,9 @@
             for ( const type of INPUT_EVENTS ) win.addEventListener( type, noteInput, { capture: true, passive: true } );
             win.addEventListener( 'blur', flush );
             win.document.addEventListener( 'visibilitychange', flushWhenHidden );
+            win.document.addEventListener( 'play', holdPlayback, true );
             timer = setInterval( check, CHECK_INTERVAL_MS );
+            check();
         }
 
         const keys = [ earnedTime.GROUPS_KEY, earnedTime.BLOCK_LIST_KEY, toolState.getToolKey( TOOL_ID ) ];
@@ -463,6 +698,6 @@
     }
 
     if ( typeof module !== 'undefined' && module.exports ) {
-        module.exports = { createTracker, getActivity, describeWarning, describeIndicator, IDLE_AFTER_MS, INDICATOR_ID, POSITIONS_KEY };
+        module.exports = { createTracker, getActivity, describeWarning, describeIndicator, IDLE_AFTER_MS, INDICATOR_ID, QUESTION_ID, POSITIONS_KEY };
     }
 } )();

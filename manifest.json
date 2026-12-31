@@ -90,7 +90,8 @@
     "web_accessible_resources": [
         {
             "resources": [
-                "src/blocked.html"
+                "src/blocked.html",
+                "assets/icons/gauntlet-192.png"
             ],
             "matches": [
                 "<all_urls>"

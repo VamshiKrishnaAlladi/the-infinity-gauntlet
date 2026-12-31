@@ -2,7 +2,7 @@ import '../../utils/site-rules.js';
 import '../../utils/earned-time.js';
 import { createButton, createOpenLink, createSplitButton } from '../../ui/controls.js';
 import { createElement } from '../../ui/elements.js';
-import { createShownTime } from '../../ui/page-parts.js';
+import { createSignedTime } from '../../ui/page-parts.js';
 import { formatClock, startCountdown } from '../../utils/countdown.js';
 import { requestFromWorker } from '../worker-request.js';
 import { describeBlockList, describeStatus } from './entries.js';
@@ -111,18 +111,20 @@ function showAllowance( view, context, { expiresAt, durationMs } ) {
 }
 
 function describeShares( groups ) {
-    return groups.map( group => `${group.name} ${earnedTime.formatShownBalance( earnedTime.getShownMs( group ) )}` ).join( ', ' );
+    return groups.map( group => `${group.name} ${earnedTime.formatSignedBalance( group.balanceMs )}` ).join( ', ' );
 }
 
 function describeEarnedTime( earned ) {
-    const shownMs = earned.shownMs ?? earned.balanceMs;
-    const isOwed = earnedTime.isOwing( shownMs );
+    const { balanceMs } = earned;
+    const isOwing = earnedTime.isOwing( balanceMs );
     if ( earned.role === 'earn' ) {
-        const name = isOwed ? LABELS.owed : LABELS.balance.toLowerCase();
-        return [ `${LABELS.earnSite} for ${earned.groups[ 0 ].name} \u00b7 `, createShownTime( shownMs ), ` ${name}` ];
+        const name = isOwing ? LABELS.owed : LABELS.balance.toLowerCase();
+        return [ `${LABELS.earnSite} for ${earned.groups[ 0 ].name} \u00b7 `, createSignedTime( balanceMs ), ` ${name}` ];
     }
+    const isBorrowed = isOwing && !earned.isOut && earned.groups.some( group => group.loanMs > 0 );
     const shares = earned.groups.length > 1 ? [ ` (${describeShares( earned.groups )})` ] : [];
-    return [ createShownTime( shownMs ), isOwed ? ` ${LABELS.owed}` : ` of ${LABELS.earnedTime} left`, ...shares ];
+    const name = isBorrowed ? LABELS.borrowed : isOwing ? LABELS.owed : `of ${LABELS.earnedTime} left`;
+    return [ createSignedTime( balanceMs, { isBorrowed } ), ` ${name}`, ...shares ];
 }
 
 async function mountPopupRow( view, context ) {

@@ -9,7 +9,7 @@ const FUN = {
 describe( 'Earned time settings', () => {
     let extension;
 
-    async function openBlocking( saved = {}, earned = { balances: { fun: 90000 }, debts: { fun: 300000 } } ) {
+    async function openBlocking( saved = {}, earned = { balances: { fun: 90000 }, loans: { fun: 0 } } ) {
         history.replaceState( null, '', '/#/blocking' );
         extension = createExtension( saved );
         const answer = chrome.runtime.sendMessage.getMockImplementation();
@@ -99,11 +99,18 @@ describe( 'Earned time settings', () => {
         expect( row.textContent ).not.toContain( '5:00' );
     } );
 
-    it( 'should list a group with nothing to spend by what its loan owes, below zero', async () => {
-        await openBlocking( { synced: { earnedTimeGroups: [ FUN ] } }, { balances: { fun: 0 }, debts: { fun: 300000 } } );
+    it( 'should list a group below zero as owed once its loan is closed', async () => {
+        await openBlocking( { synced: { earnedTimeGroups: [ FUN ] } }, { balances: { fun: -300000 }, loans: { fun: 0 } } );
         const row = named( 'Earned time groups' ).children[ 0 ];
         expect( row.querySelector( '.balance' ).textContent ).toBe( '\u22125:00Owed' );
-        expect( row.querySelector( '.num.owed' ).title ).toBe( 'Owed: a loan, paid back first from earned time' );
+        expect( row.querySelector( '.num.owed' ).title ).toMatch( /^Owed: earned time fills this first/ );
+    } );
+
+    it( 'should list a group spending a loan as borrowed', async () => {
+        await openBlocking( { synced: { earnedTimeGroups: [ FUN ] } }, { balances: { fun: -120000 }, loans: { fun: 300000 } } );
+        const row = named( 'Earned time groups' ).children[ 0 ];
+        expect( row.querySelector( '.balance' ).textContent ).toBe( '\u22122:00Borrowed' );
+        expect( row.querySelector( '.num.borrowed' ) ).not.toBeNull();
     } );
 
     it( 'should add a group', async () => {

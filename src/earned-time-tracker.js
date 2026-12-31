@@ -70,7 +70,7 @@
     }
 
     function describeShares( groups ) {
-        return groups.map( group => `${group.name} ${earnedTime.formatShownBalance( earnedTime.getShownMs( group ) )}` ).join( ', ' );
+        return groups.map( group => `${group.name} ${earnedTime.formatSignedBalance( group.balanceMs )}` ).join( ', ' );
     }
 
     function describeWarning( remainingMs, groups ) {
@@ -80,17 +80,24 @@
         return `${total} ${describeShares( shares )}.`;
     }
 
-    // `balanceMs` is the one figure the page shows: the time that can be spent now, or below zero what a loan still owes.
+    // Below zero, a Spend site is spending an open loan, and an Earn site is paying one back.
+    function getTone( role, balanceMs ) {
+        if ( !earnedTime.isOwing( balanceMs ) ) return null;
+        return role === 'spend' ? 'borrowed' : 'owed';
+    }
+
+    // `balanceMs` is the one signed figure the page shows.
     function describeIndicator( { role, balanceMs, groups, isCounting, isWarning } ) {
-        const time = earnedTime.formatShownBalance( balanceMs );
-        const isOwed = earnedTime.isOwing( balanceMs );
-        const owed = isOwed ? ` \u00b7 ${earnedTime.LABELS.owed}` : '';
+        const time = earnedTime.formatSignedBalance( balanceMs );
+        const tone = getTone( role, balanceMs );
         if ( role === 'earn' ) {
-            return { state: isCounting ? 'earning' : 'paused', time, isOwed, label: `${isCounting ? 'Earning' : 'Paused'} \u00b7 ${groups[ 0 ].name}${owed}` };
+            const owed = tone ? ` \u00b7 ${earnedTime.LABELS.owed}` : '';
+            return { state: isCounting ? 'earning' : 'paused', time, tone, label: `${isCounting ? 'Earning' : 'Paused'} \u00b7 ${groups[ 0 ].name}${owed}` };
         }
         const where = groups.length > 1 ? describeShares( groups ) : groups[ 0 ].name;
         const state = isWarning ? 'warning' : isCounting ? 'spending' : 'paused';
-        return { state, time, isOwed, label: `${isWarning ? 'About a minute left' : 'left'}${owed} \u00b7 ${where}` };
+        const left = isWarning ? 'About a minute left' : tone ? earnedTime.LABELS.borrowed : 'left';
+        return { state, time, tone, label: `${left} \u00b7 ${where}` };
     }
 
     const INDICATOR_STYLE = `
@@ -107,7 +114,8 @@
         [data-state="spending"] .dot { background: #f0c768; }
         [data-state="warning"] { border-color: #f0c768; }
         [data-state="warning"] .dot { background: #f08a68; }
-        [data-owed="true"] b { color: #ff9389; }
+        [data-tone="owed"] b { color: #ff9389; }
+        [data-tone="borrowed"] b { color: #f0c768; }
         b { font-weight: 600; font-variant-numeric: tabular-nums; }
         .label { overflow: hidden; color: #b4bac6; white-space: nowrap; text-overflow: ellipsis; }
         [data-collapsed="true"] { padding: 5px 10px; }
@@ -127,7 +135,8 @@
         .time { margin: 0; font-size: 40px; line-height: 44px; font-weight: 650; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
         ul { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
         li { display: flex; justify-content: space-between; gap: 12px; color: #aab1be; font-size: 13px; line-height: 18px; }
-        li b.owed { color: #ff9389; }
+        .owed, li b.owed { color: #ff9389; }
+        .borrowed, li b.borrowed { color: #f0c768; }
         .problem { margin: 0; color: #ff9389; font-size: 13px; line-height: 18px; }
         [hidden] { display: none !important; }
         li b { color: #eceef2; font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -240,12 +249,18 @@
         const stopScroll = event => event.preventDefault();
         for ( const type of [ 'keydown', 'keyup', 'keypress' ] ) host.addEventListener( type, event => event.stopPropagation() );
 
-        function render( { remainingMs, groups } ) {
-            time.textContent = earnedTime.formatBalance( remainingMs );
+        function render( { remainingMs, balanceMs = remainingMs, groups } ) {
+            const isBorrowed = earnedTime.isOwing( balanceMs );
+            time.textContent = earnedTime.formatSignedBalance( balanceMs );
+            time.classList.toggle( 'borrowed', isBorrowed );
+            const limitMs = groups.reduce( ( total, group ) => total + ( group.loanMs || 0 ), 0 );
+            under.textContent = isBorrowed
+                ? `${earnedTime.LABELS.borrowed} \u00b7 limit ${earnedTime.formatSignedBalance( -limitMs )}`
+                : 'left to spend';
             shares.replaceChildren( ...( groups.length > 1 ? groups.map( group => {
-                const groupMs = earnedTime.getShownMs( group );
-                const figure = createPart( doc, 'b', { text: earnedTime.formatShownBalance( groupMs ) } );
-                figure.classList.toggle( 'owed', earnedTime.isOwing( groupMs ) );
+                const figure = createPart( doc, 'b', { text: earnedTime.formatSignedBalance( group.balanceMs ) } );
+                const isOwing = earnedTime.isOwing( group.balanceMs );
+                figure.classList.toggle( group.loanMs > 0 ? 'borrowed' : 'owed', isOwing );
                 return createPart( doc, 'li', { children: [ createPart( doc, 'span', { text: group.name } ), figure ] } );
             } ) : [] ) );
             shares.hidden = groups.length < 2;
@@ -353,7 +368,7 @@
 
         function fill() {
             button.dataset.state = shown.state;
-            button.dataset.owed = String( Boolean( shown.isOwed ) );
+            button.dataset.tone = shown.tone || '';
             button.dataset.collapsed = String( collapsed );
             time.textContent = shown.time;
             label.textContent = shown.label;
@@ -579,26 +594,26 @@
         function getShownBalance() {
             const pendingMs = frontMs + miniMs;
             if ( page.role === 'earn' ) {
-                const earned = earnedTime.addEarnings( { balanceMs: page.balanceMs, debtMs: page.debtMs || 0 }, pendingMs * page.rate );
-                return earnedTime.getShownMs( earned );
+                return page.balanceMs + pendingMs * page.rate;
             }
-            return Math.max( 0, page.remainingMs - pendingMs );
+            return ( page.balanceMs ?? page.remainingMs ) - pendingMs;
         }
 
         function showPage() {
             if ( !page ) return;
             const balanceMs = getShownBalance();
-            const isWarning = page.role === 'spend' && balanceMs > 0 && balanceMs <= earnedTime.WARNING_MS;
+            const leftMs = page.role === 'spend' ? page.remainingMs - frontMs - miniMs : 0;
+            const isWarning = leftMs > 0 && leftMs <= earnedTime.WARNING_MS;
             getIndicator().show( describeIndicator( { role: page.role, balanceMs, groups: page.groups, isCounting, isWarning } ) );
-            followWarning( isWarning, balanceMs );
+            followWarning( isWarning, leftMs );
         }
 
-        function followWarning( isWarning, balanceMs ) {
-            if ( balanceMs > earnedTime.WARNING_MS * 1.5 ) hasWarned = false;
+        function followWarning( isWarning, leftMs ) {
+            if ( leftMs > earnedTime.WARNING_MS * 1.5 ) hasWarned = false;
             if ( !isWarning || hasWarned ) return;
             hasWarned = true;
             indicator.setCollapsed( false );
-            indicator.announce( `About a minute left. ${describeWarning( balanceMs, page.groups )}` );
+            indicator.announce( `About a minute left. ${describeWarning( leftMs, page.groups )}` );
         }
 
         function follow( answer ) {

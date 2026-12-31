@@ -76,24 +76,30 @@ describe( 'Earned time in the service worker', () => {
         it( 'should earn on an Earn site in front, and say how much the group holds', async () => {
             const result = await report( COURSE, 5000 );
             expect( result ).toEqual( {
-                success: true, role: 'earn', remainingMs: null, balanceMs: 5000, debtMs: 0, groups: [ { name: 'Fun', balanceMs: 5000, debtMs: 0 } ], rate: 1
+                success: true, role: 'earn', remainingMs: null, balanceMs: 5000, groups: [ { name: 'Fun', balanceMs: 5000, loanMs: 0 } ], rate: 1
             } );
         } );
 
-        it( 'should pay back a loan first, and show what it owes below zero while nothing is left to spend', async () => {
-            local = { earnedTime: { fun: { buckets: [], debtMs: 8000 } } };
-            expect( await report( COURSE, 5000 ) ).toMatchObject( { balanceMs: 0, debtMs: 3000, groups: [ { balanceMs: 0, debtMs: 3000 } ] } );
-            expect( ( await status( COURSE ) ).earnedTime ).toMatchObject( { balanceMs: 0, shownMs: -3000 } );
+        it( 'should raise a balance below zero through zero on an Earn site', async () => {
+            local = { earnedTime: { fun: { buckets: [], owedMs: 8000, loanMs: 0 } } };
+            expect( await report( COURSE, 5000 ) ).toMatchObject( { balanceMs: -3000 } );
             later( 5000 );
-            expect( await report( COURSE, 5000 ) ).toMatchObject( { balanceMs: 2000, debtMs: 0, groups: [ { balanceMs: 2000, debtMs: 0 } ] } );
-            expect( ( await status( COURSE ) ).earnedTime ).toMatchObject( { balanceMs: 2000, shownMs: 2000 } );
+            expect( await report( COURSE, 5000 ) ).toMatchObject( { balanceMs: 2000 } );
+            expect( ( await status( COURSE ) ).earnedTime ).toMatchObject( { balanceMs: 2000 } );
         } );
 
-        it( 'should show a Spend site\u2019s time left to spend while a loan is owed', async () => {
-            local = { earnedTime: { fun: { buckets: [ [ Date.now(), 600000 ] ], debtMs: 26000 } } };
-            await worker.handleMessage( { type: 'confirmSpend' }, { tab: { id: 4 } } );
-            expect( await report( VIDEO, 5000 ) ).toMatchObject( { remainingMs: 595000 } );
-            expect( ( await status( VIDEO ) ).earnedTime ).toMatchObject( { balanceMs: 595000, shownMs: 595000 } );
+        it( 'should read a balance saved with a debt beside it as one figure, keeping it on the next change', async () => {
+            local = { earnedTime: { fun: { buckets: [ [ Date.now(), 265000 ] ], debtMs: 26000 } } };
+            expect( ( await status( VIDEO ) ).earnedTime ).toMatchObject( { balanceMs: 239000, isOut: false } );
+            await report( COURSE, 1000 );
+            expect( local.earnedTime.fun ).toMatchObject( { owedMs: 0, loanMs: 0 } );
+            expect( local.earnedTime.fun.debtMs ).toBeUndefined();
+            expect( await balanceOf( VIDEO ) ).toBe( 240000 );
+        } );
+
+        it( 'should lock Spend sites after a migrated debt that time can\u2019t cover, with no borrowing', async () => {
+            local = { earnedTime: { fun: { buckets: [ [ Date.now(), 60000 ] ], debtMs: 240000 } } };
+            expect( ( await status( VIDEO ) ).earnedTime ).toMatchObject( { balanceMs: -180000, isOut: true, lenderId: null, borrowMinutes: [] } );
         } );
 
         it( 'should not earn in a tab that isn\u2019t in front', async () => {
@@ -167,7 +173,7 @@ describe( 'Earned time in the service worker', () => {
 
         it( 'should spend in a tab where Continue was pressed', async () => {
             expect( await report( VIDEO, 3000 ) ).toEqual(
-                { success: true, role: 'spend', remainingMs: 17000, groups: [ { name: 'Fun', balanceMs: 17000, debtMs: 0 } ] }
+                { success: true, role: 'spend', remainingMs: 17000, balanceMs: 17000, groups: [ { name: 'Fun', balanceMs: 17000, loanMs: 0 } ] }
             );
         } );
 
@@ -237,7 +243,7 @@ describe( 'Earned time in the service worker', () => {
 
         const result = await report( VIDEO, 6000 );
 
-        expect( result.groups ).toEqual( [ { name: 'Week', balanceMs: 4000, debtMs: 0 }, { name: 'Day', balanceMs: 0, debtMs: 0 } ] );
+        expect( result.groups ).toEqual( [ { name: 'Week', balanceMs: 4000, loanMs: 0 }, { name: 'Day', balanceMs: 0, loanMs: 0 } ] );
         expect( getReplacedTabs() ).toEqual( [] );
     } );
 
@@ -319,23 +325,56 @@ describe( 'Earned time in the service worker', () => {
     describe( 'borrowing', () => {
         const borrow = ( minutes, url = VIDEO, tabId = 4 ) => worker.handleMessage( { type: 'borrowEarnedTime', url, minutes }, { tab: { id: tabId } } );
 
-        it( 'should lend once, go straight in, and pay it back first from earnings', async () => {
+        async function spendFor( ms ) {
+            for ( let spent = 0; spent < ms; spent += 30000 ) {
+                later( 30000 );
+                await report( VIDEO, Math.min( 30000, ms - spent ) );
+            }
+        }
+
+        it( 'should offer 5 or 10 min at exactly 0:00, add no time, and go straight in', async () => {
+            expect( ( await status( VIDEO ) ).earnedTime ).toMatchObject( { isOut: true, lenderId: 'fun', borrowMinutes: [ 5, 10 ] } );
             expect( await borrow( 10 ) ).toEqual( { success: true, groupName: 'Fun' } );
-            const lent = ( await status( VIDEO, 4 ) ).earnedTime;
-            expect( lent ).toMatchObject( { balanceMs: 10 * MINUTE_MS, isOut: false } );
+            expect( ( await status( VIDEO, 4 ) ).earnedTime ).toMatchObject( { balanceMs: 0, isOut: false, groups: [ { loanMs: 10 * MINUTE_MS } ] } );
+            expect( await report( VIDEO, 0 ) ).toMatchObject( { remainingMs: 10 * MINUTE_MS, balanceMs: 0 } );
             expect( ( await report( VIDEO, 0 ) ).isAsking ).toBeUndefined();
-            expect( lent.groups[ 0 ].debtMs ).toBe( 10 * MINUTE_MS );
-
-            await report( VIDEO, 30000 );
-            expect( ( await borrow( 5 ) ).success ).toBe( false );
-
-            later( 60000 );
-            await report( COURSE, 30000 );
-            expect( ( await status( VIDEO ) ).earnedTime.groups[ 0 ].debtMs ).toBe( 9.5 * MINUTE_MS );
         } );
 
-        it( 'should refuse while there is time left', async () => {
+        it( 'should spend below zero down to the loan, then block with nothing more to borrow', async () => {
+            await borrow( 10 );
+            await spendFor( 3 * MINUTE_MS );
+            expect( await report( VIDEO, 0 ) ).toMatchObject( { balanceMs: -3 * MINUTE_MS, remainingMs: 7 * MINUTE_MS } );
+            await spendFor( 7 * MINUTE_MS );
+            expect( getReplacedTabs() ).toEqual( [ [ 4, getBlockedPage( VIDEO ) ] ] );
+            expect( ( await status( VIDEO ) ).earnedTime ).toMatchObject( { balanceMs: -10 * MINUTE_MS, isOut: true, lenderId: null, borrowMinutes: [] } );
+            expect( ( await borrow( 5 ) ).success ).toBe( false );
+        } );
+
+        it( 'should top a used-up 5 min loan up by 5, to \u221210:00 at most', async () => {
+            await borrow( 5 );
+            await spendFor( 5 * MINUTE_MS );
+            expect( ( await status( VIDEO ) ).earnedTime ).toMatchObject( { balanceMs: -5 * MINUTE_MS, isOut: true, borrowMinutes: [ 5 ] } );
+            expect( ( await borrow( 10 ) ).success ).toBe( false );
+            expect( ( await borrow( 5 ) ).success ).toBe( true );
+            await spendFor( 5 * MINUTE_MS );
+            expect( ( await status( VIDEO ) ).earnedTime ).toMatchObject( { balanceMs: -10 * MINUTE_MS, isOut: true, borrowMinutes: [] } );
+        } );
+
+        it( 'should close the loan at the first earning below zero, locking Spend sites until back to 0:00', async () => {
+            await borrow( 5 );
+            await spendFor( MINUTE_MS );
+            later( 60000 );
+            await report( COURSE, 30000 );
+            expect( ( await status( VIDEO ) ).earnedTime ).toMatchObject( { balanceMs: -30000, isOut: true, lenderId: null, groups: [ { loanMs: 0 } ] } );
+            expect( ( await borrow( 5 ) ).success ).toBe( false );
+            later( 30000 );
+            await report( COURSE, 30000 );
+            expect( ( await status( VIDEO ) ).earnedTime ).toMatchObject( { balanceMs: 0, isOut: true, borrowMinutes: [ 5, 10 ] } );
+        } );
+
+        it( 'should never lend with time above zero', async () => {
             await report( COURSE, 5000 );
+            expect( ( await status( VIDEO ) ).earnedTime ).toMatchObject( { isOut: false, lenderId: null } );
             expect( ( await borrow( 5 ) ).success ).toBe( false );
         } );
 
@@ -344,17 +383,15 @@ describe( 'Earned time in the service worker', () => {
             expect( ( await borrow( 10, 'https://example.com' ) ).success ).toBe( false );
         } );
 
-        it( 'should borrow from the first group in the settings that owes nothing', async () => {
+        it( 'should borrow from the first group in the settings at exactly 0:00 with no open loan', async () => {
             setGroups( [
                 { id: 'a', name: 'A', spendSites: [ 'youtube.com/watch' ] },
                 { id: 'b', name: 'B', spendSites: [ 'youtube.com/watch' ] }
             ] );
-            expect( ( await borrow( 5 ) ).groupName ).toBe( 'A' );
-            for ( let step = 0; step < 11; step++ ) {
-                later( 30000 );
-                await report( VIDEO, 30000 );
-            }
+            local = { earnedTime: { a: { buckets: [], owedMs: 1000, loanMs: 0 } } };
             expect( ( await borrow( 5 ) ).groupName ).toBe( 'B' );
+            local = {};
+            expect( ( await borrow( 5 ) ).groupName ).toBe( 'A' );
         } );
     } );
 

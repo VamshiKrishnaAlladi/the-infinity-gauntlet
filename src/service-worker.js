@@ -612,16 +612,28 @@ async function readEarnedTime() {
             chrome.storage.sync.get( [ earnedTime.GROUPS_KEY, STORAGE_KEY ] ),
             chrome.storage.local.get( [ earnedTime.BALANCES_KEY ] )
         ] );
+        const groups = earnedTime.readGroups( settings );
         return {
-            groups: earnedTime.readGroups( settings ),
+            groups,
             blockedUrls: settings?.[ STORAGE_KEY ] || [],
-            state: stored?.[ earnedTime.BALANCES_KEY ] || {}
+            state: migrateBalances( stored?.[ earnedTime.BALANCES_KEY ] || {}, groups, Date.now() )
         };
     } catch ( error ) {
         console.error( 'Service Worker: Error reading earned time:', error );
         return { groups: [], blockedUrls: [], state: {} };
     }
 }
+
+// Saved balances from before the balance was one signed figure are read as that figure, and saved that way
+// with the next change.
+function migrateBalances( saved, groups, now ) {
+    const state = { ...saved };
+    for ( const group of groups ) {
+        if ( state[ group.id ] ) state[ group.id ] = earnedTime.migrateGroupState( state[ group.id ], group, now );
+    }
+    return state;
+}
+
 
 function getGroupBalance( state, group, now = Date.now() ) {
     return earnedTime.getBalanceMs( earnedTime.readGroupState( state, group.id ), group, now );
@@ -637,37 +649,38 @@ function describeEarnedTime( url, { groups, blockedUrls, state } ) {
         earnSites: group.earnSites,
         rate: earnedTime.describeRate( group ),
         balanceMs: getGroupBalance( state, group ),
-        debtMs: earnedTime.readGroupState( state, group.id ).debtMs
+        loanMs: earnedTime.readGroupState( state, group.id ).loanMs
     } ) );
     const balanceMs = described.reduce( ( total, group ) => total + group.balanceMs, 0 );
-    const shownMs = earnedTime.getShownMs( sumBalances( described ) );
-    const isOut = found.role === 'spend' && balanceMs <= 0;
-    const lender = isOut ? found.groups.find( group => getLender( state, group ) ) : null;
-    return { role: found.role, groups: described, balanceMs, shownMs, isOut, lenderId: lender?.id || null };
+    const isOut = found.role === 'spend' && getSpendableMs( state, found.groups ) <= 0;
+    const lender = isOut ? findLender( state, found.groups ) : null;
+    return { role: found.role, groups: described, balanceMs, isOut, lenderId: lender?.group.id || null, borrowMinutes: lender?.minutes || [] };
 }
 
-function sumBalances( groups ) {
-    return groups.reduce( ( total, group ) => ( {
-        balanceMs: total.balanceMs + group.balanceMs, debtMs: total.debtMs + ( group.debtMs || 0 )
-    } ), { balanceMs: 0, debtMs: 0 } );
+function getSpendableMs( state, groups, now = Date.now() ) {
+    return groups.reduce( ( total, group ) => total + earnedTime.getSpendableMs( earnedTime.readGroupState( state, group.id ), group, now ), 0 );
 }
 
-function getLender( state, group ) {
-    return earnedTime.canBorrow( earnedTime.readGroupState( state, group.id ), group, Date.now() );
+// The first group, in the order of the settings, that can borrow now, with the minutes it can borrow.
+function findLender( state, groups, now = Date.now() ) {
+    for ( const group of groups ) {
+        const minutes = earnedTime.getBorrowMinutes( earnedTime.readGroupState( state, group.id ), group, now );
+        if ( minutes.length > 0 ) return { group, minutes };
+    }
+    return null;
 }
 
-// Only for a Spend site whose groups are all empty, from the first of them, in the order of the settings,
-// that owes nothing.
+// Only for a Spend site with nothing left to spend.
 function borrowEarnedTime( url, minutes, tabId ) {
     const task = earnedTimeQueue.then( async () => {
-        if ( !earnedTime.BORROW_MINUTES.includes( minutes ) ) return { success: false, error: 'You can\u2019t borrow that much.' };
         const earned = await readEarnedTime();
         const described = describeEarnedTime( url, earned );
         if ( !described?.isOut ) return { success: false, error: 'This site still has earned time.' };
         const lender = earned.groups.find( group => group.id === described.lenderId );
-        if ( !lender ) return { success: false, error: 'Pay back what is owed before borrowing again.' };
+        if ( !lender ) return { success: false, error: 'Earn back to 0:00 before borrowing again.' };
+        if ( !described.borrowMinutes.includes( minutes ) ) return { success: false, error: 'You can\u2019t borrow that much.' };
         const state = { ...earned.state };
-        state[ lender.id ] = earnedTime.borrow( earnedTime.readGroupState( state, lender.id ), lender, minutes, Date.now() );
+        state[ lender.id ] = earnedTime.borrow( earnedTime.readGroupState( state, lender.id ), minutes );
         await chrome.storage.local.set( { [ earnedTime.BALANCES_KEY ]: state } );
         await setSpendTab( tabId, true );
         return { success: true, groupName: lender.name };
@@ -683,7 +696,7 @@ function isOutOfEarnedTime( url, earned ) {
 function getEarnedBalances( { groups, state } ) {
     return {
         balances: Object.fromEntries( groups.map( group => [ group.id, getGroupBalance( state, group ) ] ) ),
-        debts: Object.fromEntries( groups.map( group => [ group.id, earnedTime.readGroupState( state, group.id ).debtMs ] ) )
+        loans: Object.fromEntries( groups.map( group => [ group.id, earnedTime.readGroupState( state, group.id ).loanMs ] ) )
     };
 }
 
@@ -721,15 +734,16 @@ async function applyActivity( url, report, tabId ) {
     }
 
     const balances = found.groups.map( group => ( {
-        name: group.name, balanceMs: getGroupBalance( state, group, now ), debtMs: state[ group.id ].debtMs
+        name: group.name, balanceMs: getGroupBalance( state, group, now ), loanMs: state[ group.id ].loanMs
     } ) );
-    const { balanceMs: totalMs, debtMs } = sumBalances( balances );
+    const balanceMs = balances.reduce( ( total, group ) => total + group.balanceMs, 0 );
     if ( found.role === 'earn' ) {
         const [ group ] = found.groups;
-        return { success: true, role: 'earn', remainingMs: null, balanceMs: totalMs, debtMs, groups: balances, rate: group.spendMinutes / group.earnMinutes };
+        return { success: true, role: 'earn', remainingMs: null, balanceMs, groups: balances, rate: group.spendMinutes / group.earnMinutes };
     }
-    if ( totalMs <= 0 && typeof tabId === 'number' ) await blockSpentTab( tabId, url );
-    return { success: true, role: 'spend', remainingMs: totalMs, groups: balances, ...( isAsking && { isAsking } ) };
+    const remainingMs = getSpendableMs( state, found.groups, now );
+    if ( remainingMs <= 0 && typeof tabId === 'number' ) await blockSpentTab( tabId, url );
+    return { success: true, role: 'spend', remainingMs, balanceMs, groups: balances, ...( isAsking && { isAsking } ) };
 }
 
 function changeBalances( state, found, ms, now ) {
@@ -836,9 +850,9 @@ function earnOutsideSpending( groupState, group, activeMs, now ) {
     const newMs = earnedTime.getNewMs( activeMs, groupState.lastEarnAt, now );
     const period = [ now - newMs, now ];
     const earnMs = Math.max( 0, newMs - earnedTime.getOverlapMs( period, recentSpending ) );
-    const before = earnedTime.getBalanceMs( groupState, group, now );
+    const before = earnedTime.getEarnedMs( groupState, group, now );
     const next = earnedTime.earn( groupState, group, earnMs, now );
-    const added = earnedTime.getBalanceMs( next, group, now ) - before;
+    const added = earnedTime.getEarnedMs( next, group, now ) - before;
     if ( added > 0 ) recentEarning.push( { groupId: group.id, start: period[ 0 ], end: now, perMs: added / newMs, left: added } );
     return next;
 }

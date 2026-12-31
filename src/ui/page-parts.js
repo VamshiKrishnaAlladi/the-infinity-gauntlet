@@ -165,11 +165,13 @@ export function createRefresher( refresh ) {
     };
 }
 
-// The time that can be spent now. Below zero it is a loan being paid back, tinted so it stands apart.
-export function createShownTime( shownMs ) {
+// A signed balance, tinted below zero: borrowed while an open loan is being spent, otherwise owed, which
+// earnings fill first.
+export function createSignedTime( balanceMs, { isBorrowed = false } = {} ) {
     const earnedTime = globalThis.InfinityGauntletEarnedTime;
-    const isOwed = earnedTime.isOwing( shownMs );
-    const figure = createElement( 'b', { className: isOwed ? 'num owed' : 'num', children: [ earnedTime.formatShownBalance( shownMs ) ] } );
-    if ( isOwed ) figure.title = 'Owed: a loan, paid back first from earned time';
+    const tone = earnedTime.isOwing( balanceMs ) ? ( isBorrowed ? 'borrowed' : 'owed' ) : '';
+    const figure = createElement( 'b', { className: `num ${tone}`.trim(), children: [ earnedTime.formatSignedBalance( balanceMs ) ] } );
+    if ( tone === 'owed' ) figure.title = 'Owed: earned time fills this first, and Spend sites wait until it is back to 0:00';
+    if ( tone === 'borrowed' ) figure.title = 'Borrowed: spending below zero, up to the loan';
     return figure;
 }

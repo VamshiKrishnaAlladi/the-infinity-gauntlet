@@ -263,17 +263,25 @@ describe( 'Popup', () => {
             expect( document.querySelector( '.num.owed' ) ).toBeNull();
         } );
 
-        it( 'should split a Spend site\u2019s time by group in the same figures', async () => {
-            answers.getBlockingStatus = { ...FREE, earnedTime: { role: 'spend', balanceMs: 90000, shownMs: 90000, groups: [
-                { name: 'Fun', balanceMs: 90000, debtMs: 300000 }, { name: 'Books', balanceMs: 0, debtMs: 30000 }
+        it( 'should split a Spend site\u2019s time by group in the same signed figures', async () => {
+            answers.getBlockingStatus = { ...FREE, earnedTime: { role: 'spend', balanceMs: 60000, isOut: false, groups: [
+                { name: 'Fun', balanceMs: 90000, loanMs: 0 }, { name: 'Books', balanceMs: -30000, loanMs: 0 }
             ] } };
             await openPopup( YOUTUBE );
-            expect( getStatus( 'Blocking' ) ).toBe( '1:30 of earned time left (Fun 1:30, Books \u22120:30)' );
+            expect( getStatus( 'Blocking' ) ).toBe( '1:00 of earned time left (Fun 1:30, Books \u22120:30)' );
+        } );
+
+        it( 'should show borrowed time on a Spend site below zero', async () => {
+            answers.getBlockingStatus = { ...FREE, earnedTime: { role: 'spend', balanceMs: -120000, isOut: false, groups: [
+                { name: 'Fun', balanceMs: -120000, loanMs: 300000 }
+            ] } };
+            await openPopup( YOUTUBE );
+            expect( getStatus( 'Blocking' ) ).toBe( '\u22122:00 borrowed' );
         } );
 
         it( 'should show what an Earn site\u2019s group owes as time below zero', async () => {
-            answers.getBlockingStatus = { ...FREE, earnedTime: { role: 'earn', balanceMs: 0, shownMs: -252000, groups: [
-                { name: 'Fun', balanceMs: 0, debtMs: 252000 }
+            answers.getBlockingStatus = { ...FREE, earnedTime: { role: 'earn', balanceMs: -252000, groups: [
+                { name: 'Fun', balanceMs: -252000, loanMs: 0 }
             ] } };
             await openPopup( YOUTUBE );
             expect( getStatus( 'Blocking' ) ).toBe( 'Earn site for Fun \u00b7 \u22124:12 owed' );
@@ -281,7 +289,7 @@ describe( 'Popup', () => {
         } );
 
         it( 'should show the balance an Earn site adds to', async () => {
-            answers.getBlockingStatus = { ...FREE, earnedTime: { role: 'earn', balanceMs: 600000, groups: [ { name: 'Fun', balanceMs: 600000, debtMs: 0 } ] } };
+            answers.getBlockingStatus = { ...FREE, earnedTime: { role: 'earn', balanceMs: 600000, groups: [ { name: 'Fun', balanceMs: 600000, loanMs: 0 } ] } };
             await openPopup( LESSON );
             expect( getStatus( 'Blocking' ) ).toBe( 'Earn site for Fun \u00b7 10:00 balance' );
         } );

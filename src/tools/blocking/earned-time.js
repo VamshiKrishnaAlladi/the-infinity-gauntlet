@@ -3,7 +3,7 @@ import '../../utils/earned-time.js';
 import { createButton } from '../../ui/controls.js';
 import { createElement, createIcon } from '../../ui/elements.js';
 import {
-    createEmptyRow, createField, createShownTime, createProblemLine, createRefresher, createRow, createSection, createSiteText, replaceRows
+    createEmptyRow, createField, createSignedTime, createProblemLine, createRefresher, createRow, createSection, createSiteText, replaceRows
 } from '../../ui/page-parts.js';
 import { readSettings, saveSettings } from '../../utils/settings-store.js';
 import { cancelSlowChange, getSlowChange, getSlowChangeIds, startSlowChange, watchSlowChanges } from '../../utils/slow-changes.js';
@@ -515,7 +515,7 @@ export function createEarnedTimeSection( { signal, announce } ) {
     const counts = new Map();
     let groups = [];
     let balances = {};
-    let debts = {};
+    let loans = {};
     let focusAfterLoad = null;
 
     function getPendingIds() {
@@ -611,9 +611,9 @@ export function createEarnedTimeSection( { signal, announce } ) {
     }
 
     function askToDelete( group ) {
-        const shownMs = getGroupShownMs( group );
-        const balance = earnedTime.formatShownBalance( shownMs );
-        const owed = earnedTime.isOwing( shownMs ) ? ', owed from a loan,' : '';
+        const balanceMs = getGroupBalance( group );
+        const balance = earnedTime.formatSignedBalance( balanceMs );
+        const owed = earnedTime.isOwing( balanceMs ) ? `, ${isBorrowing( group ) ? LABELS.borrowed : LABELS.owed},` : '';
         const question = `Delete \u201c${group.name}\u201d? Its ${LABELS.balance.toLowerCase()} of ${balance}${owed} will be discarded.`;
         if ( !window.confirm( question ) ) return;
         if ( editor.getEditingId() === group.id ) editor.close( { isSaving: false } );
@@ -628,15 +628,21 @@ export function createEarnedTimeSection( { signal, announce } ) {
         announce( `${group.name} will be deleted in ${WEAKENING_SECONDS} seconds.` );
     }
 
-    function getGroupShownMs( group ) {
-        return earnedTime.getShownMs( { balanceMs: balances[ group.id ] || 0, debtMs: debts[ group.id ] || 0 } );
+    function getGroupBalance( group ) {
+        return balances[ group.id ] || 0;
+    }
+
+    function isBorrowing( group ) {
+        return loans[ group.id ] > 0;
     }
 
     function createBalance( group ) {
-        const shownMs = getGroupShownMs( group );
+        const balanceMs = getGroupBalance( group );
+        const isOwing = earnedTime.isOwing( balanceMs );
+        const name = !isOwing ? LABELS.balance : isBorrowing( group ) ? 'Borrowed' : 'Owed';
         return createElement( 'span', { className: 'balance', children: [
-            createShownTime( shownMs ),
-            createElement( 'span', { className: 'small muted', children: [ earnedTime.isOwing( shownMs ) ? 'Owed' : LABELS.balance ] } )
+            createSignedTime( balanceMs, { isBorrowed: isBorrowing( group ) } ),
+            createElement( 'span', { className: 'small muted', children: [ name ] } )
         ] } );
     }
 
@@ -721,7 +727,7 @@ export function createEarnedTimeSection( { signal, announce } ) {
         if ( signal.aborted ) return;
         groups = saved;
         balances = answer.balances || {};
-        debts = answer.debts || {};
+        loans = answer.loans || {};
         counts.clear();
         for ( const id of getPendingIds() ) {
             if ( id.startsWith( DELETE_PREFIX ) && !groups.some( group => id === `${DELETE_PREFIX}${group.id}` ) ) cancelSlowChange( id );

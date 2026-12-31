@@ -95,30 +95,30 @@ describe( 'Earned time tracker', () => {
         it( 'describes an Earn site', () => {
             const groups = [ { name: 'Fun', balanceMs: 0 } ];
             expect( describeIndicator( { role: 'earn', balanceMs: 75000, groups, isCounting: true } ) )
-                .toEqual( { state: 'earning', time: '1:15', isOwed: false, label: 'Earning \u00b7 Fun' } );
+                .toEqual( { state: 'earning', time: '1:15', tone: null, label: 'Earning \u00b7 Fun' } );
             expect( describeIndicator( { role: 'earn', balanceMs: 75000, groups, isCounting: false } ).label ).toBe( 'Paused \u00b7 Fun' );
         } );
 
         it( 'describes a Spend site, with each group when there are several', () => {
             const groups = [ { name: 'A', balanceMs: 60000 }, { name: 'B', balanceMs: 30000 } ];
             expect( describeIndicator( { role: 'spend', balanceMs: 90000, groups, isCounting: true } ) )
-                .toEqual( { state: 'spending', time: '1:30', isOwed: false, label: 'left \u00b7 A 1:00, B 0:30' } );
+                .toEqual( { state: 'spending', time: '1:30', tone: null, label: 'left \u00b7 A 1:00, B 0:30' } );
             expect( describeIndicator( { role: 'spend', balanceMs: 50000, groups, isCounting: true, isWarning: true } ) )
                 .toMatchObject( { state: 'warning', label: 'About a minute left \u00b7 A 1:00, B 0:30' } );
         } );
 
-        it( 'shows a loan as time below zero that counts up through zero', () => {
-            const groups = [ { name: 'Fun', balanceMs: 0, debtMs: 252000 } ];
+        it( 'shows an Earn site below zero as owed, rising through zero', () => {
+            const groups = [ { name: 'Fun', balanceMs: -252000, loanMs: 0 } ];
             expect( describeIndicator( { role: 'earn', balanceMs: -252000, groups, isCounting: true } ) )
-                .toEqual( { state: 'earning', time: '\u22124:12', isOwed: true, label: 'Earning \u00b7 Fun \u00b7 owed' } );
-            expect( describeIndicator( { role: 'earn', balanceMs: -400, groups, isCounting: true } ) ).toMatchObject( { time: '0:00', isOwed: false } );
+                .toEqual( { state: 'earning', time: '\u22124:12', tone: 'owed', label: 'Earning \u00b7 Fun \u00b7 owed' } );
+            expect( describeIndicator( { role: 'earn', balanceMs: -400, groups, isCounting: true } ) ).toMatchObject( { time: '0:00', tone: null } );
             expect( describeIndicator( { role: 'earn', balanceMs: 5000, groups, isCounting: true } ).time ).toBe( '0:05' );
         } );
 
-        it( 'shows a Spend site with a loan by the time left to spend alone', () => {
-            const groups = [ { name: 'Fun', balanceMs: 265000, debtMs: 26000 } ];
-            expect( describeIndicator( { role: 'spend', balanceMs: 265000, groups, isCounting: true } ) )
-                .toEqual( { state: 'spending', time: '4:25', isOwed: false, label: 'left \u00b7 Fun' } );
+        it( 'shows a Spend site below zero as borrowed', () => {
+            const groups = [ { name: 'Fun', balanceMs: -90000, loanMs: 300000 } ];
+            expect( describeIndicator( { role: 'spend', balanceMs: -90000, groups, isCounting: true } ) )
+                .toEqual( { state: 'spending', time: '\u22121:30', tone: 'borrowed', label: 'borrowed \u00b7 Fun' } );
         } );
     } );
 
@@ -227,23 +227,15 @@ describe( 'Earned time tracker', () => {
             expect( indicator() ).toBeNull();
         } );
 
-        it( 'holds an Earn site\u2019s figure still while earnings pay back a loan, then counts up', async () => {
-            send.mockResolvedValue( { ...EARN_ANSWER, balanceMs: 60000, debtMs: 2000, rate: 1 } );
-            const tracker = await track( makeWindow() );
-            await tick( 1, tracker );
-            expect( pill().textContent ).toBe( '1:00Earning \u00b7 Fun' );
-            await tick( 3, tracker );
-            expect( pill().textContent ).toBe( '1:02Earning \u00b7 Fun' );
-            tracker.stop();
-        } );
-
-        it( 'counts an Earn site up from what a loan owes when nothing is left to spend', async () => {
-            send.mockResolvedValue( { ...EARN_ANSWER, balanceMs: 0, debtMs: 2000, rate: 1 } );
+        it( 'counts an Earn site up from below zero through 0:00, red only while below', async () => {
+            send.mockResolvedValue( { ...EARN_ANSWER, balanceMs: -2000, groups: [ { name: 'Fun', balanceMs: -2000, loanMs: 0 } ], rate: 1 } );
             const tracker = await track( makeWindow() );
             await tick( 1, tracker );
             expect( pill().textContent ).toBe( '\u22120:01Earning \u00b7 Fun \u00b7 owed' );
+            expect( pill().dataset.tone ).toBe( 'owed' );
             await tick( 3, tracker );
             expect( pill().textContent ).toBe( '0:02Earning \u00b7 Fun' );
+            expect( pill().dataset.tone ).toBe( '' );
             tracker.stop();
         } );
 
@@ -265,6 +257,18 @@ describe( 'Earned time tracker', () => {
             expect( pill().dataset.state ).toBe( 'warning' );
             expect( indicator().shadowRoot.querySelector( '[role="status"]' ).textContent )
                 .toBe( 'About a minute left. 1:00 of earned time left on this site.' );
+            tracker.stop();
+        } );
+
+        it( 'counts a Spend site down below zero on a loan, tinted as borrowed', async () => {
+            send.mockResolvedValue( { success: true, role: 'spend', remainingMs: 300000, balanceMs: 0, groups: [ { name: 'Fun', balanceMs: 0, loanMs: 300000 } ] } );
+            const tracker = await track( makeWindow( { href: 'https://www.youtube.com/watch?v=1' } ) );
+            await Promise.resolve();
+            expect( pill().textContent ).toBe( '0:00left \u00b7 Fun' );
+            await tick( 3, tracker );
+            expect( pill().textContent ).toBe( '\u22120:03borrowed \u00b7 Fun' );
+            expect( pill().dataset.tone ).toBe( 'borrowed' );
+            expect( pill().dataset.state ).toBe( 'spending' );
             tracker.stop();
         } );
 
@@ -441,23 +445,24 @@ describe( 'Earned time tracker', () => {
                 tracker.stop();
             } );
 
-            it( 'shows only the time left to spend while a loan is owed', async () => {
-                send.mockResolvedValue( { ...ASKING, remainingMs: 265000, groups: [ { name: 'Fun', balanceMs: 265000, debtMs: 26000 } ] } );
+            it( 'shows borrowed time below zero, with the loan\u2019s limit', async () => {
+                send.mockResolvedValue( { ...ASKING, remainingMs: 180000, balanceMs: -120000, groups: [ { name: 'Fun', balanceMs: -120000, loanMs: 300000 } ] } );
                 const tracker = await track( makePage() );
                 await Promise.resolve();
-                expect( part( '.time' ).textContent ).toBe( '4:25' );
-                expect( part( '.time' ).nextElementSibling.textContent ).toBe( 'left to spend' );
+                expect( part( '.time' ).textContent ).toBe( '\u22122:00' );
+                expect( part( '.time' ).classList.contains( 'borrowed' ) ).toBe( true );
+                expect( part( '.time' ).nextElementSibling.textContent ).toBe( 'borrowed \u00b7 limit \u22125:00' );
                 expect( part( 'ul' ).hidden ).toBe( true );
                 tracker.stop();
             } );
 
-            it( 'splits by group in the same figures, below zero only for a group with nothing to spend and a loan', async () => {
-                send.mockResolvedValue( { ...ASKING, remainingMs: 90000, groups: [
-                    { name: 'Fun', balanceMs: 90000, debtMs: 330000 }, { name: 'Books', balanceMs: 0, debtMs: 30000 }
+            it( 'splits by group in the same signed figures', async () => {
+                send.mockResolvedValue( { ...ASKING, remainingMs: 90000, balanceMs: 60000, groups: [
+                    { name: 'Fun', balanceMs: 90000, loanMs: 0 }, { name: 'Books', balanceMs: -30000, loanMs: 0 }
                 ] } );
                 const tracker = await track( makePage() );
                 await Promise.resolve();
-                expect( part( '.time' ).textContent ).toBe( '1:30' );
+                expect( part( '.time' ).textContent ).toBe( '1:00' );
                 expect( [ ...question().shadowRoot.querySelectorAll( 'li' ) ].map( item => item.textContent ) ).toEqual( [ 'Fun1:30', 'Books\u22120:30' ] );
                 tracker.stop();
             } );

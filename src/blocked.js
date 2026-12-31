@@ -4,7 +4,7 @@ import './utils/earned-time.js';
 import { requestFromWorker } from './tools/worker-request.js';
 import { createButton } from './ui/controls.js';
 import { createElement } from './ui/elements.js';
-import { createShownTime, createProblemLine, createRefresher } from './ui/page-parts.js';
+import { createSignedTime, createProblemLine, createRefresher } from './ui/page-parts.js';
 import { createProgressBar, setProgress } from './ui/progress-bar.js';
 import { formatClock, startCountdown } from './utils/countdown.js';
 import { isWebAddress, openInPlace } from './utils/open-in-place.js';
@@ -220,13 +220,19 @@ function getEarnSiteAddress( entry ) {
     return siteRules.hasScheme( address ) ? address : `https://${address}`;
 }
 
+function isOwing( group ) {
+    return earnedTime.isOwing( group.balanceMs );
+}
+
+// A group that owes time lists every Earn site, since earning is the only way back.
 function createEarnLinks( group ) {
     if ( group.earnSites.length === 0 ) {
         return [ createElement( 'p', { className: 'small muted', children: [
             `${group.name} has no ${LABELS.earnSites} yet. Add some in Blocking settings.`
         ] } ) ];
     }
-    return group.earnSites.slice( 0, EARN_LINKS_PER_GROUP ).map( entry => createElement( 'a', {
+    const shown = isOwing( group ) ? group.earnSites : group.earnSites.slice( 0, EARN_LINKS_PER_GROUP );
+    return shown.map( entry => createElement( 'a', {
         className: 'btn',
         attributes: { href: getEarnSiteAddress( entry ) },
         children: [ `Go to ${entry.replace( /^page:/i, '' ).replace( /^https?:\/\/(www\.)?/i, '' )}` ]
@@ -240,8 +246,7 @@ function createGroupBalance( group ) {
             createElement( 'div', { className: 'earn-head', children: [
                 createElement( 'h3', { children: [ group.name ] } ),
                 createElement( 'span', { className: 'small muted', children: [
-                    `${LABELS.balance} `, createShownTime( earnedTime.getShownMs( group ) ),
-                    ...( earnedTime.isOwing( earnedTime.getShownMs( group ) ) ? [ ` ${LABELS.owed}` ] : [] )
+                    `${LABELS.balance} `, createSignedTime( group.balanceMs ), ...( isOwing( group ) ? [ ` ${LABELS.owed}` ] : [] )
                 ] } )
             ] } ),
             createElement( 'p', { className: 'small muted', children: [ `${group.rate}.` ] } ),
@@ -261,33 +266,53 @@ async function borrow( minutes, button ) {
     if ( isBorrowed ) openAddress();
 }
 
+function describeLoan( lender ) {
+    const most = earnedTime.formatSignedBalance( -earnedTime.MAX_LOAN_MINUTES * 60000 );
+    if ( lender.loanMs > 0 ) {
+        return `${lender.name}\u2019s loan is used up. Until you start earning it back, you can borrow more, down to ${most} in all.`;
+    }
+    return `Borrow from ${lender.name} to keep spending below zero. The first ${LABELS.earnedTime} after that closes the loan, ` +
+        `and ${LABELS.spendSites} wait until ${lender.name} is back to 0:00.`;
+}
+
+// Only a group at exactly 0:00 with no loan can borrow, or one whose loan is used up but not yet being paid back.
 function createBorrowing( earned ) {
     const lender = earned.groups.find( group => group.id === earned.lenderId );
     if ( !lender ) {
-        const owing = earned.groups.filter( group => group.debtMs > 0 ).map( group => group.name ).join( ', ' );
+        if ( !earned.groups.some( isOwing ) ) return [];
         return [ createElement( 'p', { className: 'small muted', children: [
-            `${owing} still owes time. A loan is paid back from the next ${LABELS.earnedTime}, and then you can borrow again.`
+            `Earn back to 0:00 to open ${LABELS.spendSites} again. Borrowing comes back then too.`
         ] } ) ];
     }
-    const buttons = earnedTime.BORROW_MINUTES.map( minutes => {
-        const button = createButton( { label: `Borrow ${minutes} min`, onClick: () => borrow( minutes, button ) } );
+    const more = lender.loanMs > 0 ? ' more' : '';
+    const buttons = earned.borrowMinutes.map( minutes => {
+        const button = createButton( { label: `Borrow ${minutes}${more} min`, onClick: () => borrow( minutes, button ) } );
         return button;
     } );
     return [
-        createElement( 'p', { className: 'small muted', children: [
-            `Borrow from ${lender.name}. It is paid back first from ${lender.name}\u2019s next ${LABELS.earnedTime}, and doesn\u2019t expire.`
-        ] } ),
+        createElement( 'p', { className: 'small muted', children: [ describeLoan( lender ) ] } ),
         createElement( 'div', { className: 'earn-links', children: buttons } )
     ];
+}
+
+function getOwedMs( earned ) {
+    return earned.groups.reduce( ( total, group ) => total + Math.max( 0, -group.balanceMs ), 0 );
 }
 
 function showOutOfEarnedTime( earned ) {
     const site = siteRules.toSiteEntry( address );
     const names = earned.groups.map( group => group.name ).join( ', ' );
     const where = earned.groups.length > 1 ? `every group it is in (${names})` : names;
-    showHeading( `No ${LABELS.earnedTime} left`, [
-        createAddressLine(), `${site} is a ${LABELS.spendSite}, and ${where} is at 0:00.`
-    ] );
+    const owedMs = getOwedMs( earned );
+    if ( earnedTime.isOwing( -owedMs ) ) {
+        showHeading( `You owe ${earnedTime.formatBalance( owedMs )}`, [
+            createAddressLine(), `${site} is a ${LABELS.spendSite}. It opens again once ${where} is back to 0:00.`
+        ] );
+    } else {
+        showHeading( `No ${LABELS.earnedTime} left`, [
+            createAddressLine(), `${site} is a ${LABELS.spendSite}, and ${where} is at 0:00.`
+        ] );
+    }
     const heading = createStepHeading( 'Earn more time' );
     showStep( 'earned', [ createPanel( [
         heading,

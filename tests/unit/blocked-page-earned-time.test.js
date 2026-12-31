@@ -6,13 +6,20 @@ const SEARCH = `?url=${encodeURIComponent( ADDRESS )}`;
 function makeGroup( overrides = {} ) {
     return {
         id: 'fun', name: 'Fun', earnSites: [ 'learn.example', 'page:https://read.example/a' ],
-        rate: '10 min on Earn sites earns 10 min', balanceMs: 0, debtMs: 0, ...overrides
+        rate: '10 min on Earn sites earns 10 min', balanceMs: 0, loanMs: 0, ...overrides
     };
 }
 
-function outOfTime( groups = [ makeGroup() ], lenderId = 'fun' ) {
-    return { role: 'spend', groups, balanceMs: 0, isOut: true, lenderId };
+function outOfTime( groups = [ makeGroup() ], lenderId = 'fun', borrowMinutes = [ 5, 10 ] ) {
+    const balanceMs = groups.reduce( ( total, group ) => total + group.balanceMs, 0 );
+    return { role: 'spend', groups, balanceMs, isOut: true, lenderId, borrowMinutes };
 }
+
+function owing( group, borrowMinutes = [] ) {
+    return outOfTime( [ makeGroup( group ) ], borrowMinutes.length > 0 ? 'fun' : null, borrowMinutes );
+}
+
+const EARN_SITES = [ 'learn.example', 'page:https://read.example/a', 'a.example', 'b.example', 'c.example' ];
 
 describe( 'Blocked page with earned time', () => {
     let page;
@@ -48,30 +55,56 @@ describe( 'Blocked page with earned time', () => {
         expect( page.openInPlace ).not.toHaveBeenCalled();
     } );
 
+    it( 'should list only the first three Earn sites at 0:00', async () => {
+        page = await open( outOfTime( [ makeGroup( { earnSites: EARN_SITES } ) ] ) );
+        expect( document.querySelectorAll( '.earn-links a' ) ).toHaveLength( 3 );
+    } );
+
     it( 'should name every group when the site is in several', async () => {
         page = await open( outOfTime( [ makeGroup(), makeGroup( { id: 'b', name: 'Books' } ) ] ) );
         expect( getText( '#detail' ) ).toContain( 'every group it is in (Fun, Books) is at 0:00' );
         expect( document.querySelectorAll( '.earn-group' ) ).toHaveLength( 2 );
     } );
 
-    it( 'should borrow time and open the site', async () => {
+    it( 'should offer 5 or 10 min at 0:00, then borrow and open the site', async () => {
         page = await open( outOfTime() );
         page.answers.borrowEarnedTime = async () => ( { success: true, groupName: 'Fun' } );
 
-        expect( getText( '#step' ) ).toContain( 'Borrow from Fun.' );
+        expect( getText( '#step' ) ).toContain( 'Borrow from Fun' );
+        expect( [ ...document.querySelectorAll( '#step button' ) ].map( button => button.textContent ) ).toEqual( [ 'Borrow 5 min', 'Borrow 10 min' ] );
         await press( 'Borrow 10 min' );
 
         expect( page.sent ).toContainEqual( { type: 'borrowEarnedTime', url: ADDRESS, minutes: 10 } );
         expect( page.openInPlace ).toHaveBeenCalledWith( ADDRESS );
     } );
 
-    it( 'should say why it can\u2019t lend while a loan is unpaid, and show the debt', async () => {
-        page = await open( outOfTime( [ makeGroup( { debtMs: 300000 } ) ], null ) );
+    it( 'should say what is owed at the limit, link every Earn site, and offer no loan', async () => {
+        page = await open( owing( { balanceMs: -600000, loanMs: 600000, earnSites: EARN_SITES } ) );
 
+        expect( getText( 'h1' ) ).toBe( 'You owe 10:00' );
+        expect( getText( '#detail' ) ).toContain( 'It opens again once Fun is back to 0:00.' );
         expect( getButton( 'Borrow' ) ).toBeUndefined();
-        expect( getText( '#step' ) ).toContain( 'Fun still owes time.' );
-        expect( getText( '.earn-group' ) ).toContain( 'Balance \u22125:00 owed' );
-        expect( getText( '.earn-group .num.owed' ) ).toBe( '\u22125:00' );
+        expect( getText( '.earn-group .num.owed' ) ).toBe( '\u221210:00' );
+        const links = [ ...document.querySelectorAll( '.earn-links a' ) ].map( link => link.getAttribute( 'href' ) );
+        expect( links ).toEqual( [ 'https://learn.example', 'https://read.example/a', 'https://a.example', 'https://b.example', 'https://c.example' ] );
+    } );
+
+    it( 'should offer no loan while a closed loan is paid back', async () => {
+        page = await open( owing( { balanceMs: -30000 } ) );
+        expect( getText( 'h1' ) ).toBe( 'You owe 0:30' );
+        expect( getButton( 'Borrow' ) ).toBeUndefined();
+        expect( getText( '#step' ) ).toContain( 'Earn back to 0:00 to open Spend sites again.' );
+    } );
+
+    it( 'should offer 5 more min once a 5 min loan is used up and not yet paid back', async () => {
+        page = await open( owing( { balanceMs: -300000, loanMs: 300000 }, [ 5 ] ) );
+        page.answers.borrowEarnedTime = async () => ( { success: true, groupName: 'Fun' } );
+
+        expect( getText( 'h1' ) ).toBe( 'You owe 5:00' );
+        expect( [ ...document.querySelectorAll( '#step button' ) ].map( button => button.textContent ) ).toEqual( [ 'Borrow 5 more min' ] );
+        expect( getText( '#step' ) ).toContain( 'down to \u221210:00 in all' );
+        await press( 'Borrow 5 more min' );
+        expect( page.sent ).toContainEqual( { type: 'borrowEarnedTime', url: ADDRESS, minutes: 5 } );
     } );
 
     describe( 'with time left', () => {

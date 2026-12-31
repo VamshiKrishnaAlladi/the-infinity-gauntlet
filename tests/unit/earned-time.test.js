@@ -8,7 +8,7 @@ function makeGroup( overrides = {} ) {
 }
 
 function stateWith( buckets, extra = {} ) {
-    return { buckets, debtMs: 0, lastEarnAt: 0, lastSpendAt: 0, ...extra };
+    return { buckets, owedMs: 0, loanMs: 0, lastEarnAt: 0, lastSpendAt: 0, ...extra };
 }
 
 describe( 'Earned time', () => {
@@ -215,11 +215,36 @@ describe( 'Earned time', () => {
             expect( earnedTime.getBalanceMs( state, group, NOW + DAY_MS ) ).toBe( 0 );
         } );
 
-        it( 'pays back a loan before the balance grows', () => {
+        it( 'raises a balance below zero through zero, and closes an open loan at the first earning', () => {
             const group = makeGroup();
-            const state = earnedTime.earn( stateWith( [], { debtMs: 3 * MINUTE_MS } ), group, 5 * MINUTE_MS, NOW );
-            expect( state.debtMs ).toBe( 0 );
-            expect( earnedTime.getBalanceMs( state, group, NOW ) ).toBe( 2 * MINUTE_MS );
+            const owing = stateWith( [], { owedMs: 3 * MINUTE_MS, loanMs: 5 * MINUTE_MS } );
+            expect( earnedTime.getBalanceMs( owing, group, NOW ) ).toBe( -3 * MINUTE_MS );
+            const first = earnedTime.earn( owing, group, MINUTE_MS, NOW );
+            expect( earnedTime.getBalanceMs( first, group, NOW ) ).toBe( -2 * MINUTE_MS );
+            expect( first.loanMs ).toBe( 0 );
+            expect( earnedTime.getSpendableMs( first, group, NOW ) ).toBe( 0 );
+            const back = earnedTime.earn( first, group, 5 * MINUTE_MS, NOW + 5 * MINUTE_MS );
+            expect( earnedTime.getBalanceMs( back, group, NOW + 5 * MINUTE_MS ) ).toBe( 3 * MINUTE_MS );
+            expect( back.owedMs ).toBe( 0 );
+        } );
+
+        it( 'keeps an open loan when earning at zero, since nothing is owed yet', () => {
+            const group = makeGroup();
+            const earned = earnedTime.earn( stateWith( [], { loanMs: 5 * MINUTE_MS } ), group, MINUTE_MS, NOW );
+            expect( earned.loanMs ).toBe( 5 * MINUTE_MS );
+            expect( earnedTime.getSpendableMs( earned, group, NOW ) ).toBe( 6 * MINUTE_MS );
+        } );
+
+        it( 'caps only the time above zero', () => {
+            const group = makeGroup( { capMinutes: 1 } );
+            const state = earnedTime.earn( stateWith( [], { owedMs: 3 * MINUTE_MS } ), group, 10 * MINUTE_MS, NOW );
+            expect( earnedTime.getBalanceMs( state, group, NOW ) ).toBe( MINUTE_MS );
+        } );
+
+        it( 'never lets time below zero expire', () => {
+            const group = makeGroup( { expiryDays: 1 } );
+            const state = stateWith( [], { owedMs: 3 * MINUTE_MS } );
+            expect( earnedTime.getBalanceMs( state, group, NOW + 30 * DAY_MS ) ).toBe( -3 * MINUTE_MS );
         } );
 
         it( 'takes back the newest earnings first', () => {
@@ -248,10 +273,28 @@ describe( 'Earned time', () => {
             expect( short.lastSpendAt ).toBe( NOW );
         } );
 
-        it( 'never goes below zero', () => {
+        it( 'never goes below zero without an open loan', () => {
             const group = makeGroup();
             const [ state ] = earnedTime.spend( [ { group, state: stateWith( [ [ NOW, 1000 ] ] ) } ], 5000, NOW );
             expect( earnedTime.getBalanceMs( state, group, NOW ) ).toBe( 0 );
+        } );
+
+        it( 'goes below zero on an open loan, down to its amount', () => {
+            const group = makeGroup();
+            const [ state ] = earnedTime.spend( [ { group, state: stateWith( [ [ NOW, 1000 ] ], { loanMs: 5000 } ) } ], 9000, NOW );
+            expect( earnedTime.getBalanceMs( state, group, NOW ) ).toBe( -5000 );
+            expect( earnedTime.getSpendableMs( state, group, NOW ) ).toBe( 0 );
+        } );
+
+        it( 'spends every group\u2019s time above zero before any loan', () => {
+            const lender = makeGroup( { id: 'a' } );
+            const other = makeGroup( { id: 'b' } );
+            const [ lent, kept ] = earnedTime.spend( [
+                { group: lender, state: stateWith( [], { loanMs: 5 * MINUTE_MS } ) },
+                { group: other, state: stateWith( [ [ NOW, MINUTE_MS ] ] ) }
+            ], 2 * MINUTE_MS, NOW );
+            expect( earnedTime.getBalanceMs( kept, other, NOW ) ).toBe( 0 );
+            expect( earnedTime.getBalanceMs( lent, lender, NOW ) ).toBe( -MINUTE_MS );
         } );
 
         it( 'counts seconds once when two tabs spend', () => {
@@ -263,23 +306,62 @@ describe( 'Earned time', () => {
     } );
 
     describe( 'borrowing', () => {
-        it( 'lends once, only at zero', () => {
-            const group = makeGroup();
+        const group = makeGroup();
+
+        it( 'lends 5 or 10 min only at exactly 0:00 with no loan, and adds no time', () => {
             const empty = earnedTime.readGroupState( {}, 'g1' );
-            expect( earnedTime.canBorrow( empty, group, NOW ) ).toBe( true );
-            const lent = earnedTime.borrow( empty, group, 10, NOW );
-            expect( lent.debtMs ).toBe( 10 * MINUTE_MS );
-            expect( earnedTime.getBalanceMs( lent, group, NOW ) ).toBe( 10 * MINUTE_MS );
-            expect( earnedTime.canBorrow( lent, group, NOW ) ).toBe( false );
-            const [ spent ] = earnedTime.spend( [ { group, state: lent } ], 10 * MINUTE_MS, NOW );
-            expect( earnedTime.canBorrow( spent, group, NOW ) ).toBe( false );
+            expect( earnedTime.getBorrowMinutes( empty, group, NOW ) ).toEqual( [ 5, 10 ] );
+            const lent = earnedTime.borrow( empty, 10 );
+            expect( lent.loanMs ).toBe( 10 * MINUTE_MS );
+            expect( earnedTime.getBalanceMs( lent, group, NOW ) ).toBe( 0 );
+            expect( earnedTime.getSpendableMs( lent, group, NOW ) ).toBe( 10 * MINUTE_MS );
+            expect( earnedTime.getBorrowMinutes( lent, group, NOW ) ).toEqual( [] );
         } );
 
-        it( 'keeps the debt after the borrowed time expires', () => {
-            const group = makeGroup( { expiryDays: 1 } );
-            const lent = earnedTime.borrow( earnedTime.readGroupState( {}, 'g1' ), group, 5, NOW );
-            expect( earnedTime.readGroupState( { g1: lent }, 'g1' ).debtMs ).toBe( 5 * MINUTE_MS );
-            expect( earnedTime.getBalanceMs( lent, group, NOW + 2 * DAY_MS ) ).toBe( 0 );
+        it( 'never lends with time above zero', () => {
+            expect( earnedTime.getBorrowMinutes( stateWith( [ [ NOW, 1000 ] ] ), group, NOW ) ).toEqual( [] );
+        } );
+
+        it( 'tops a used-up 5 min loan up by 5, to \u221210:00 at most, until it is being paid back', () => {
+            const [ usedUp ] = earnedTime.spend( [ { group, state: earnedTime.borrow( stateWith( [] ), 5 ) } ], 5 * MINUTE_MS, NOW );
+            expect( earnedTime.getBalanceMs( usedUp, group, NOW ) ).toBe( -5 * MINUTE_MS );
+            expect( earnedTime.getBorrowMinutes( usedUp, group, NOW ) ).toEqual( [ 5 ] );
+            const [ atMost ] = earnedTime.spend( [ { group, state: earnedTime.borrow( usedUp, 5 ) } ], 5 * MINUTE_MS, NOW + 5 * MINUTE_MS );
+            expect( earnedTime.getBalanceMs( atMost, group, NOW ) ).toBe( -10 * MINUTE_MS );
+            expect( earnedTime.getBorrowMinutes( atMost, group, NOW ) ).toEqual( [] );
+            const repaying = earnedTime.earn( usedUp, group, 1000, NOW + MINUTE_MS );
+            expect( earnedTime.getBorrowMinutes( repaying, group, NOW ) ).toEqual( [] );
+        } );
+
+        it( 'lends nothing while owing, until back to 0:00', () => {
+            const owing = stateWith( [], { owedMs: 2000 } );
+            expect( earnedTime.getBorrowMinutes( owing, group, NOW ) ).toEqual( [] );
+            expect( earnedTime.getBorrowMinutes( earnedTime.earn( owing, group, 2000, NOW ), group, NOW ) ).toEqual( [ 5, 10 ] );
+        } );
+    } );
+
+    describe( 'migrating', () => {
+        const group = makeGroup( { expiryDays: 7 } );
+        const hour = 60 * MINUTE_MS;
+
+        it( 'turns time and a debt into one figure, taking the debt from the time that expires soonest', () => {
+            const saved = { buckets: [ [ NOW - 2 * hour, 15000 ], [ NOW - hour, 250000 ] ], debtMs: 26000, lastEarnAt: 5 };
+            const migrated = earnedTime.migrateGroupState( saved, group, NOW );
+            expect( migrated ).toEqual( { buckets: [ [ NOW - hour, 239000 ] ], owedMs: 0, loanMs: 0, lastEarnAt: 5 } );
+            expect( earnedTime.getBalanceMs( earnedTime.readGroupState( { g: migrated }, 'g' ), group, NOW ) ).toBe( 239000 );
+        } );
+
+        it( 'keeps what the time can\u2019t cover as owed, on a closed loan', () => {
+            const migrated = earnedTime.migrateGroupState( { buckets: [ [ NOW, 60000 ] ], debtMs: 240000 }, group, NOW );
+            const state = earnedTime.readGroupState( { g: migrated }, 'g' );
+            expect( earnedTime.getBalanceMs( state, group, NOW ) ).toBe( -180000 );
+            expect( earnedTime.getSpendableMs( state, group, NOW ) ).toBe( 0 );
+            expect( earnedTime.getBorrowMinutes( state, group, NOW ) ).toEqual( [] );
+        } );
+
+        it( 'leaves balances that are already one figure alone', () => {
+            const saved = { buckets: [ [ NOW, 1000 ] ], owedMs: 0, loanMs: 0 };
+            expect( earnedTime.migrateGroupState( saved, group, NOW ) ).toBe( saved );
         } );
     } );
 
@@ -319,23 +401,11 @@ describe( 'Earned time', () => {
             expect( earnedTime.describeRate( makeGroup( { earnMinutes: 2, spendMinutes: 1 } ) ) ).toBe( '2 min on Earn sites earns 1 min' );
         } );
 
-        it( 'shows one figure: the time to spend, or below zero what a loan owes when nothing is left', () => {
-            expect( earnedTime.getShownMs( { balanceMs: 265000, debtMs: 26000 } ) ).toBe( 265000 );
-            expect( earnedTime.getShownMs( { balanceMs: 60000 } ) ).toBe( 60000 );
-            expect( earnedTime.getShownMs( { balanceMs: 0, debtMs: 252000 } ) ).toBe( -252000 );
-            expect( earnedTime.getShownMs( { balanceMs: 0, debtMs: 0 } ) ).toBe( -0 );
-            expect( earnedTime.formatShownBalance( -252000 ) ).toBe( '\u22124:12' );
-            expect( earnedTime.formatShownBalance( -999 ) ).toBe( '0:00' );
-            expect( earnedTime.formatShownBalance( 5000 ) ).toBe( '0:05' );
+        it( 'writes a balance below zero with a minus sign', () => {
+            expect( earnedTime.formatSignedBalance( -252000 ) ).toBe( '\u22124:12' );
+            expect( earnedTime.formatSignedBalance( -999 ) ).toBe( '0:00' );
+            expect( earnedTime.formatSignedBalance( 5000 ) ).toBe( '0:05' );
             expect( [ -1000, -999, 0, 1000 ].map( earnedTime.isOwing ) ).toEqual( [ true, false, false, false ] );
-        } );
-    } );
-
-    describe( 'addEarnings', () => {
-        it( 'pays back a loan before adding time to spend', () => {
-            expect( earnedTime.addEarnings( { balanceMs: 60000, debtMs: 2000 }, 5000 ) ).toEqual( { balanceMs: 63000, debtMs: 0 } );
-            expect( earnedTime.addEarnings( { balanceMs: 0, debtMs: 9000 }, 5000 ) ).toEqual( { balanceMs: 0, debtMs: 4000 } );
-            expect( earnedTime.addEarnings( {}, 5000 ) ).toEqual( { balanceMs: 5000, debtMs: 0 } );
         } );
     } );
 

@@ -10,6 +10,7 @@
         spendSite: 'Spend site',
         balance: 'Balance',
         owed: 'owed',
+        borrowed: 'borrowed',
         earnedTime: 'earned time'
     };
 
@@ -20,8 +21,10 @@
     // Where the on-page badge was dragged to, by site, on this device.
     const INDICATOR_POSITIONS_KEY = 'earnedTimeIndicatorPositions';
     const BLOCK_LIST_KEY = 'blockedUrls';
-    // What an empty group can borrow, one loan at a time. It is paid back from the group's next earnings.
+    // A group at exactly 0:00 can borrow: spending may then go this far below zero. An unused-up loan can be
+    // topped up to the most a group may owe, until earning starts paying it back.
     const BORROW_MINUTES = [ 5, 10 ];
+    const MAX_LOAN_MINUTES = 10;
 
     const MINUTE_MS = 60 * 1000;
     const HOUR_MS = 60 * MINUTE_MS;
@@ -212,7 +215,9 @@
 
     // ---------- balances ----------
 
-    // Earned time is kept in hourly amounts, oldest first, so each amount can expire on its own.
+    // A group's balance is one signed figure. Earned time above zero is kept in hourly amounts, oldest first, so
+    // each amount can expire on its own. Time below zero, `owedMs`, never expires, and earnings fill it first.
+    // `loanMs` is how far below zero an open loan lets spending go; the first earning below zero closes it.
     function readGroupState( state, id ) {
         const saved = state?.[ id ] || {};
         const buckets = Array.isArray( saved.buckets )
@@ -220,7 +225,8 @@
             : [];
         return {
             buckets,
-            debtMs: saved.debtMs > 0 ? saved.debtMs : 0,
+            owedMs: saved.owedMs > 0 ? saved.owedMs : 0,
+            loanMs: saved.loanMs > 0 ? saved.loanMs : 0,
             lastEarnAt: Number.isFinite( saved.lastEarnAt ) ? saved.lastEarnAt : 0,
             lastSpendAt: Number.isFinite( saved.lastSpendAt ) ? saved.lastSpendAt : 0
         };
@@ -230,8 +236,64 @@
         return groupState.buckets.filter( ( [ earnedAt ] ) => earnedAt + group.expiryDays * DAY_MS > now );
     }
 
+    function sumBuckets( buckets ) {
+        return buckets.reduce( ( total, [ , ms ] ) => total + ms, 0 );
+    }
+
+    // Takes `ms` from the amounts that expire soonest. Returns what was taken.
+    function takeSoonest( buckets, ms ) {
+        let left = ms;
+        while ( left > 0 && buckets.length > 0 ) {
+            const used = Math.min( buckets[ 0 ][ 1 ], left );
+            buckets[ 0 ][ 1 ] -= used;
+            left -= used;
+            if ( buckets[ 0 ][ 1 ] <= 0 ) buckets.shift();
+        }
+        return ms - left;
+    }
+
+    // Balances saved before the balance was one signed figure kept a loan's debt beside the earned time. They
+    // become the same figure, the time less the debt: the debt takes the time that would expire soonest, and
+    // what time can't cover stays owed, as a closed loan.
+    function migrateGroupState( saved, group, now ) {
+        if ( !saved || !( 'debtMs' in saved ) ) return saved;
+        const { debtMs, ...rest } = saved;
+        const groupState = readGroupState( { saved: rest }, 'saved' );
+        const buckets = getLiveBuckets( groupState, group, now ).map( bucket => [ ...bucket ] );
+        const debt = debtMs > 0 ? debtMs : 0;
+        const owedMs = debt - takeSoonest( buckets, debt );
+        return { ...rest, buckets, owedMs, loanMs: 0 };
+    }
+
+    // Time that can be spent: the earned time above zero.
+    function getEarnedMs( groupState, group, now ) {
+        return sumBuckets( getLiveBuckets( groupState, group, now ) );
+    }
+
     function getBalanceMs( groupState, group, now ) {
-        return getLiveBuckets( groupState, group, now ).reduce( ( total, [ , ms ] ) => total + ms, 0 );
+        return getEarnedMs( groupState, group, now ) - groupState.owedMs;
+    }
+
+    function getLoanLeftMs( groupState ) {
+        return Math.max( 0, groupState.loanMs - groupState.owedMs );
+    }
+
+    // What spending may still use: the earned time, then what is left of an open loan.
+    function getSpendableMs( groupState, group, now ) {
+        return getEarnedMs( groupState, group, now ) + getLoanLeftMs( groupState );
+    }
+
+    // The minutes a group can borrow now: at exactly 0:00 with no open loan, or more on an open loan that is used
+    // up and not yet being paid back, up to the most a group may owe. Never with time above zero.
+    function getBorrowMinutes( groupState, group, now ) {
+        if ( getEarnedMs( groupState, group, now ) > 0 ) return [];
+        if ( groupState.loanMs === 0 ) return groupState.owedMs === 0 ? BORROW_MINUTES : [];
+        if ( getLoanLeftMs( groupState ) > 0 ) return [];
+        return BORROW_MINUTES.filter( minutes => groupState.loanMs + minutes * MINUTE_MS <= MAX_LOAN_MINUTES * MINUTE_MS );
+    }
+
+    function borrow( groupState, minutes ) {
+        return { ...groupState, loanMs: groupState.loanMs + minutes * MINUTE_MS };
     }
 
     // Two tabs reporting the same seconds, such as a mini player and the page in front, count them once.
@@ -248,26 +310,16 @@
         return buckets;
     }
 
-    // Earnings pay back a loan before the balance goes up again.
+    // Earnings bring a balance below zero back up first. The cap only limits the time above zero.
     function earn( groupState, group, activeMs, now ) {
         const newMs = getNewMs( activeMs, groupState.lastEarnAt, now );
         const buckets = getLiveBuckets( groupState, group, now ).map( bucket => [ ...bucket ] );
-        const balance = buckets.reduce( ( total, [ , ms ] ) => total + ms, 0 );
-        const room = Math.max( 0, group.capMinutes * MINUTE_MS - balance );
+        const room = Math.max( 0, group.capMinutes * MINUTE_MS - sumBuckets( buckets ) );
         const earned = Math.round( newMs * group.spendMinutes / group.earnMinutes );
-        const repaid = Math.min( groupState.debtMs || 0, earned );
-        addToBuckets( buckets, Math.min( room, earned - repaid ), now );
-        return { ...groupState, buckets, debtMs: ( groupState.debtMs || 0 ) - repaid, lastEarnAt: now };
-    }
-
-    function canBorrow( groupState, group, now ) {
-        return !( groupState.debtMs > 0 ) && getBalanceMs( groupState, group, now ) <= 0;
-    }
-
-    function borrow( groupState, group, minutes, now ) {
-        const ms = minutes * MINUTE_MS;
-        const buckets = addToBuckets( getLiveBuckets( groupState, group, now ).map( bucket => [ ...bucket ] ), ms, now );
-        return { ...groupState, buckets, debtMs: ( groupState.debtMs || 0 ) + ms };
+        const filled = Math.min( groupState.owedMs, earned );
+        addToBuckets( buckets, Math.min( room, earned - filled ), now );
+        const loanMs = filled > 0 ? 0 : groupState.loanMs;
+        return { ...groupState, buckets, owedMs: groupState.owedMs - filled, loanMs, lastEarnAt: now };
     }
 
     // Takes back time that was earned while a Spend site turned out to be in use, newest first.
@@ -291,12 +343,13 @@
     }
 
     // A Spend site in several groups uses the time that would expire soonest first, from whichever group
-    // holds it, so none goes to waste. `items` are { group, state }, and the result is their new states.
+    // holds it, so none goes to waste. Only then does it spend an open loan, in the order of the settings.
+    // `items` are { group, state }, and the result is their new states.
     function spend( items, activeMs, now ) {
         const lastSpendAt = Math.max( 0, ...items.map( ( { state } ) => state.lastSpendAt ) );
         let left = Math.round( getNewMs( activeMs, lastSpendAt, now ) );
         const live = items.map( ( { group, state } ) => ( {
-            group, buckets: getLiveBuckets( state, group, now ).map( bucket => [ ...bucket ] )
+            group, buckets: getLiveBuckets( state, group, now ).map( bucket => [ ...bucket ] ), owedMs: state.owedMs
         } ) );
         const expiresAt = ( { group, buckets } ) => buckets[ 0 ][ 0 ] + group.expiryDays * DAY_MS;
 
@@ -304,13 +357,16 @@
             const soonest = live.filter( item => item.buckets.length > 0 )
                 .reduce( ( best, item ) => ( !best || expiresAt( item ) < expiresAt( best ) ? item : best ), null );
             if ( !soonest ) break;
-            const bucket = soonest.buckets[ 0 ];
-            const used = Math.min( bucket[ 1 ], left );
-            bucket[ 1 ] -= used;
-            left -= used;
-            if ( bucket[ 1 ] <= 0 ) soonest.buckets.shift();
+            left -= takeSoonest( soonest.buckets, Math.min( left, soonest.buckets[ 0 ][ 1 ] ) );
         }
-        return items.map( ( { state }, index ) => ( { ...state, buckets: live[ index ].buckets, lastSpendAt: now } ) );
+        items.forEach( ( { state }, index ) => {
+            const borrowed = Math.min( left, getLoanLeftMs( { ...state, owedMs: live[ index ].owedMs } ) );
+            live[ index ].owedMs += borrowed;
+            left -= borrowed;
+        } );
+        return items.map( ( { state }, index ) => ( {
+            ...state, buckets: live[ index ].buckets, owedMs: live[ index ].owedMs, lastSpendAt: now
+        } ) );
     }
 
     // ---------- changes ----------
@@ -340,19 +396,7 @@
         return hours > 0 ? `${hours}:${String( minutes ).padStart( 2, '0' )}:${seconds}` : `${minutes}:${seconds}`;
     }
 
-    // The one figure every page shows: the time that can be spent now. With nothing to spend, a loan still owed
-    // shows below zero, and earning brings it back up.
-    function getShownMs( { balanceMs = 0, debtMs = 0 } = {} ) {
-        return balanceMs > 0 ? balanceMs : -debtMs;
-    }
-
-    // Earnings pay back a loan before they can be spent.
-    function addEarnings( { balanceMs = 0, debtMs = 0 } = {}, ms ) {
-        const repaid = Math.min( debtMs, ms );
-        return { balanceMs: balanceMs + ms - repaid, debtMs: debtMs - repaid };
-    }
-
-    function formatShownBalance( ms ) {
+    function formatSignedBalance( ms ) {
         return ms < 0 && Math.floor( -ms / 1000 ) > 0 ? `\u2212${formatBalance( -ms )}` : formatBalance( ms );
     }
 
@@ -401,6 +445,7 @@
         INDICATOR_POSITIONS_KEY,
         BLOCK_LIST_KEY,
         BORROW_MINUTES,
+        MAX_LOAN_MINUTES,
         DEFAULTS,
         LIMITS,
         WARNING_MS,
@@ -415,9 +460,12 @@
         removeSameSites,
         isSameEntry,
         resolveSite,
-        canBorrow,
+        getBorrowMinutes,
         borrow,
         readGroupState,
+        migrateGroupState,
+        getEarnedMs,
+        getSpendableMs,
         getBalanceMs,
         getNewMs,
         earn,
@@ -426,9 +474,7 @@
         getOverlapMs,
         isWeakerGroup,
         formatBalance,
-        formatShownBalance,
-        getShownMs,
-        addEarnings,
+        formatSignedBalance,
         isOwing,
         formatMinutes,
         describeRate,

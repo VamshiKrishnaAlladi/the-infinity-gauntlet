@@ -487,3 +487,7 @@ button {
 .num.owed {
     color: var(--danger);
 }
+
+.num.borrowed {
+    color: var(--accent-text);
+}

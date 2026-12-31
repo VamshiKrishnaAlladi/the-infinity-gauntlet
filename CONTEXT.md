@@ -128,7 +128,7 @@ The 10 seconds after blocking from the popup in which Undo removes the new Block
 
 ### Earned Time Group
 
-A set of Earn Sites and Spend Sites with a rate (minutes on Earn Sites for minutes on Spend Sites, entered as a ratio such as `2 : 1` or a factor such as `×0.5`), an expiry in days and a cap. Groups are kept in Chrome sync storage under `earnedTimeGroups`. The names the person sees, such as "Earn sites", are in `LABELS` in `src/utils/earned-time.js`. Editing a group so that more time can be spent, deleting one that has Spend Sites, or moving a site off the block list into one is Weakening a Block.
+A set of Earn Sites and Spend Sites with a rate (kept as whole minutes on Earn Sites for minutes on Spend Sites, shown and entered as minutes to spend per minute earned, such as `1 : 0.5`), an expiry in days and a cap. Groups are kept in Chrome sync storage under `earnedTimeGroups`. The names the person sees, such as "Earn sites", are in `LABELS` in `src/utils/earned-time.js`. Editing a group so that more time can be spent, deleting one that has Spend Sites, or moving a site off the block list into one is Weakening a Block.
 
 ### Earn Site
 

@@ -348,31 +348,23 @@
         return b === 0 ? a : getGreatestDivisor( b, a % b );
     }
 
-    function toWholeRatio( earn, spend ) {
-        const scale = 10 ** Math.max( ...[ earn, spend ].map( text => ( text.split( '.' )[ 1 ] || '' ).length ) );
-        const whole = [ Math.round( Number( earn ) * scale ), Math.round( Number( spend ) * scale ) ];
-        const divisor = getGreatestDivisor( ...whole );
-        return divisor > 0 ? whole.map( value => value / divisor ) : whole;
+    // Minutes to spend per minute earned, as in "1 : 0.5".
+    const RATE_FACTOR_LIMITS = [ 0.05, 10 ];
+
+    // "0.5" or "×0.5" spends half a minute per minute earned, kept as whole minutes (2 earned for 1 spent).
+    // Null when it isn't a number within the limits, with at most two decimals.
+    function parseRateFactor( text ) {
+        const match = String( text ).trim().match( /^[x\u00d7*]?\s*(\d*(?:\.\d{1,2})?)$/i );
+        const factor = Number( match?.[ 1 ] );
+        if ( !match?.[ 1 ] || !( factor >= RATE_FACTOR_LIMITS[ 0 ] && factor <= RATE_FACTOR_LIMITS[ 1 ] ) ) return null;
+        const scale = 10 ** ( match[ 1 ].split( '.' )[ 1 ] || '' ).length;
+        const spend = Math.round( factor * scale );
+        const divisor = getGreatestDivisor( scale, spend );
+        return { earnMinutes: scale / divisor, spendMinutes: spend / divisor };
     }
 
-    // "2 : 1" earns a minute for every two, and "x0.5" or "0.5" is the same as a factor. Null when the text is
-    // neither, or the minutes it comes to are outside the limits.
-    function parseRate( text ) {
-        const value = String( text ).trim().toLowerCase().replace( /\s+/g, '' );
-        const number = '(\\d+(?:\\.\\d{1,2})?)';
-        const ratio = value.match( new RegExp( `^${number}[:/]${number}$` ) );
-        const factor = value.match( new RegExp( `^[x\u00d7*]?${number}x?$` ) );
-        const parts = ratio ? [ ratio[ 1 ], ratio[ 2 ] ] : factor ? [ '1', factor[ 1 ] ] : null;
-        if ( !parts ) return null;
-        const [ earnMinutes, spendMinutes ] = toWholeRatio( ...parts );
-        const isInRange = ( number, [ lowest, highest ] ) => number >= lowest && number <= highest;
-        if ( !isInRange( earnMinutes, LIMITS.earnMinutes ) || !isInRange( spendMinutes, LIMITS.spendMinutes ) ) return null;
-        return { earnMinutes, spendMinutes };
-    }
-
-    function formatRate( { earnMinutes, spendMinutes } ) {
-        const divisor = getGreatestDivisor( earnMinutes, spendMinutes );
-        return `${earnMinutes / divisor} : ${spendMinutes / divisor}`;
+    function formatRateFactor( { earnMinutes, spendMinutes } ) {
+        return String( Number( ( spendMinutes / earnMinutes ).toFixed( 2 ) ) );
     }
 
     function describeRate( group ) {
@@ -412,8 +404,9 @@
         formatBalance,
         formatMinutes,
         describeRate,
-        parseRate,
-        formatRate
+        RATE_FACTOR_LIMITS,
+        parseRateFactor,
+        formatRateFactor
     };
 
     root.InfinityGauntletEarnedTime = api;

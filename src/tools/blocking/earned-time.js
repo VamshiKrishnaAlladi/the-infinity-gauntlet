@@ -31,7 +31,7 @@ function describeGroup( group ) {
     return [
         countOf( group.earnSites.length, LABELS.earnSite, LABELS.earnSites ),
         countOf( group.spendSites.length, LABELS.spendSite, LABELS.spendSites ),
-        earnedTime.formatRate( group )
+        `1 : ${earnedTime.formatRateFactor( group )}`
     ].join( ' \u00b7 ' );
 }
 
@@ -59,19 +59,99 @@ function saveGroups( groups ) {
 
 // ---------- the editor ----------
 
-function createSitesField( { id, label, placeholder } ) {
-    const input = createElement( 'textarea', {
-        className: 'field sites-field',
-        attributes: {
-            id, rows: '3', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false',
-            placeholder, 'aria-describedby': 'group-problem'
+function createRowProblem( id ) {
+    const element = createElement( 'p', { className: 'error', attributes: { id, role: 'alert' } } );
+    element.hidden = true;
+    return {
+        element,
+        show( text ) {
+            element.replaceChildren( createIcon( 'alert' ), createElement( 'span', { children: [ text ] } ) );
+            element.hidden = false;
+        },
+        clear() {
+            element.hidden = true;
+            element.replaceChildren();
         }
+    };
+}
+
+// One field per site, so a mistake can be shown on its own row.
+function createSiteList( { role, label, singular, placeholder } ) {
+    const rows = createElement( 'div', { className: 'site-rows' } );
+    const add = createButton( {
+        ariaLabel: `Add ${singular}`, children: [ createIcon( 'plus' ) ], onClick: () => addRow( '' ).input.focus()
     } );
-    const element = createElement( 'div', { children: [
-        createElement( 'label', { className: 'lbl', attributes: { for: id }, children: [ label ] } ),
-        input
+    add.classList.add( 'quiet', 'icon-only' );
+    const element = createElement( 'fieldset', { className: 'site-list', children: [
+        createElement( 'legend', { className: 'lbl', children: [ label ] } ), rows, add
     ] } );
-    return { element, input };
+    const entries = new Map();
+    let count = 0;
+
+    function addRow( value ) {
+        count += 1;
+        const problem = createRowProblem( `${role}-site-problem-${count}` );
+        const input = createElement( 'input', {
+            className: 'field',
+            attributes: {
+                type: 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', placeholder,
+                'aria-label': singular, 'aria-describedby': problem.element.id
+            }
+        } );
+        input.value = value;
+        const remove = createButton( { children: [ createIcon( 'close' ) ], onClick: () => removeRow( row ) } );
+        remove.classList.add( 'quiet', 'icon-only' );
+        const nameRemove = () => remove.setAttribute( 'aria-label', `Remove ${input.value.trim() || singular}` );
+        input.addEventListener( 'input', nameRemove );
+        nameRemove();
+        const row = createElement( 'div', { className: 'site-row', children: [ input, remove, problem.element ] } );
+        entries.set( row, { input, problem } );
+        rows.append( row );
+        return { input };
+    }
+
+    function removeRow( row ) {
+        const next = row.nextElementSibling || row.previousElementSibling;
+        row.remove();
+        entries.delete( row );
+        ( next ? entries.get( next ).input : addRow( '' ).input ).focus();
+    }
+
+    function set( sites ) {
+        rows.replaceChildren();
+        entries.clear();
+        for ( const site of sites.length > 0 ? sites : [ '' ] ) addRow( site );
+    }
+
+    // The sites to save, or the row that isn't an address. Empty rows are skipped.
+    function read() {
+        const sites = [];
+        for ( const { input } of entries.values() ) {
+            const text = input.value.trim();
+            if ( !text ) continue;
+            const entry = toEntry( text, 'section' );
+            if ( !entry ) return { input, text: `\u201c${text}\u201d isn\u2019t an address.` };
+            if ( !sites.some( existing => existing.toLowerCase() === entry.toLowerCase() ) ) sites.push( entry );
+        }
+        return { sites };
+    }
+
+    function findInput( entry ) {
+        return [ ...entries.values() ].find( ( { input } ) => toEntry( input.value.trim(), 'section' ) === entry )?.input || null;
+    }
+
+    function showProblem( input, text ) {
+        for ( const { input: other, problem } of entries.values() ) {
+            if ( other === input ) problem.show( text );
+            else problem.clear();
+        }
+    }
+
+    function clearProblems() {
+        for ( const { problem } of entries.values() ) problem.clear();
+    }
+
+    return { element, set, read, findInput, showProblem, clearProblems, has: input => element.contains( input ) };
 }
 
 function createNumberInput( { name, label } ) {
@@ -93,30 +173,64 @@ function createInlineField( { id, label, input, after } ) {
     ] } );
 }
 
-// Reads one address per line, as entries to save, or the first line that isn't an address.
-export function readSites( text ) {
-    const entries = [];
-    for ( const line of text.split( /[\n,]/ ).map( part => part.trim() ).filter( Boolean ) ) {
-        const entry = toEntry( line, 'section' );
-        if ( !entry ) return { invalid: line };
-        if ( !entries.some( existing => existing.toLowerCase() === entry.toLowerCase() ) ) entries.push( entry );
+function createRateField() {
+    const [ lowest, highest ] = earnedTime.RATE_FACTOR_LIMITS;
+    const shown = createElement( 'b', { className: 'num' } );
+    const input = createElement( 'input', {
+        className: 'field rate',
+        attributes: {
+            id: 'group-rate', inputmode: 'decimal', autocomplete: 'off', spellcheck: 'false',
+            'aria-label': 'Minutes to spend per minute earned', 'aria-describedby': 'group-rate-hint group-problem'
+        }
+    } );
+    const hint = createElement( 'span', { className: 'small muted', attributes: { id: 'group-rate-hint' }, children: [ 'min to spend per min earned' ] } );
+    const change = createButton( { label: 'Change', variant: 'quiet', ariaLabel: 'Change rate', onClick: () => edit() } );
+    const element = createElement( 'div', { className: 'inline-field rate-field', children: [
+        createElement( 'span', { className: 'small muted', children: [ 'Rate' ] } ),
+        createElement( 'span', { className: 'num', children: [ '1 :' ] } ),
+        shown, input, hint, change
+    ] } );
+    let saved = null;
+
+    function show( isEditing ) {
+        shown.hidden = isEditing;
+        change.hidden = isEditing;
+        input.hidden = !isEditing;
+        hint.hidden = !isEditing;
     }
-    return { entries };
+
+    function edit() {
+        show( true );
+        input.focus();
+        input.select();
+    }
+
+    function set( group ) {
+        saved = { earnMinutes: group.earnMinutes, spendMinutes: group.spendMinutes };
+        shown.textContent = earnedTime.formatRateFactor( saved );
+        input.value = shown.textContent;
+        show( false );
+    }
+
+    // An untouched rate keeps its exact minutes, so a group saved with another ratio doesn't change.
+    function read() {
+        if ( input.hidden || input.value.trim() === shown.textContent ) return { rate: saved };
+        const rate = earnedTime.parseRateFactor( input.value );
+        return rate ? { rate } : { input, text: `Enter a number from ${lowest} to ${highest}, such as 0.5.` };
+    }
+
+    return { element, input, set, read, edit };
 }
 
 function createEditor( { onSave, onCancel } ) {
     const problem = createProblemLine( 'group-problem' );
     const prompt = createChoicePrompt( 'Sites on the block list' );
     const name = createField( { id: 'group-name', label: 'Group name', attributes: { autocomplete: 'off', maxlength: '60' } } );
-    const earnSites = createSitesField( { id: 'earn-sites', label: LABELS.earnSites, placeholder: 'linkedin.com/learning' } );
-    const spendSites = createSitesField( { id: 'spend-sites', label: LABELS.spendSites, placeholder: 'youtube.com' } );
-    const rate = createElement( 'input', {
-        className: 'field rate',
-        attributes: {
-            id: 'group-rate', autocomplete: 'off', spellcheck: 'false', placeholder: '1 : 1',
-            'aria-describedby': 'group-rate-hint group-problem'
-        }
-    } );
+    const siteLists = {
+        earn: createSiteList( { role: 'earn', label: LABELS.earnSites, singular: LABELS.earnSite, placeholder: 'linkedin.com/learning' } ),
+        spend: createSiteList( { role: 'spend', label: LABELS.spendSites, singular: LABELS.spendSite, placeholder: 'youtube.com' } )
+    };
+    const rate = createRateField();
     const numbers = Object.fromEntries( NUMBER_FIELDS.map( ( { name: field, label } ) => [ field, createNumberInput( { name: field, label } ) ] ) );
     const more = createElement( 'details', { className: 'more', children: [
         createElement( 'summary', { className: 'small muted', children: [ 'More' ] } ),
@@ -132,10 +246,8 @@ function createEditor( { onSave, onCancel } ) {
         children: [
             heading,
             name.element,
-            createElement( 'div', { className: 'site-fields', children: [ earnSites.element, spendSites.element ] } ),
-            createInlineField( { id: 'group-rate', label: 'Rate', input: rate, after: createElement( 'span', {
-                attributes: { id: 'group-rate-hint' }, children: [ 'earn : spend, such as 2 : 1 or \u00d70.5' ]
-            } ) } ),
+            createElement( 'div', { className: 'site-fields', children: [ siteLists.earn.element, siteLists.spend.element ] } ),
+            rate.element,
             more,
             problem.element,
             prompt.element,
@@ -153,10 +265,23 @@ function createEditor( { onSave, onCancel } ) {
         input?.focus();
     }
 
+    function showProblem( input, text ) {
+        const list = Object.values( siteLists ).find( siteList => siteList.has( input ) );
+        if ( list ) list.showProblem( input, text );
+        else problem.show( text );
+        markInvalid( input );
+    }
+
+    function clearProblems() {
+        problem.clear();
+        for ( const siteList of Object.values( siteLists ) ) siteList.clearProblems();
+        markInvalid( null );
+    }
+
     function readNumbers() {
-        const ratio = earnedTime.parseRate( rate.value );
-        if ( !ratio ) return { input: rate, text: 'Enter the rate as earn : spend, such as 2 : 1, or a factor such as \u00d70.5.' };
-        const values = { ...ratio };
+        const { rate: minutes, ...rateProblem } = rate.read();
+        if ( !minutes ) return rateProblem;
+        const values = { ...minutes };
         for ( const { name: field, unit } of NUMBER_FIELDS ) {
             const value = Number( numbers[ field ].value );
             const [ lowest, highest ] = LIMITS[ field ];
@@ -169,38 +294,40 @@ function createEditor( { onSave, onCancel } ) {
     }
 
     function readDraft() {
-        const sites = {};
-        for ( const [ field, input ] of [ [ 'earnSites', earnSites.input ], [ 'spendSites', spendSites.input ] ] ) {
-            const { entries, invalid } = readSites( input.value );
-            if ( invalid ) return { input, text: `\u201c${invalid}\u201d isn\u2019t an address. Enter one such as example.com.` };
-            sites[ field ] = entries;
-        }
+        const earn = siteLists.earn.read();
+        if ( !earn.sites ) return earn;
+        const spend = siteLists.spend.read();
+        if ( !spend.sites ) return spend;
         const { values, ...numberProblem } = readNumbers();
         if ( !values ) return numberProblem;
-        return { group: earnedTime.normalizeGroup( { id: editing.id, name: name.input.value, ...sites, ...values } ) };
+        return { group: earnedTime.normalizeGroup( {
+            id: editing.id, name: name.input.value, earnSites: earn.sites, spendSites: spend.sites, ...values
+        } ) };
     }
 
     form.addEventListener( 'submit', async event => {
         event.preventDefault();
         const draft = readDraft();
         if ( !draft.group ) {
-            problem.show( draft.text );
-            markInvalid( draft.input );
+            showProblem( draft.input, draft.text );
             return;
         }
         prompt.hide();
         showFailure( await onSave( draft.group, editing.previous ) );
     } );
     form.addEventListener( 'input', () => {
-        problem.clear();
+        clearProblems();
         prompt.hide();
-        markInvalid( null );
     } );
 
     function showFailure( failure ) {
         if ( !failure ) return;
-        problem.show( failure.text );
-        markInvalid( failure.role === 'earn' ? earnSites.input : failure.role === 'spend' ? spendSites.input : null );
+        const input = failure.role && siteLists[ failure.role ].findInput( failure.entry );
+        if ( input ) showProblem( input, failure.text );
+        else {
+            problem.show( failure.text );
+            markInvalid( null );
+        }
     }
 
     function open( group ) {
@@ -208,14 +335,13 @@ function createEditor( { onSave, onCancel } ) {
         editing = { id: group?.id || createGroupId(), previous: group || null };
         heading.textContent = group ? `Edit ${group.name}` : 'New group';
         name.input.value = values.name;
-        earnSites.input.value = values.earnSites.join( '\n' );
-        spendSites.input.value = values.spendSites.join( '\n' );
-        rate.value = earnedTime.formatRate( values );
+        siteLists.earn.set( values.earnSites );
+        siteLists.spend.set( values.spendSites );
+        rate.set( values );
         for ( const { name: field } of NUMBER_FIELDS ) numbers[ field ].value = String( values[ field ] );
         more.open = false;
-        problem.clear();
+        clearProblems();
         prompt.hide();
-        markInvalid( null );
         form.hidden = false;
         name.input.focus();
     }

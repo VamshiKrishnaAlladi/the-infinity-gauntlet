@@ -321,25 +321,28 @@ describe( 'Earned time', () => {
     } );
 
     describe( 'rates', () => {
-        it( 'should read a ratio or a factor as whole minutes', () => {
-            expect( earnedTime.parseRate( '1 : 1' ) ).toEqual( { earnMinutes: 1, spendMinutes: 1 } );
-            expect( earnedTime.parseRate( '2:1' ) ).toEqual( { earnMinutes: 2, spendMinutes: 1 } );
-            expect( earnedTime.parseRate( '10/5' ) ).toEqual( { earnMinutes: 2, spendMinutes: 1 } );
-            expect( earnedTime.parseRate( '\u00d70.5' ) ).toEqual( { earnMinutes: 2, spendMinutes: 1 } );
-            expect( earnedTime.parseRate( 'x1.5' ) ).toEqual( { earnMinutes: 2, spendMinutes: 3 } );
-            expect( earnedTime.parseRate( '2x' ) ).toEqual( { earnMinutes: 1, spendMinutes: 2 } );
-            expect( earnedTime.parseRate( '0.25' ) ).toEqual( { earnMinutes: 4, spendMinutes: 1 } );
+        it( 'should read minutes to spend per minute earned as whole minutes', () => {
+            expect( earnedTime.parseRateFactor( '1' ) ).toEqual( { earnMinutes: 1, spendMinutes: 1 } );
+            expect( earnedTime.parseRateFactor( '0.5' ) ).toEqual( { earnMinutes: 2, spendMinutes: 1 } );
+            expect( earnedTime.parseRateFactor( '\u00d70.5' ) ).toEqual( { earnMinutes: 2, spendMinutes: 1 } );
+            expect( earnedTime.parseRateFactor( 'x2' ) ).toEqual( { earnMinutes: 1, spendMinutes: 2 } );
+            expect( earnedTime.parseRateFactor( ' .25 ' ) ).toEqual( { earnMinutes: 4, spendMinutes: 1 } );
+            expect( earnedTime.parseRateFactor( '1.5' ) ).toEqual( { earnMinutes: 2, spendMinutes: 3 } );
+            expect( earnedTime.parseRateFactor( '0.05' ) ).toEqual( { earnMinutes: 20, spendMinutes: 1 } );
+            expect( earnedTime.parseRateFactor( '10' ) ).toEqual( { earnMinutes: 1, spendMinutes: 10 } );
         } );
 
-        it( 'should refuse what it can\u2019t read', () => {
-            [ '', 'fast', '0:1', '1:0', '-1', '\u00d70', '1:2:3', '0.001' ].forEach( text => {
-                expect( earnedTime.parseRate( text ) ).toBeNull();
+        it( 'should refuse what isn\u2019t a number within the limits', () => {
+            [ '', '.', 'fast', '0', '-1', '0.04', '10.5', '2:1', '0.333', '1e1' ].forEach( text => {
+                expect( earnedTime.parseRateFactor( text ) ).toBeNull();
             } );
         } );
 
-        it( 'should show a rate reduced', () => {
-            expect( earnedTime.formatRate( makeGroup( { earnMinutes: 10, spendMinutes: 10 } ) ) ).toBe( '1 : 1' );
-            expect( earnedTime.formatRate( makeGroup( { earnMinutes: 4, spendMinutes: 2 } ) ) ).toBe( '2 : 1' );
+        it( 'should show any saved ratio as minutes to spend per minute earned', () => {
+            expect( earnedTime.formatRateFactor( makeGroup( { earnMinutes: 10, spendMinutes: 10 } ) ) ).toBe( '1' );
+            expect( earnedTime.formatRateFactor( makeGroup( { earnMinutes: 4, spendMinutes: 2 } ) ) ).toBe( '0.5' );
+            expect( earnedTime.formatRateFactor( makeGroup( { earnMinutes: 3, spendMinutes: 1 } ) ) ).toBe( '0.33' );
+            expect( earnedTime.formatRateFactor( makeGroup( { earnMinutes: 1, spendMinutes: 2 } ) ) ).toBe( '2' );
         } );
     } );
 } );

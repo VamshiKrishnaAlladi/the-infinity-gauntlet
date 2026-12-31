@@ -36,11 +36,26 @@ describe( 'Earned time settings', () => {
         await settle();
     }
 
+    const siteList = label => [ ...groupForm().querySelectorAll( 'fieldset' ) ].find( list => list.querySelector( 'legend' ).textContent === label );
+    const siteInputs = label => [ ...siteList( label ).querySelectorAll( 'input' ) ];
+    const rowProblem = label => [ ...siteList( label ).querySelectorAll( '.error:not([hidden])' ) ].map( element => element.textContent ).join();
+    const rateInput = () => document.getElementById( 'group-rate' );
+
+    // One site per line, as in a row each.
+    function setSites( label, text ) {
+        const sites = text ? text.split( '\n' ) : [];
+        while ( siteInputs( label ).length < sites.length ) named( `Add ${label.replace( /s$/, '' )}` ).click();
+        siteInputs( label ).forEach( ( input, index ) => { input.value = sites[ index ] || ''; } );
+    }
+
     async function fillGroup( { name = 'Fun', earn = '', spend = '', rate } = {} ) {
         document.getElementById( 'group-name' ).value = name;
-        if ( rate !== undefined ) document.getElementById( 'group-rate' ).value = rate;
-        document.getElementById( 'earn-sites' ).value = earn;
-        document.getElementById( 'spend-sites' ).value = spend;
+        if ( rate !== undefined ) {
+            if ( rateInput().hidden ) named( 'Change rate' ).click();
+            rateInput().value = rate;
+        }
+        setSites( 'Earn sites', earn );
+        setSites( 'Spend sites', spend );
         groupForm().dispatchEvent( new Event( 'submit', { cancelable: true, bubbles: true } ) );
         await settle();
     }
@@ -76,30 +91,64 @@ describe( 'Earned time settings', () => {
         await click( button( 'New group' ) );
         await fillGroup( { name: 'Books', earn: 'learn.example\nread.example/a', spend: 'youtube.com/watch' } );
         expect( savedGroups() ).toEqual( [ expect.objectContaining( {
-            name: 'Books', earnSites: [ 'learn.example', 'read.example/a' ], spendSites: [ 'youtube.com/watch' ], earnMinutes: 1, spendMinutes: 1, expiryDays: 7, capMinutes: 120
+            name: 'Books', earnSites: [ 'learn.example', 'read.example/a' ], spendSites: [ 'youtube.com/watch' ], earnMinutes: 10, spendMinutes: 10, expiryDays: 7, capMinutes: 120
         } ) ] );
         expect( groupForm().hidden ).toBe( true );
     } );
 
-    it( 'should take the rate as a ratio or a factor', async () => {
+    it( 'should show the rate, and take a new one only after Change', async () => {
         await openBlocking();
         await click( button( 'New group' ) );
-        expect( document.getElementById( 'group-rate' ).value ).toBe( '1 : 1' );
-        await fillGroup( { name: 'Half', earn: 'a.example', rate: '\u00d70.5' } );
+        const shownRate = () => [ ...groupForm().querySelector( '.rate-field' ).children ].filter( part => !part.hidden ).map( part => part.textContent ).join( ' ' );
+        expect( shownRate() ).toBe( 'Rate 1 : 1 Change' );
+        await click( named( 'Change rate' ) );
+        expect( shownRate() ).toBe( 'Rate 1 :  min to spend per min earned' );
+        expect( document.activeElement ).toBe( rateInput() );
+        await click( button( 'Cancel' ) );
         await click( button( 'New group' ) );
-        await fillGroup( { name: 'Double', earn: 'b.example', rate: '2:1' } );
+        expect( rateInput().hidden ).toBe( true );
+
+        await fillGroup( { name: 'Half', earn: 'a.example', rate: '0.5' } );
+        await click( button( 'New group' ) );
+        await fillGroup( { name: 'Double', earn: 'b.example', rate: '\u00d72' } );
         expect( savedGroups().map( ( { name, earnMinutes, spendMinutes } ) => [ name, earnMinutes, spendMinutes ] ) )
-            .toEqual( [ [ 'Half', 2, 1 ], [ 'Double', 2, 1 ] ] );
-        expect( named( 'Earned time groups' ).textContent ).toContain( '2 : 1' );
+            .toEqual( [ [ 'Half', 2, 1 ], [ 'Double', 1, 2 ] ] );
+        expect( named( 'Earned time groups' ).textContent ).toContain( '1 : 0.5' );
     } );
 
-    it( 'should refuse a rate it can\u2019t read', async () => {
+    it( 'should refuse a rate that isn\u2019t a number within the limits', async () => {
+        await openBlocking();
+        for ( const rate of [ 'fast', '0', '-1', '11' ] ) {
+            await click( button( 'New group' ) );
+            await fillGroup( { earn: 'a.example', rate } );
+            expect( problem() ).toContain( 'Enter a number from 0.05 to 10, such as 0.5.' );
+            expect( rateInput().getAttribute( 'aria-invalid' ) ).toBe( 'true' );
+        }
+        expect( savedGroups() ).toBeUndefined();
+    } );
+
+    it( 'should keep a saved ratio exactly unless the rate is changed', async () => {
+        await openBlocking( { synced: { earnedTimeGroups: [ { ...FUN, earnMinutes: 3, spendMinutes: 1 } ] } } );
+        expect( named( 'Earned time groups' ).textContent ).toContain( '1 : 0.33' );
+        await click( named( 'Edit Fun' ) );
+        await fillGroup( { earn: 'learn.example', spend: 'youtube.com/watch' } );
+        expect( savedGroups()[ 0 ] ).toEqual( expect.objectContaining( { earnMinutes: 3, spendMinutes: 1 } ) );
+    } );
+
+    it( 'should add and remove site rows', async () => {
         await openBlocking();
         await click( button( 'New group' ) );
-        await fillGroup( { earn: 'a.example', rate: 'fast' } );
-        expect( problem() ).toContain( 'Enter the rate as earn : spend' );
-        expect( document.getElementById( 'group-rate' ).getAttribute( 'aria-invalid' ) ).toBe( 'true' );
-        expect( savedGroups() ).toBeUndefined();
+        expect( siteInputs( 'Earn sites' ) ).toHaveLength( 1 );
+        await click( named( 'Add Earn site' ) );
+        expect( siteInputs( 'Earn sites' ) ).toHaveLength( 2 );
+        expect( document.activeElement ).toBe( siteInputs( 'Earn sites' )[ 1 ] );
+
+        siteInputs( 'Earn sites' )[ 0 ].value = 'a.example';
+        siteInputs( 'Earn sites' )[ 0 ].dispatchEvent( new Event( 'input', { bubbles: true } ) );
+        await click( named( 'Remove a.example' ) );
+        expect( siteInputs( 'Earn sites' ) ).toHaveLength( 1 );
+        await click( named( 'Remove Earn site' ) );
+        expect( siteInputs( 'Earn sites' ).map( input => input.value ) ).toEqual( [ '' ] );
     } );
 
     it( 'should keep expiry and cap under More, and open it for a mistake there', async () => {
@@ -118,7 +167,8 @@ describe( 'Earned time settings', () => {
         await openBlocking();
         await click( button( 'New group' ) );
         await fillGroup( { earn: 'a.example', spend: 'a.example' } );
-        expect( problem() ).toContain( 'can\u2019t be both an Earn site and a Spend site' );
+        expect( rowProblem( 'Earn sites' ) ).toContain( 'can\u2019t be both an Earn site and a Spend site' );
+        expect( siteInputs( 'Earn sites' )[ 0 ].getAttribute( 'aria-invalid' ) ).toBe( 'true' );
         expect( savedGroups() ).toBeUndefined();
     } );
 
@@ -126,7 +176,7 @@ describe( 'Earned time settings', () => {
         await openBlocking( { synced: { earnedTimeGroups: [ FUN ] } } );
         await click( button( 'New group' ) );
         await fillGroup( { name: 'Other', earn: 'learn.example' } );
-        expect( problem() ).toContain( 'learn.example is already an Earn site in Fun' );
+        expect( rowProblem( 'Earn sites' ) ).toContain( 'learn.example is already an Earn site in Fun' );
 
         await fillGroup( { name: 'Other', earn: 'other.example', spend: 'youtube.com/watch' } );
         expect( savedGroups().map( group => group.name ) ).toEqual( [ 'Fun', 'Other' ] );
@@ -135,8 +185,13 @@ describe( 'Earned time settings', () => {
     it( 'should refuse what isn\u2019t an address', async () => {
         await openBlocking();
         await click( button( 'New group' ) );
-        await fillGroup( { earn: 'two words' } );
-        expect( problem() ).toContain( '\u201ctwo words\u201d isn\u2019t an address' );
+        await fillGroup( { earn: 'learn.example\ntwo words' } );
+        expect( rowProblem( 'Earn sites' ) ).toBe( '\u201ctwo words\u201d isn\u2019t an address.' );
+        expect( siteInputs( 'Earn sites' ).map( input => input.getAttribute( 'aria-invalid' ) ) ).toEqual( [ 'false', 'true' ] );
+        expect( document.activeElement ).toBe( siteInputs( 'Earn sites' )[ 1 ] );
+
+        siteInputs( 'Earn sites' )[ 1 ].dispatchEvent( new Event( 'input', { bubbles: true } ) );
+        expect( rowProblem( 'Earn sites' ) ).toBe( '' );
     } );
 
     it( 'should save an overlapping block without asking', async () => {

@@ -352,14 +352,6 @@ main {
     outline: none;
 }
 
-textarea.field {
-    display: block;
-    padding: var(--s2) 12px;
-    font: inherit;
-    color: inherit;
-    resize: vertical;
-}
-
 .site-fields {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
@@ -373,6 +365,41 @@ textarea.field {
     gap: var(--s2);
 }
 
+.site-list {
+    display: grid;
+    gap: var(--s2);
+    align-content: start;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.site-list legend {
+    padding: 0;
+}
+
+.site-rows {
+    display: grid;
+    gap: var(--s2);
+}
+
+.site-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--s1);
+    align-items: center;
+}
+
+.site-row .error {
+    grid-column: 1 / -1;
+    margin: 0;
+}
+
+.site-list > .btn {
+    justify-self: start;
+}
+
 .field.number,
 .field.rate {
     display: inline-block;
@@ -382,7 +409,11 @@ textarea.field {
 }
 
 .field.rate {
-    width: 96px;
+    width: 64px;
+}
+
+.rate-field .btn {
+    min-height: 28px;
 }
 
 .more summary {

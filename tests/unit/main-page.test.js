@@ -395,18 +395,21 @@ describe( 'Main page', () => {
             expect( extension.state.synced ).toEqual( { youtubeMiniPlayer: false, youtubeHideShortsElsewhere: true } );
         } );
 
-        it( 'should switch the LinkedIn Learning button by itself', async () => {
+        it.each( [
+            [ 'Show it on LinkedIn Learning', 'linkedinLearningMiniPlayer' ],
+            [ 'Show it on learn.cantrill.io', 'cantrillMiniPlayer' ]
+        ] )( 'should switch "%s" by itself', async ( title, key ) => {
             await openMainPage( { hash: '#/youtube' } );
-            expect( named( 'Show it on LinkedIn Learning' ).checked ).toBe( true );
-            await change( named( 'Show it on LinkedIn Learning' ) );
-            expect( extension.state.synced ).toEqual( { linkedinLearningMiniPlayer: false } );
+            expect( named( title ).checked ).toBe( true );
+            await change( named( title ) );
+            expect( extension.state.synced ).toEqual( { [ key ]: false } );
         } );
 
         it.each( [
             [ {}, 'on' ],
-            [ { linkedinLearningMiniPlayer: false }, 'only on YouTube' ],
-            [ { youtubeMiniPlayer: false }, 'only on LinkedIn Learning' ],
-            [ { youtubeMiniPlayer: false, linkedinLearningMiniPlayer: false }, 'off' ]
+            [ { linkedinLearningMiniPlayer: false }, 'only on YouTube and learn.cantrill.io' ],
+            [ { youtubeMiniPlayer: false, cantrillMiniPlayer: false }, 'only on LinkedIn Learning' ],
+            [ { youtubeMiniPlayer: false, linkedinLearningMiniPlayer: false, cantrillMiniPlayer: false }, 'off' ]
         ] )( 'should say on Overview where the mini player button is with %j', async ( synced, place ) => {
             await openMainPage( { hash: '#/overview', synced } );
             expect( document.body.textContent ).toMatch( new RegExp( `mini player button ${place}(?! only)` ) );

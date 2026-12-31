@@ -2,30 +2,10 @@
     'use strict';
 
     const { LINKEDIN_MINI_PLAYER_KEY } = globalThis.InfinityGauntletYouTube;
+    const { readCaptionMenu } = globalThis.InfinityGauntletCaptionMenu;
 
     // Answered by linkedin-captions.js and linkedin-background-play.js.
     const announceTime = () => document.dispatchEvent( new Event( 'infinity-gauntlet-video-time' ) );
-
-    // Signed in, the page has a menu instead of a button, with "Off" before the languages.
-    let lastLanguage = null;
-    const labelOf = item => item.querySelector( '.vjs-menu-item-text' )?.textContent.trim() ?? '';
-
-    // "Off" makes the page forget the language, so go back to the last one seen, or else to the page's own.
-    function chooseLanguage( items ) {
-        const language = ( document.documentElement.lang || 'en' ).replace( '_', '-' );
-        const name = new Intl.DisplayNames( language, { type: 'language' } ).of( language.split( '-' )[ 0 ] ).toLowerCase();
-        return items.find( item => labelOf( item ) === lastLanguage )
-            ?? items.find( item => labelOf( item ).toLowerCase().startsWith( name ) )
-            ?? items[ 0 ];
-    }
-
-    function readCaptionMenu( menu, isOn ) {
-        const [ off, ...languages ] = menu.querySelectorAll( '.vjs-menu-item' );
-        if ( !languages.length ) return null;
-        const selected = languages.find( item => item.classList.contains( 'vjs-selected' ) );
-        if ( selected ) lastLanguage = labelOf( selected );
-        return { isOn, press: () => ( isOn ? off : chooseLanguage( languages ) ).click() };
-    }
 
     // LinkedIn Learning plays its lessons with Video.js, so these are Video.js class names.
     const linkedinLearning = {
@@ -48,9 +28,10 @@
             const toggle = document.querySelector( '.video-js :is( .vjs-captions-toggle, .vjs-captions-menu-toggle ):not( .vjs-hidden )' );
             if ( !toggle ) return null;
             const isOn = toggle.classList.contains( 'vjs-captions-active' );
-            return toggle.classList.contains( 'vjs-captions-toggle' )
-                ? { isOn, press: () => toggle.click() }
-                : readCaptionMenu( toggle, isOn );
+            if ( toggle.classList.contains( 'vjs-captions-toggle' ) ) return { isOn, press: () => toggle.click() };
+            // Signed in, the page has a menu instead of a button, with "Off" before the languages.
+            const [ off, ...languages ] = toggle.querySelectorAll( '.vjs-menu-item' );
+            return readCaptionMenu( { off, languages, isOn } );
         },
         // Stays on after the video is back, because the page's captions need it from then on too.
         onVideoTaken( video ) {

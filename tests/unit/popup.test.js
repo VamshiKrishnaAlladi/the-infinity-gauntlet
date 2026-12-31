@@ -9,6 +9,7 @@ const ARTICLE = { id: 7, url: 'https://en.wikipedia.org/wiki/Gauntlet#History', 
 const REDDIT = { id: 7, url: 'https://www.reddit.com/r/all', title: 'All' };
 const YOUTUBE = { id: 7, url: 'https://www.youtube.com/', title: 'Home' };
 const LESSON = { id: 7, url: 'https://www.linkedin.com/learning/learning-python-25309312/learning-python', title: 'Learning Python' };
+const CANTRILL_LESSON = { id: 7, url: 'https://learn.cantrill.io/courses/1101194/lectures/25301336', title: 'Welcome' };
 const BLOCKED_REDDIT = {
     id: 7,
     url: `chrome-extension://test/src/blocked.html?url=${encodeURIComponent( REDDIT.url )}`,
@@ -387,15 +388,17 @@ describe( 'Popup', () => {
             expect( getButton( 'Video', 'Hide Shorts on Home' ).getAttribute( 'aria-checked' ) ).toBe( 'true' );
         } );
 
-        it( 'should offer only the mini player\u2019s own switch on LinkedIn Learning', async () => {
+        it.each( [
+            [ 'LinkedIn Learning', LESSON, 'linkedinLearningMiniPlayer' ], [ 'learn.cantrill.io', CANTRILL_LESSON, 'cantrillMiniPlayer' ]
+        ] )( 'should offer only the mini player\u2019s own switch on %s', async ( _, tab, key ) => {
             synced.youtubeMiniPlayer = false;
-            await openPopup( LESSON );
+            await openPopup( tab );
             const options = [ ...getRow( 'Video' ).querySelectorAll( '[role="menuitemcheckbox"]' ) ];
             expect( options.map( option => option.textContent ) ).toEqual( [ 'Mini player button' ] );
             expect( getStatus( 'Video' ) ).toBe( 'Mini player on' );
 
             await click( options[ 0 ] );
-            expect( synced.linkedinLearningMiniPlayer ).toBe( false );
+            expect( synced[ key ] ).toBe( false );
             expect( synced.youtubeMiniPlayer ).toBe( false );
             expect( options[ 0 ].getAttribute( 'aria-checked' ) ).toBe( 'false' );
             expect( getStatus( 'Video' ) ).toBe( 'Mini player off' );

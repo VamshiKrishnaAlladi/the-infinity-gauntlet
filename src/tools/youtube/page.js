@@ -6,8 +6,8 @@ import { createColumns, createProblemLine, createSection, createSettingRow, crea
 import { readSettings, saveSettings, watchStorage } from '../../utils/settings-store.js';
 
 const {
-    HIDE_SHORTS_KEY, HIDE_OTHER_SHORTS_KEY, MINI_PLAYER_KEY, LINKEDIN_MINI_PLAYER_KEY, MINI_PLAYER_LAYOUT_KEY, DEFAULT_SETTINGS,
-    isFeatureEnabled
+    HIDE_SHORTS_KEY, HIDE_OTHER_SHORTS_KEY, MINI_PLAYER_KEY, LINKEDIN_MINI_PLAYER_KEY, CANTRILL_MINI_PLAYER_KEY,
+    MINI_PLAYER_LAYOUT_KEY, DEFAULT_SETTINGS, isFeatureEnabled
 } = globalThis.InfinityGauntletYouTube;
 const SECTIONS = [
     {
@@ -33,9 +33,17 @@ const SECTIONS = [
                 key: LINKEDIN_MINI_PLAYER_KEY,
                 title: 'Show it on LinkedIn Learning',
                 description: 'The same button, for course videos.'
+            },
+            {
+                key: CANTRILL_MINI_PLAYER_KEY,
+                title: 'Show it on learn.cantrill.io',
+                description: 'The same button, for Adrian Cantrill\u2019s courses.'
             }
         ]
     }
+];
+const MINI_PLAYER_PLACES = [
+    [ MINI_PLAYER_KEY, 'YouTube' ], [ LINKEDIN_MINI_PLAYER_KEY, 'LinkedIn Learning' ], [ CANTRILL_MINI_PLAYER_KEY, 'learn.cantrill.io' ]
 ];
 
 function describeShorts( settings ) {
@@ -45,9 +53,9 @@ function describeShorts( settings ) {
 }
 
 function describeMiniPlayer( settings ) {
-    const isOnYouTube = isFeatureEnabled( settings, MINI_PLAYER_KEY );
-    if ( isOnYouTube === isFeatureEnabled( settings, LINKEDIN_MINI_PLAYER_KEY ) ) return isOnYouTube ? 'on' : 'off';
-    return isOnYouTube ? 'only on YouTube' : 'only on LinkedIn Learning';
+    const places = MINI_PLAYER_PLACES.filter( ( [ key ] ) => isFeatureEnabled( settings, key ) ).map( ( [ , name ] ) => name );
+    if ( !places.length ) return 'off';
+    return places.length === MINI_PLAYER_PLACES.length ? 'on' : `only on ${places.join( ' and ' )}`;
 }
 
 export async function describeStatus() {

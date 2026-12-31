@@ -1,10 +1,10 @@
-# Mini player for YouTube, YouTube Music and LinkedIn Learning
+# Mini player for YouTube, YouTube Music, LinkedIn Learning and learn.cantrill.io
 
 Click the popout icon in the video's right-hand controls to open a 400 × 225,
 resizable, always-on-top player. On YouTube Music, the popout icon appears in the bottom playback bar.
-On LinkedIn Learning, it is beside the full screen button.
+On LinkedIn Learning and learn.cantrill.io, it is beside the full screen button.
 Keep the source tab open. Songs show their current artwork; music videos retain
-the video view. All three use the same hover controls and keyboard shortcuts.
+the video view. All of them use the same hover controls and keyboard shortcuts.
 
 Hover over the mini player or tab into it to reveal play/pause, mute, captions, the timeline,
 and return-to-page controls in a floating overlay on the video. Left/Right arrow
@@ -13,7 +13,8 @@ increases the total seek from the starting position to 20s, 30s, 1m, and 3m at
 750ms intervals, then stops at 3m until released. Space or K toggles playback,
 including when a control has focus. M toggles mute. Live streams show a Live label with seeking disabled.
 
-Closing the window returns the video to its original location.
+Closing the window returns the video to its original location. On learn.cantrill.io it never left:
+the lesson keeps playing in the page.
 
 ## Playlists and the next video
 
@@ -48,7 +49,7 @@ Pressing it presses YouTube's, so YouTube decides where it lands.
 
 YouTube only makes the offer after a skip with its own keys. So a 10 second skip in the
 window also presses YouTube's L key, which skips to the same place. YouTube decides who gets
-the button and on which videos. YouTube Music and LinkedIn Learning have none.
+the button and on which videos. The other sites have none.
 
 ## LinkedIn Learning
 
@@ -73,10 +74,34 @@ tab or on another desktop: `visibilityMonitor` at once if the sound is off, and
 player is open. It overrides one check in each, so other pauses and the page's progress
 reports are unchanged. If LinkedIn renames a check, that pause returns.
 
+## learn.cantrill.io
+
+Adrian Cantrill's courses are on Teachable, which plays lessons with Hotmart's player in a
+frame from `player.hotmart.com`. A frame can't open the mini player, and moving the frame or
+its video there restarts the lesson from the beginning. So the lesson stays in the page, and
+its sound, position and course progress stay the page's own. The window shows a live copy of
+the picture:
+
+- `src/hotmart-player.js` runs in the frame. It adds the button, copies the picture at the
+  size the window needs, sends the video's state and captions, and does what the window asks.
+  It does nothing when any other site shows a Hotmart video.
+- `src/cantrill-player.js` runs in the course page. It draws the picture on a canvas that acts
+  like the video, so `src/mini-player.js` and Earned Time treat it as one.
+- The picture is only copied while the window is open, which takes about a fifth of one
+  processor core more. It keeps going with the tab hidden.
+- Anything drawn over the video by the site, other than captions, isn't in the window.
+
+The next lesson carries on in the open window. A lesson with only text closes it after 10
+seconds. The site sometimes loads the next lesson paused, with or without the mini player; press Play.
+While a lesson is muted, Hotmart lays an "Unmute" button over its whole player, so the first
+click there, also on the mini player's button, only unmutes.
+
+This was tested on the free preview lessons, not on a signed-in course.
+
 ## Size and position
 
 The mini player opens the way it was last left, for every video, tab and restart.
-YouTube, YouTube Music and LinkedIn Learning share one layout. "Reset" on the extension's Video page
+Every site shares one layout. "Reset" on the extension's Video page
 goes back to the default size, in the place the browser picks.
 
 - The layout is `miniPlayerLayout` in Chrome local storage, so it stays on one computer.
@@ -92,15 +117,15 @@ goes back to the default size, in the place the browser picks.
 ## Switching it off
 
 The button is on by default. Turn it off on the extension's Video page, or under
-Options in the popup. LinkedIn Learning has its own switch in both places, and
-switching off the whole Video tool switches off both. Open tabs lose the icon without a reload, and an
+Options in the popup. LinkedIn Learning and learn.cantrill.io each have their own switch in
+both places, and switching off the whole Video tool switches off all of them. Open tabs lose the icon without a reload, and an
 open mini player closes and returns its video.
 
 Browsers without Document Picture-in-Picture use native video picture-in-picture
 with browser-provided controls instead. The browser owns the popout title bar.
 
-`src/mini-player.js` is the shared player. `src/youtube-player.js` and
-`src/linkedin-player.js` say where each site keeps its video and controls, and what
+`src/mini-player.js` is the shared player, and `src/caption-menu.js` reads the captions menu of
+Video.js players. `src/youtube-player.js`, `src/linkedin-player.js` and `src/cantrill-player.js` say where each site keeps its video and controls, and what
 happens when its page changes. Check the real site after it changes its player, because
 the button and the video are found by the site's own class names. The signed-in LinkedIn
 Learning page was only tested on a copy built with Video.js.

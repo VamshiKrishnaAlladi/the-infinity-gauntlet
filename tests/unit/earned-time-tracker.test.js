@@ -72,6 +72,13 @@ describe( 'Earned time tracker', () => {
             expect( getActivity( { win, now, lastInputAt: 0 } ) ).toBe( 'mini' );
         } );
 
+        it( 'counts a lesson that plays in another site\u2019s frame, but not an ordinary canvas', () => {
+            const lesson = makeMedia( { kind: 'canvas' } );
+            expect( getActivity( { win: makeWindow( { media: [ lesson ] } ), now, lastInputAt: 0 } ) ).toBe( 'front' );
+            expect( getActivity( { win: makeWindow( { visible: false, miniPlayerMedia: lesson } ), now, lastInputAt: 0 } ) ).toBe( 'mini' );
+            expect( getActivity( { win: makeWindow( { media: [ { kind: 'canvas' } ] } ), now, lastInputAt: 0 } ) ).toBeNull();
+        } );
+
         it( 'doesn\u2019t count sound from a tab in the back', () => {
             const win = makeWindow( { visible: false, focused: false, media: [ makeMedia( { kind: 'audio' } ), makeMedia() ] } );
             expect( getActivity( { win, now, lastInputAt: now } ) ).toBeNull();

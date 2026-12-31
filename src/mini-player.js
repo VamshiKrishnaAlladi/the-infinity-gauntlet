@@ -60,6 +60,42 @@
         }
     }
 
+    // Keeps the button in the page's controls while the feature is on.
+    function addLauncher(site, { onPress, getLabel = () => 'Open mini player', onSwitch }) {
+        function attach() {
+            const controls = site.findControls();
+            if (!controls || controls.querySelector(`#${BUTTON_ID}`)) return;
+            const launcher = button(document, getLabel(), 'popout', onPress);
+            launcher.id = BUTTON_ID;
+            launcher.className = site.button.className;
+            launcher.style.cssText = `display:inline-flex;align-items:center;justify-content:center;vertical-align:top;border:0;background:transparent;color:inherit;cursor:pointer;${site.button.style}`;
+            launcher.firstElementChild.style.cssText = site.button.iconStyle;
+            controls.insertBefore(launcher, site.button.findNext?.(controls) ?? controls.firstChild);
+        }
+
+        const observer = new MutationObserver(attach);
+
+        watchFeature(site.settingKey, isOn => {
+            if (isOn) {
+                observer.observe(document.documentElement, { childList: true, subtree: true });
+                attach();
+            } else {
+                observer.disconnect();
+                document.getElementById(BUTTON_ID)?.remove();
+            }
+            onSwitch?.(isOn);
+        });
+
+        return {
+            setLabel(label) {
+                const launcher = document.getElementById(BUTTON_ID);
+                if (!launcher) return;
+                launcher.title = label;
+                launcher.setAttribute('aria-label', label);
+            }
+        };
+    }
+
     // A site says where its video and controls are, and what happens when its page changes under an open mini player.
     function addMiniPlayer(site) {
         let popout = null;
@@ -106,12 +142,7 @@
             }
         }
 
-        function labelLauncher(label) {
-            const launcher = document.getElementById(BUTTON_ID);
-            if (!launcher) return;
-            launcher.title = label;
-            launcher.setAttribute('aria-label', label);
-        }
+        const labelLauncher = label => (site.labelLauncher ?? launcher.setLabel)(label);
 
         function mountPlayer(pip, firstVideo) {
             let video = firstVideo;
@@ -123,7 +154,7 @@
                 * { box-sizing: border-box; }
                 html, body { margin: 0; width: 100%; height: 100%; background: #090909; color: white; font: 12px system-ui, sans-serif; }
                 .player { position: relative; width: 100%; height: 100%; overflow: hidden; }
-                video { display: block !important; width: 100% !important; height: 100% !important; position: static !important; object-fit: contain !important; transform: none !important; }
+                video, canvas { display: block !important; width: 100% !important; height: 100% !important; position: static !important; object-fit: contain !important; transform: none !important; }
                 .artwork { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #090909; }
                 .artwork[hidden] { display: none; }
                 .caption { position: absolute; left: 8%; right: 8%; bottom: 12px; margin: 0; text-align: center; font-size: clamp(12px, 4vw, 26px); line-height: 1.35; pointer-events: none; transition: bottom 160ms; }
@@ -479,34 +510,16 @@
             sync();
         }
 
-        function attachLauncher() {
-            const controls = site.findControls();
-            if (!controls || controls.querySelector(`#${BUTTON_ID}`)) return;
-            const isOpen = popout && !popout.closed;
-            const launcher = button(document, isOpen ? 'Focus mini player' : 'Open mini player', 'popout', openPlayer);
-            launcher.id = BUTTON_ID;
-            launcher.className = site.button.className;
-            launcher.style.cssText = `display:inline-flex;align-items:center;justify-content:center;vertical-align:top;border:0;background:transparent;color:inherit;cursor:pointer;${site.button.style}`;
-            launcher.firstElementChild.style.cssText = site.button.iconStyle;
-            controls.insertBefore(launcher, site.button.findNext?.(controls) ?? controls.firstChild);
-        }
-
-        const launcherObserver = new MutationObserver(attachLauncher);
-
-        function setEnabled(value) {
-            enabled = value;
-            if (enabled) {
-                launcherObserver.observe(document.documentElement, { childList: true, subtree: true });
-                attachLauncher();
-                return;
+        const launcher = addLauncher(site, {
+            onPress: openPlayer,
+            getLabel: () => (popout && !popout.closed ? 'Focus mini player' : 'Open mini player'),
+            onSwitch(value) {
+                enabled = value;
+                if (!enabled && popout && !popout.closed) popout.close();
             }
-            launcherObserver.disconnect();
-            document.getElementById(BUTTON_ID)?.remove();
-            if (popout && !popout.closed) popout.close();
-        }
-
-        watchFeature(site.settingKey, setEnabled);
+        });
+        return { open: openPlayer };
     }
 
-    globalThis.InfinityGauntletMiniPlayer = { addMiniPlayer };
+    globalThis.InfinityGauntletMiniPlayer = { addMiniPlayer, addLauncher };
 })();

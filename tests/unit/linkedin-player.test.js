@@ -1,7 +1,7 @@
 const fs = require( 'fs' );
 const path = require( 'path' );
 require( '../../src/youtube-settings' );
-const source = [ 'mini-player.js', 'linkedin-player.js' ]
+const source = [ 'mini-player.js', 'caption-menu.js', 'linkedin-player.js' ]
     .map( file => fs.readFileSync( path.join( __dirname, '../../src', file ), 'utf8' ) ).join( '\n' );
 
 const BUTTON = '#infinity-mini-player-button';

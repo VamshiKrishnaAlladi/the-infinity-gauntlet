@@ -7,7 +7,7 @@ A browser extension with a few everyday tools for Chrome, Brave and other Chromi
 | **Blocking** | Blocks a whole site, a section of it, or one exact page. Getting past a block takes a wait, and lasts 5, 15 or 60 minutes. |
 | **Appearance** | Dark mode for websites: always, on a schedule, or set for one site. |
 | **Screenshots** | Captures a full page or the visible area, keeps it in a library, and lets you redact, highlight and draw before you copy or export it. |
-| **Video** | Hides YouTube Shorts on Home, and everywhere else if you want, and adds a mini player button to YouTube, YouTube Music and LinkedIn Learning. |
+| **Video** | Hides YouTube Shorts on Home, and everywhere else if you want, and adds a mini player button to YouTube, YouTube Music, LinkedIn Learning and learn.cantrill.io. |
 
 ## Install
 

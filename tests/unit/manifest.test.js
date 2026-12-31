@@ -52,7 +52,7 @@ describe( 'Extension Manifest', () => {
             } )
         ] ) );
     } );
-    it( 'should load the mini player only on YouTube, YouTube Music and LinkedIn Learning', () => {
+    it( 'should load the mini player only on YouTube, YouTube Music, LinkedIn Learning and learn.cantrill.io', () => {
         const entries = manifest.content_scripts.filter( script => script.js.includes( 'src/mini-player.js' ) );
         const shared = [ 'src/utils/tool-state.js', 'src/youtube-settings.js', 'src/mini-player.js' ];
         expect( entries ).toEqual( [
@@ -63,7 +63,18 @@ describe( 'Extension Manifest', () => {
             },
             {
                 matches: [ 'https://www.linkedin.com/learning/*' ],
-                js: [ ...shared, 'src/linkedin-player.js' ],
+                js: [ ...shared, 'src/caption-menu.js', 'src/linkedin-player.js' ],
+                run_at: 'document_idle'
+            },
+            {
+                matches: [ 'https://learn.cantrill.io/*' ],
+                js: [ ...shared, 'src/cantrill-player.js' ],
+                run_at: 'document_idle'
+            },
+            {
+                matches: [ 'https://player.hotmart.com/embed/*' ],
+                js: [ ...shared, 'src/caption-menu.js', 'src/hotmart-player.js' ],
+                all_frames: true,
                 run_at: 'document_idle'
             }
         ] );

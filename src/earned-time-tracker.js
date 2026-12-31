@@ -36,8 +36,9 @@
         return Boolean( video ) && !video.paused && !video.ended && video.readyState > 2;
     }
 
+    // A lesson in another site's frame is a canvas here that acts like its video. See cantrill-player.js.
     function isPlayingIn( doc ) {
-        return [ ...doc.querySelectorAll( 'video' ) ].some( isPlaying );
+        return [ ...doc.querySelectorAll( 'video, canvas' ) ].some( isPlaying );
     }
 
     // The extension's mini player, or the browser's own, keeps playing while another tab is in front.

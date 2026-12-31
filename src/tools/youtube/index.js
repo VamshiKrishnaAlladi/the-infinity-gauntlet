@@ -5,11 +5,15 @@ import { readSettings, saveSettings } from '../../utils/settings-store.js';
 import { describeStatus, mountPage } from './page.js';
 
 const {
-    HIDE_SHORTS_KEY, HIDE_OTHER_SHORTS_KEY, MINI_PLAYER_KEY, LINKEDIN_MINI_PLAYER_KEY, DEFAULT_SETTINGS, isFeatureEnabled
+    HIDE_SHORTS_KEY, HIDE_OTHER_SHORTS_KEY, MINI_PLAYER_KEY, LINKEDIN_MINI_PLAYER_KEY, CANTRILL_MINI_PLAYER_KEY,
+    DEFAULT_SETTINGS, isFeatureEnabled
 } = globalThis.InfinityGauntletYouTube;
 const SHARED_SCRIPTS = [ 'src/utils/tool-state.js', 'src/youtube-settings.js' ];
 const YOUTUBE_HOSTNAMES = [ 'www.youtube.com', 'youtube.com', 'music.youtube.com' ];
-const LINKEDIN_LEARNING = 'https://www.linkedin.com/learning/';
+const COURSE_SITES = [
+    { address: 'https://www.linkedin.com/learning/', key: LINKEDIN_MINI_PLAYER_KEY },
+    { address: 'https://learn.cantrill.io/', key: CANTRILL_MINI_PLAYER_KEY }
+];
 
 // One fact, because the row has little room. The Options menu shows every switch.
 export function describeFeatures( settings ) {
@@ -27,18 +31,17 @@ const youtubeRow = {
         { key: MINI_PLAYER_KEY, label: 'Mini player button' }
     ]
 };
-const linkedinLearningRow = {
-    describe: settings => ( isFeatureEnabled( settings, LINKEDIN_MINI_PLAYER_KEY ) ? 'Mini player on' : 'Mini player off' ),
-    features: [ { key: LINKEDIN_MINI_PLAYER_KEY, label: 'Mini player button' } ]
-};
+const createCourseRow = key => ( {
+    describe: settings => ( isFeatureEnabled( settings, key ) ? 'Mini player on' : 'Mini player off' ),
+    features: [ { key, label: 'Mini player button' } ]
+} );
 
-function isOnLinkedInLearning( context ) {
-    return Boolean( context.url?.startsWith( LINKEDIN_LEARNING ) );
-}
+const findCourseSite = context => COURSE_SITES.find( ( { address } ) => context.url?.startsWith( address ) );
 
 async function mountPopupRow( view, context ) {
     const settings = await readSettings( DEFAULT_SETTINGS );
-    const { describe, features } = isOnLinkedInLearning( context ) ? linkedinLearningRow : youtubeRow;
+    const courseSite = findCourseSite( context );
+    const { describe, features } = courseSite ? createCourseRow( courseSite.key ) : youtubeRow;
     const status = describe( settings );
     if ( context.kind === 'browser' ) {
         view.render( { status, control: createOpenLink( youtube ), progress: null } );
@@ -86,12 +89,17 @@ export const youtube = {
         },
         {
             matches: [ 'https://www.linkedin.com/learning/*' ],
-            js: [ ...SHARED_SCRIPTS, 'src/mini-player.js', 'src/linkedin-player.js' ]
+            js: [ ...SHARED_SCRIPTS, 'src/mini-player.js', 'src/caption-menu.js', 'src/linkedin-player.js' ]
         },
-        { matches: [ 'https://www.linkedin.com/learning/*' ], js: [ 'src/linkedin-captions.js', 'src/linkedin-background-play.js' ] }
+        { matches: [ 'https://www.linkedin.com/learning/*' ], js: [ 'src/linkedin-captions.js', 'src/linkedin-background-play.js' ] },
+        { matches: [ 'https://learn.cantrill.io/*' ], js: [ ...SHARED_SCRIPTS, 'src/mini-player.js', 'src/cantrill-player.js' ] },
+        {
+            matches: [ 'https://player.hotmart.com/embed/*' ],
+            js: [ ...SHARED_SCRIPTS, 'src/mini-player.js', 'src/caption-menu.js', 'src/hotmart-player.js' ]
+        }
     ],
     isAvailable: context => context.kind === 'browser' || YOUTUBE_HOSTNAMES.includes( context.hostname ) ||
-        isOnLinkedInLearning( context ),
+        Boolean( findCourseSite( context ) ),
     mountPopupRow,
     describeStatus,
     mountPage

@@ -253,6 +253,21 @@ describe( 'Popup', () => {
             expect( getStatus( 'Blocking' ) ).toBe( 'Whole site blocked' );
         } );
 
+        it( 'should show the earned time left on a Spend site, with each group and debt', async () => {
+            answers.getBlockingStatus = { ...FREE, earnedTime: { role: 'spend', balanceMs: 90000, groups: [
+                { name: 'Fun', balanceMs: 60000, debtMs: 300000 }, { name: 'Books', balanceMs: 30000, debtMs: 0 }
+            ] } };
+            await openPopup( YOUTUBE );
+            expect( getStatus( 'Blocking' ) ).toBe( '1:30 of earned time left (Fun 1:00, Books 0:30) \u00b7 owes 5:00 to Fun' );
+            expect( getRow( 'Blocking' ).querySelector( '.ctl' ).textContent ).toBe( 'Open' );
+        } );
+
+        it( 'should show the balance an Earn site adds to', async () => {
+            answers.getBlockingStatus = { ...FREE, earnedTime: { role: 'earn', balanceMs: 600000, groups: [ { name: 'Fun', balanceMs: 600000, debtMs: 0 } ] } };
+            await openPopup( LESSON );
+            expect( getStatus( 'Blocking' ) ).toBe( 'Earn site for Fun \u00b7 10:00 balance' );
+        } );
+
         it( 'should undo the entry that was just added', async () => {
             answers.getBlockingStatus = {
                 ...FREE,

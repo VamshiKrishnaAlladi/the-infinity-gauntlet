@@ -31,6 +31,12 @@ const BLOCKING_TOOL = 'blocking';
 const SCREENSHOTS_TOOL = 'screenshots';
 const CAPTURE_COMMAND = 'capture-page';
 const TAB_CLOSED_MESSAGE = 'Capture stopped because the tab was closed. Nothing was saved.';
+// Pages report every few seconds, so a larger report is a page that was asleep or a mistake.
+const MAX_ACTIVITY_REPORT_MS = 30000;
+const ACTIVITY_MEMORY_MS = 60000;
+let earnedTimeQueue = Promise.resolve();
+let recentSpending = [];
+let recentEarning = [];
 let blockedUrlsCache = [];
 let bypassCache = {};
 let bypassCheckInterval = null;
@@ -93,6 +99,17 @@ if ( !blockWaits && typeof importScripts === 'function' ) {
 
 if ( !blockWaits && typeof require !== 'undefined' ) {
     blockWaits = require( './utils/block-waits' );
+}
+
+let earnedTime = typeof globalThis !== 'undefined' ? globalThis.InfinityGauntletEarnedTime : undefined;
+
+if ( !earnedTime && typeof importScripts === 'function' ) {
+    importScripts( 'utils/earned-time.js' );
+    earnedTime = globalThis.InfinityGauntletEarnedTime;
+}
+
+if ( !earnedTime && typeof require !== 'undefined' ) {
+    earnedTime = require( './utils/earned-time' );
 }
 
 let miniPlayerLayout = typeof globalThis !== 'undefined' ? globalThis.InfinityGauntletMiniPlayerLayout : undefined;
@@ -190,8 +207,15 @@ function getEntryBypass( entry ) {
     return bypass?.expiresAt > Date.now() ? bypass : null;
 }
 
-function findEntriesInForce( url, blockedUrls ) {
-    return findMatchingEntries( url, blockedUrls ).filter( entry => !getEntryBypass( entry ) );
+// The most specific rule decides a page, so a narrower Earn or Spend site takes a page out of a wider block.
+function findBlockingEntries( url, blockedUrls, earned ) {
+    const matching = findMatchingEntries( url, blockedUrls );
+    if ( matching.length === 0 || !earned?.groups.length ) return matching;
+    return earnedTime.resolveSite( url.trim(), earned.groups, matching )?.role === 'block' ? matching : [];
+}
+
+function findEntriesInForce( url, blockedUrls, earned ) {
+    return findBlockingEntries( url, blockedUrls, earned ).filter( entry => !getEntryBypass( entry ) );
 }
 
 // The page is open only while every entry that covers it is allowed, so the first one to end decides.
@@ -456,11 +480,11 @@ async function replaceWithBlockedPage( tabId, url, endedBypass ) {
     }
 }
 
-async function blockTab( { id, url }, blockedUrls, endedBypasses ) {
+async function blockTab( { id, url }, blockedUrls, endedBypasses, earned ) {
     if ( !url || isInternalUrl( url ) ) return;
 
-    const entries = findEntriesInForce( url, blockedUrls );
-    if ( entries.length === 0 ) return;
+    const entries = findEntriesInForce( url, blockedUrls, earned );
+    if ( entries.length === 0 && !isOutOfEarnedTime( url, earned ) ) return;
     const endedBypass = entries.map( entry => endedBypasses[ getBypassKey( entry ) ] ).find( Boolean );
     try {
         await replaceWithBlockedPage( id, url, endedBypass );
@@ -472,8 +496,8 @@ async function blockTab( { id, url }, blockedUrls, endedBypasses ) {
 async function blockMatchingTabs( blockedUrls, endedBypasses = {} ) {
     try {
         if ( !await isToolOn( BLOCKING_TOOL ) ) return;
-        const tabs = await chrome.tabs.query( {} );
-        await Promise.all( tabs.map( tab => blockTab( tab, blockedUrls, endedBypasses ) ) );
+        const [ tabs, earned ] = await Promise.all( [ chrome.tabs.query( {} ), readEarnedTime() ] );
+        await Promise.all( tabs.map( tab => blockTab( tab, blockedUrls, endedBypasses, earned ) ) );
     } catch ( error ) {
         console.error( 'Service Worker: Error blocking matching tabs:', error );
     }
@@ -485,12 +509,37 @@ async function handleBlockingSwitch( isOn ) {
     else await removeUnneededBypasses( [] );
 }
 
-async function addBlockedUrl( url, { beforeBlocking = async () => { } } = {} ) {
+function describeGroupSite( { entry, group, role } ) {
+    const label = role === 'spend' ? earnedTime.LABELS.spendSite : earnedTime.LABELS.earnSite;
+    return `${entry} is ${role === 'earn' ? 'an' : 'a'} ${label} in ${group.name}`;
+}
+
+// A rule can't be both a hard block and a group site. `replaceGroupSites` takes the overlapping sites out of their
+// groups; without it the block isn't added and the answer lists them, so the page can ask which to keep.
+async function makeRoomForBlock( entry, replaceGroupSites ) {
+    const settings = await chrome.storage.sync.get( [ earnedTime.GROUPS_KEY ] );
+    const groups = earnedTime.readGroups( settings );
+    const overlapping = earnedTime.findSameSites( entry, groups );
+    if ( overlapping.length === 0 ) return null;
+    if ( replaceGroupSites ) {
+        await chrome.storage.sync.set( { [ earnedTime.GROUPS_KEY ]: earnedTime.removeSameSites( groups, [ entry ] ) } );
+        return null;
+    }
+    return {
+        success: false,
+        error: `${overlapping.map( describeGroupSite ).join( '; ' )}.`,
+        groupSites: overlapping.map( ( { entry: site, group, role } ) => ( { entry: site, groupName: group.name, role } ) )
+    };
+}
+
+async function addBlockedUrl( url, { beforeBlocking = async () => { }, replaceGroupSites = false } = {} ) {
     if ( !validateUrl( url ) ) return { success: false, error: 'Please enter a valid URL' };
 
     const trimmedUrl = url.trim();
     const currentUrls = await getBlockedUrls();
     if ( isDuplicate( trimmedUrl, currentUrls ) ) return { success: false, error: 'This URL is already blocked' };
+    const clash = await makeRoomForBlock( trimmedUrl, replaceGroupSites );
+    if ( clash ) return clash;
 
     const updatedUrls = [ ...currentUrls, trimmedUrl ];
     await saveBlockedUrls( updatedUrls );
@@ -535,17 +584,177 @@ async function undoBlock( url ) {
 }
 
 async function getBlockingStatus( url ) {
-    const blockedUrls = await getBlockedUrls();
-    const matches = findMatchingEntries( url, blockedUrls );
+    const [ blockedUrls, earned ] = await Promise.all( [ getBlockedUrls(), readEarnedTime() ] );
+    const matches = findBlockingEntries( url, blockedUrls, earned );
     const undo = getUndoableBlock();
     return {
         success: true,
         isOn: await isToolOn( BLOCKING_TOOL ),
         matches,
-        inForce: findEntriesInForce( url, blockedUrls ),
+        inForce: findEntriesInForce( url, blockedUrls, earned ),
         bypass: getActiveBypass( matches ),
-        undo: undo && matches.includes( undo.entry ) ? undo : null
+        undo: undo && matches.includes( undo.entry ) ? undo : null,
+        earnedTime: describeEarnedTime( url, earned )
     };
+}
+
+// ---------- earned time ----------
+
+async function readEarnedTime() {
+    try {
+        const [ settings, stored ] = await Promise.all( [
+            chrome.storage.sync.get( [ earnedTime.GROUPS_KEY, STORAGE_KEY ] ),
+            chrome.storage.local.get( [ earnedTime.BALANCES_KEY ] )
+        ] );
+        return {
+            groups: earnedTime.readGroups( settings ),
+            blockedUrls: settings?.[ STORAGE_KEY ] || [],
+            state: stored?.[ earnedTime.BALANCES_KEY ] || {}
+        };
+    } catch ( error ) {
+        console.error( 'Service Worker: Error reading earned time:', error );
+        return { groups: [], blockedUrls: [], state: {} };
+    }
+}
+
+function getGroupBalance( state, group, now = Date.now() ) {
+    return earnedTime.getBalanceMs( earnedTime.readGroupState( state, group.id ), group, now );
+}
+
+// Null when the address is no group's Earn or Spend site. A Spend site's balance is what all its groups hold.
+function describeEarnedTime( url, { groups, blockedUrls, state } ) {
+    const found = typeof url === 'string' ? earnedTime.findSiteGroups( url, groups, blockedUrls ) : null;
+    if ( !found ) return null;
+    const described = found.groups.map( group => ( {
+        id: group.id,
+        name: group.name,
+        earnSites: group.earnSites,
+        rate: earnedTime.describeRate( group ),
+        balanceMs: getGroupBalance( state, group ),
+        debtMs: earnedTime.readGroupState( state, group.id ).debtMs
+    } ) );
+    const balanceMs = described.reduce( ( total, group ) => total + group.balanceMs, 0 );
+    const isOut = found.role === 'spend' && balanceMs <= 0;
+    const lender = isOut ? found.groups.find( group => getLender( state, group ) ) : null;
+    return { role: found.role, groups: described, balanceMs, isOut, lenderId: lender?.id || null };
+}
+
+function getLender( state, group ) {
+    return earnedTime.canBorrow( earnedTime.readGroupState( state, group.id ), group, Date.now() );
+}
+
+// Only for a Spend site whose groups are all empty, from the first of them, in the order of the settings,
+// that owes nothing.
+function borrowEarnedTime( url, minutes ) {
+    const task = earnedTimeQueue.then( async () => {
+        if ( !earnedTime.BORROW_MINUTES.includes( minutes ) ) return { success: false, error: 'You can\u2019t borrow that much.' };
+        const earned = await readEarnedTime();
+        const described = describeEarnedTime( url, earned );
+        if ( !described?.isOut ) return { success: false, error: 'This site still has earned time.' };
+        const lender = earned.groups.find( group => group.id === described.lenderId );
+        if ( !lender ) return { success: false, error: 'Pay back what is owed before borrowing again.' };
+        const state = { ...earned.state };
+        state[ lender.id ] = earnedTime.borrow( earnedTime.readGroupState( state, lender.id ), lender, minutes, Date.now() );
+        await chrome.storage.local.set( { [ earnedTime.BALANCES_KEY ]: state } );
+        return { success: true, groupName: lender.name };
+    } );
+    earnedTimeQueue = task.catch( () => { } );
+    return task;
+}
+
+function isOutOfEarnedTime( url, earned ) {
+    return Boolean( earned && describeEarnedTime( url, earned )?.isOut );
+}
+
+function getEarnedBalances( { groups, state } ) {
+    return {
+        balances: Object.fromEntries( groups.map( group => [ group.id, getGroupBalance( state, group ) ] ) ),
+        debts: Object.fromEntries( groups.map( group => [ group.id, earnedTime.readGroupState( state, group.id ).debtMs ] ) )
+    };
+}
+
+// Reports from several tabs change the same balances, so they take turns.
+function recordActivity( { url, activeMs }, sender ) {
+    const task = earnedTimeQueue.then( () => applyActivity( sender?.url || url, activeMs, sender?.tab?.id ) );
+    earnedTimeQueue = task.catch( () => { } );
+    return task;
+}
+
+async function applyActivity( url, activeMs, tabId ) {
+    if ( typeof url !== 'string' || !Number.isFinite( activeMs ) || activeMs < 0 ) {
+        return { success: false, error: 'The activity report is not valid' };
+    }
+    if ( !await isToolOn( BLOCKING_TOOL ) ) return { success: true, remainingMs: null };
+
+    const { groups, blockedUrls, state: saved } = await readEarnedTime();
+    const found = earnedTime.findSiteGroups( url, groups, blockedUrls );
+    if ( !found ) return { success: true, remainingMs: null };
+
+    const now = Date.now();
+    const ms = Math.min( activeMs, MAX_ACTIVITY_REPORT_MS );
+    // Groups that were deleted leave their balances behind otherwise.
+    const state = Object.fromEntries( groups.map( group => [ group.id, earnedTime.readGroupState( saved, group.id ) ] ) );
+    forgetOldActivity( now );
+    if ( found.role === 'earn' ) {
+        const [ group ] = found.groups;
+        state[ group.id ] = earnOutsideSpending( state[ group.id ], group, ms, now );
+    } else {
+        const spent = earnedTime.spend( found.groups.map( group => ( { group, state: state[ group.id ] } ) ), ms, now );
+        found.groups.forEach( ( group, index ) => { state[ group.id ] = spent[ index ]; } );
+        takeBackEarning( state, [ now - ms, now ] );
+    }
+    await chrome.storage.local.set( { [ earnedTime.BALANCES_KEY ]: state } );
+
+    if ( found.role === 'earn' ) return { success: true, remainingMs: null };
+    const balances = found.groups.map( group => ( { name: group.name, balanceMs: getGroupBalance( state, group, now ) } ) );
+    const remainingMs = balances.reduce( ( total, { balanceMs } ) => total + balanceMs, 0 );
+    if ( remainingMs <= 0 && typeof tabId === 'number' ) await blockSpentTab( tabId, url );
+    return { success: true, remainingMs, groups: balances };
+}
+
+// While a Spend site is in use nothing is earned, even when an Earn site is busy at the same moment, such as
+// a video in the mini player beside a course. Tabs report at different moments, so whichever report
+// arrives second settles it. These are kept in memory only: pages report often enough to keep the worker awake.
+function forgetOldActivity( now ) {
+    recentSpending = recentSpending.filter( ( [ , end ] ) => end > now - ACTIVITY_MEMORY_MS );
+    recentEarning = recentEarning.filter( ( { end } ) => end > now - ACTIVITY_MEMORY_MS );
+}
+
+function earnOutsideSpending( groupState, group, activeMs, now ) {
+    const newMs = earnedTime.getNewMs( activeMs, groupState.lastEarnAt, now );
+    const period = [ now - newMs, now ];
+    const earnMs = Math.max( 0, newMs - earnedTime.getOverlapMs( period, recentSpending ) );
+    const before = earnedTime.getBalanceMs( groupState, group, now );
+    const next = earnedTime.earn( groupState, group, earnMs, now );
+    const added = earnedTime.getBalanceMs( next, group, now ) - before;
+    if ( added > 0 ) recentEarning.push( { groupId: group.id, start: period[ 0 ], end: now, perMs: added / newMs, left: added } );
+    return next;
+}
+
+function takeBackEarning( state, period ) {
+    const kept = [];
+    for ( const earning of recentEarning ) {
+        const overlapMs = earnedTime.getOverlapMs( [ earning.start, earning.end ], [ period ] );
+        if ( overlapMs <= 0 || !state[ earning.groupId ] ) {
+            kept.push( earning );
+            continue;
+        }
+        const takenMs = Math.min( earning.left, overlapMs * earning.perMs );
+        state[ earning.groupId ] = earnedTime.unearn( state[ earning.groupId ], takenMs );
+        const rest = { ...earning, left: earning.left - takenMs };
+        if ( period[ 0 ] > earning.start ) kept.push( { ...rest, end: period[ 0 ] } );
+        if ( period[ 1 ] < earning.end ) kept.push( { ...rest, start: period[ 1 ] } );
+    }
+    recentEarning = kept;
+    recentSpending.push( period );
+}
+
+async function blockSpentTab( tabId, url ) {
+    try {
+        await replaceWithBlockedPage( tabId, url );
+    } catch ( error ) {
+        console.error( 'Service Worker: Error blocking a tab whose earned time ran out:', error );
+    }
 }
 
 function wait( ms ) {
@@ -1179,7 +1388,7 @@ async function cancelCapture() {
 }
 
 chrome.runtime.onMessage.addListener( ( message, sender, sendResponse ) => {
-    handleMessage( message )
+    handleMessage( message, sender )
         .then( sendResponse )
         .catch( error => {
             if ( !isExpectedPermissionError( error ) ) {
@@ -1190,7 +1399,7 @@ chrome.runtime.onMessage.addListener( ( message, sender, sendResponse ) => {
     return true;
 } );
 
-async function handleMessage( message ) {
+async function handleMessage( message, sender ) {
     await bypassesReady;
     const { type, url, key, minutes, tabId, mode, fallbackDownloadId } = message;
 
@@ -1202,7 +1411,7 @@ async function handleMessage( message ) {
             return getBlockingStatus( url );
 
         case 'addUrl':
-            return addBlockedUrl( url );
+            return addBlockedUrl( url, { replaceGroupSites: message.replaceGroupSites === true } );
 
         case 'removeUrl':
             return removeBlockedUrl( url );
@@ -1226,6 +1435,15 @@ async function handleMessage( message ) {
         case 'goBack':
             await goBack( tabId );
             return { success: true };
+
+        case 'recordActivity':
+            return recordActivity( message, sender );
+
+        case 'getEarnedBalances':
+            return { success: true, ...getEarnedBalances( await readEarnedTime() ) };
+
+        case 'borrowEarnedTime':
+            return borrowEarnedTime( url, minutes );
 
         case 'captureScreenshot':
             return captureScreenshot( mode );
@@ -1253,7 +1471,9 @@ async function handleMessage( message ) {
 async function isStillBlocked( url ) {
     const address = isBlockedPage( url ) ? new URL( url ).searchParams.get( 'url' ) : url;
     if ( !address || isInternalUrl( address ) ) return false;
-    return findEntriesInForce( address, await getBlockedUrls() ).length > 0 && await isToolOn( BLOCKING_TOOL );
+    const [ blockedUrls, earned ] = await Promise.all( [ getBlockedUrls(), readEarnedTime() ] );
+    const isBlocked = findEntriesInForce( address, blockedUrls, earned ).length > 0 || isOutOfEarnedTime( address, earned );
+    return isBlocked && await isToolOn( BLOCKING_TOOL );
 }
 
 // With nothing left to go back to, a tab opened from a link closes, and any other shows a new tab page.
@@ -1337,10 +1557,12 @@ chrome.alarms.onAlarm.addListener( async ( { name } ) => {
 } );
 
 chrome.storage.onChanged.addListener( async ( changes, areaName ) => {
+    if ( areaName !== 'sync' ) return;
     const change = changes[ toolState.getToolKey( BLOCKING_TOOL ) ];
-    if ( areaName !== 'sync' || !change ) return;
     await bypassesReady;
-    await handleBlockingSwitch( change.newValue !== false );
+    if ( change ) await handleBlockingSwitch( change.newValue !== false );
+    // A new Spend site with nothing earned closes at once, like a new block.
+    else if ( changes[ earnedTime.GROUPS_KEY ] ) await blockMatchingTabs( await getBlockedUrls() );
 } );
 
 chrome.windows.onBoundsChanged.addListener( miniPlayerLayout.handleBoundsChanged );
@@ -1372,6 +1594,7 @@ if ( typeof module !== 'undefined' && module.exports ) {
         isExpectedPermissionError,
         handleMessage,
         handleNavigation,
+        handleNavigationStart,
         initialize,
         endLostCapture,
         watchCaptureFromPage,

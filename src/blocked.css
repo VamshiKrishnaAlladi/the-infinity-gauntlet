@@ -129,3 +129,32 @@ main {
 .foot {
     text-align: center;
 }
+
+.earn-group {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s2);
+    padding-top: var(--s3);
+    border-top: 1px solid var(--line);
+}
+
+.earn-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--s3);
+}
+
+.earn-head h3 {
+    margin: 0;
+    font-size: 14px;
+    line-height: 20px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.earn-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s2);
+}

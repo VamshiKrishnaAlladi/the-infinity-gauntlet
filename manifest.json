@@ -54,6 +54,18 @@
                 "src/dark-mode-content.js"
             ],
             "run_at": "document_start"
+        },
+        {
+            "matches": [
+                "<all_urls>"
+            ],
+            "js": [
+                "src/utils/tool-state.js",
+                "src/utils/site-rules.js",
+                "src/utils/earned-time.js",
+                "src/earned-time-tracker.js"
+            ],
+            "run_at": "document_idle"
         }
     ],
     "options_ui": {

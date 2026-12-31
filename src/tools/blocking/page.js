@@ -1,4 +1,5 @@
 import '../../utils/site-rules.js';
+import '../../utils/earned-time.js';
 import { createButton } from '../../ui/controls.js';
 import { createElement, createIcon } from '../../ui/elements.js';
 import {
@@ -6,15 +7,19 @@ import {
     createSiteText, replaceRows
 } from '../../ui/page-parts.js';
 import { getSiteInitial } from '../../utils/page-context.js';
-import { watchStorage } from '../../utils/settings-store.js';
+import { readSettings, watchStorage } from '../../utils/settings-store.js';
 import { cancelSlowChange, getSlowChange, getSlowChangeIds, startSlowChange, watchSlowChanges } from '../../utils/slow-changes.js';
 import { requestFromWorker } from '../worker-request.js';
 import { ALLOWANCES_KEY, createClock, createEndButton, getAllowances } from './allowances.js';
+import { createChoicePrompt } from './choice-prompt.js';
+import { createEarnedTimeSection, EARNED_TIME_KEYS } from './earned-time.js';
 import { getEntryTitle, hasEntry, toEntry } from './entries.js';
 import { createWaitSetting } from './wait-setting.js';
 import { WEAKENING_SECONDS } from './weakening.js';
 
 const siteRules = globalThis.InfinityGauntletSiteRules;
+const earnedTime = globalThis.InfinityGauntletEarnedTime;
+const { LABELS } = earnedTime;
 const SCOPES = [
     { value: 'site', label: 'Whole site', tag: 'Whole site' },
     { value: 'section', label: 'This section', tag: 'One section' },
@@ -22,7 +27,7 @@ const SCOPES = [
 ];
 const REMOVAL_PREFIX = 'remove:';
 
-function createAddForm( { problem, onAdd } ) {
+function createAddForm( { problem, onAdd, onEdit } ) {
     const address = createField( {
         id: 'site-address',
         label: 'Site or page address',
@@ -56,6 +61,8 @@ function createAddForm( { problem, onAdd } ) {
     form.addEventListener( 'submit', async event => {
         event.preventDefault();
         const isAdded = await onAdd( address.input.value, scope.value );
+        // Null means a question about the address is showing, and its answer decides.
+        if ( isAdded === null ) return;
         address.input.setAttribute( 'aria-invalid', String( !isAdded ) );
         if ( isAdded ) address.input.value = '';
         address.input.focus();
@@ -63,6 +70,7 @@ function createAddForm( { problem, onAdd } ) {
     address.input.addEventListener( 'input', () => {
         address.input.setAttribute( 'aria-invalid', 'false' );
         problem.clear();
+        onEdit();
     } );
     return form;
 }
@@ -78,6 +86,7 @@ function getPendingRemovals() {
 function createBlockedSites( { signal, announce } ) {
     const list = createElement( 'ul', { className: 'box rows', attributes: { 'aria-label': 'Blocked sites' } } );
     const addProblem = createProblemLine( 'site-address-problem' );
+    const groupPrompt = createChoicePrompt( 'Site in an earned time group' );
     const listProblem = createProblemLine();
     let entries = [];
     let countdowns = new AbortController();
@@ -189,8 +198,18 @@ function createBlockedSites( { signal, announce } ) {
             addProblem.show( `${title} is already blocked.` );
             return false;
         }
+        const groups = earnedTime.readGroups( await readSettings( { [ earnedTime.GROUPS_KEY ]: undefined } ) );
+        const sameSites = earnedTime.findSameSites( entry, groups );
+        if ( sameSites.length > 0 ) {
+            askAboutGroups( entry, title, sameSites );
+            return null;
+        }
+        return block( entry, title, false );
+    }
+
+    async function block( entry, title, replaceGroupSites ) {
         const isAdded = await addProblem.guard(
-            () => requestFromWorker( { type: 'addUrl', url: entry } ), 'Couldn\u2019t block it.'
+            () => requestFromWorker( { type: 'addUrl', url: entry, replaceGroupSites } ), 'Couldn\u2019t block it.'
         );
         if ( !isAdded ) return false;
         announce( `${title} blocked.` );
@@ -198,9 +217,42 @@ function createBlockedSites( { signal, announce } ) {
         return true;
     }
 
+    // The same rule can't be a hard block and a group site, so the person picks one.
+    function askAboutGroups( entry, title, sameSites ) {
+        const roles = [ ...new Set( sameSites.map( site => site.role ) ) ];
+        const groupNames = [ ...new Set( sameSites.map( site => site.group.name ) ) ].join( ' and ' );
+        const role = roles.length === 1 ? roles[ 0 ] : null;
+        const label = role === 'earn' ? `an ${LABELS.earnSite}` : `a ${LABELS.spendSite}`;
+        const address = document.getElementById( 'site-address' );
+        groupPrompt.ask(
+            `${title} is ${role ? label : `an ${LABELS.earnSite} or ${LABELS.spendSite}`} in ${groupNames}. ` +
+                `Hard-block it and take it out of ${groupNames}, or keep it as it is?`,
+            [
+                {
+                    label: 'Hard-block it',
+                    isPrimary: true,
+                    async onSelect() {
+                        if ( await block( entry, title, true ) ) address.value = '';
+                        address.focus();
+                    }
+                },
+                {
+                    label: role ? `Keep it ${label}` : 'Keep it in its groups',
+                    onSelect() {
+                        announce( `${title} is not blocked.` );
+                        address.focus();
+                    }
+                }
+            ]
+        );
+    }
+
     const element = createSection( {
         title: 'Blocked sites',
-        children: [ createAddForm( { problem: addProblem, onAdd: addEntry } ), addProblem.element, list, listProblem.element ]
+        children: [
+            createAddForm( { problem: addProblem, onAdd: addEntry, onEdit: groupPrompt.hide } ),
+            addProblem.element, groupPrompt.element, list, listProblem.element
+        ]
     } );
     watchSlowChanges( showRemovals, signal );
     return { element, refresh };
@@ -208,6 +260,7 @@ function createBlockedSites( { signal, announce } ) {
 
 export async function mountPage( container, { signal, announce } ) {
     const blockedSites = createBlockedSites( { signal, announce } );
+    const earnedTime = createEarnedTimeSection( { signal, announce } );
     const waitSetting = createWaitSetting( { signal, announce } );
     watchStorage( {
         areas: [ 'sync', 'local' ],
@@ -215,6 +268,12 @@ export async function mountPage( container, { signal, announce } ) {
         onChange: blockedSites.refresh,
         signal
     } );
-    await Promise.all( [ blockedSites.refresh(), waitSetting.load() ] );
-    container.append( createColumns( [ blockedSites.element ], [ waitSetting.element ] ) );
+    watchStorage( {
+        areas: [ 'sync', 'local' ],
+        isRelevant: key => EARNED_TIME_KEYS.includes( key ),
+        onChange: earnedTime.refresh,
+        signal
+    } );
+    await Promise.all( [ blockedSites.refresh(), earnedTime.refresh(), waitSetting.load() ] );
+    container.append( createColumns( [ blockedSites.element, earnedTime.element ], [ waitSetting.element ] ) );
 }

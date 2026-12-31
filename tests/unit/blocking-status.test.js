@@ -28,7 +28,8 @@ describe( 'Blocking from the popup', () => {
 
     it( 'should report which entries block an address', async () => {
         await expect( getStatus( 'https://video.example/watch' ) ).resolves.toEqual( {
-            success: true, isOn: true, matches: [ 'video.example' ], inForce: [ 'video.example' ], bypass: null, undo: null
+            success: true, isOn: true, matches: [ 'video.example' ], inForce: [ 'video.example' ], bypass: null, undo: null,
+            earnedTime: null
         } );
         await expect( getStatus( 'https://reddit.com/' ) ).resolves.toEqual( expect.objectContaining( { matches: [] } ) );
     } );

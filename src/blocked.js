@@ -1,5 +1,6 @@
 import './utils/block-waits.js';
 import './utils/site-rules.js';
+import './utils/earned-time.js';
 import { requestFromWorker } from './tools/worker-request.js';
 import { createButton } from './ui/controls.js';
 import { createElement } from './ui/elements.js';
@@ -12,8 +13,13 @@ import { startVisibleWait } from './utils/visible-wait.js';
 
 const siteRules = globalThis.InfinityGauntletSiteRules;
 const { WAIT_LENGTH_KEY, ACCESS_MINUTES, getWaitLength, getWaitSeconds } = globalThis.InfinityGauntletBlockWaits;
+const earnedTime = globalThis.InfinityGauntletEarnedTime;
+const { LABELS } = earnedTime;
 const UNUSED_WAIT_LIMIT_MS = 5 * 60 * 1000;
-const RELEVANT_KEYS = [ 'blockedUrls', 'allowedUntil', 'toolEnabled:blocking', WAIT_LENGTH_KEY ];
+const EARN_LINKS_PER_GROUP = 3;
+const RELEVANT_KEYS = [
+    'blockedUrls', 'allowedUntil', 'toolEnabled:blocking', WAIT_LENGTH_KEY, earnedTime.GROUPS_KEY, earnedTime.BALANCES_KEY
+];
 
 const params = new URLSearchParams( location.search );
 const address = params.get( 'url' ) || '';
@@ -207,6 +213,111 @@ function showAllowed( { subject }, { expiresAt } ) {
     } );
 }
 
+// ---------- earned time ----------
+
+function getEarnSiteAddress( entry ) {
+    const address = entry.replace( /^page:/i, '' );
+    return siteRules.hasScheme( address ) ? address : `https://${address}`;
+}
+
+function createEarnLinks( group ) {
+    if ( group.earnSites.length === 0 ) {
+        return [ createElement( 'p', { className: 'small muted', children: [
+            `${group.name} has no ${LABELS.earnSites} yet. Add some in Blocking settings.`
+        ] } ) ];
+    }
+    return group.earnSites.slice( 0, EARN_LINKS_PER_GROUP ).map( entry => createElement( 'a', {
+        className: 'btn',
+        attributes: { href: getEarnSiteAddress( entry ) },
+        children: [ `Go to ${entry.replace( /^page:/i, '' ).replace( /^https?:\/\/(www\.)?/i, '' )}` ]
+    } ) );
+}
+
+function createDebt( group ) {
+    if ( !( group.debtMs > 0 ) ) return [];
+    return [ ' \u00b7 Owes ', createElement( 'b', { className: 'num', children: [ earnedTime.formatBalance( group.debtMs ) ] } ) ];
+}
+
+function createGroupBalance( group ) {
+    return createElement( 'div', {
+        className: 'earn-group',
+        children: [
+            createElement( 'div', { className: 'earn-head', children: [
+                createElement( 'h3', { children: [ group.name ] } ),
+                createElement( 'span', { className: 'small muted', children: [
+                    `${LABELS.balance} `, createElement( 'b', { className: 'num', children: [ earnedTime.formatBalance( group.balanceMs ) ] } ),
+                    ...createDebt( group )
+                ] } )
+            ] } ),
+            createElement( 'p', { className: 'small muted', children: [ `${group.rate}.` ] } ),
+            createElement( 'div', { className: 'earn-links', children: createEarnLinks( group ) } )
+        ]
+    } );
+}
+
+async function borrow( minutes, button ) {
+    button.disabled = true;
+    isOpening = true;
+    const isBorrowed = await problem.guard(
+        () => requestFromWorker( { type: 'borrowEarnedTime', url: address, minutes } ), 'Couldn\u2019t borrow time.'
+    );
+    isOpening = false;
+    button.disabled = false;
+    if ( isBorrowed ) openAddress();
+}
+
+function createBorrowing( earned ) {
+    const lender = earned.groups.find( group => group.id === earned.lenderId );
+    if ( !lender ) {
+        const owing = earned.groups.filter( group => group.debtMs > 0 ).map( group => group.name ).join( ', ' );
+        return [ createElement( 'p', { className: 'small muted', children: [
+            `${owing} still owes time. A loan is paid back from the next ${LABELS.earnedTime}, and then you can borrow again.`
+        ] } ) ];
+    }
+    const buttons = earnedTime.BORROW_MINUTES.map( minutes => {
+        const button = createButton( { label: `Borrow ${minutes} min`, onClick: () => borrow( minutes, button ) } );
+        return button;
+    } );
+    return [
+        createElement( 'p', { className: 'small muted', children: [
+            `Borrow from ${lender.name}. It is paid back first from ${lender.name}\u2019s next ${LABELS.earnedTime}, and doesn\u2019t expire.`
+        ] } ),
+        createElement( 'div', { className: 'earn-links', children: buttons } )
+    ];
+}
+
+function showOutOfEarnedTime( earned ) {
+    const site = siteRules.toSiteEntry( address );
+    const names = earned.groups.map( group => group.name ).join( ', ' );
+    const where = earned.groups.length > 1 ? `every group it is in (${names})` : names;
+    showHeading( `No ${LABELS.earnedTime} left`, [
+        createAddressLine(), `${site} is a ${LABELS.spendSite}, and ${where} is at 0:00.`
+    ] );
+    const heading = createStepHeading( 'Earn more time' );
+    showStep( 'earned', [ createPanel( [
+        heading,
+        createElement( 'p', { className: 'muted', children: [
+            `Time on ${LABELS.earnSites} adds to the ${LABELS.balance.toLowerCase()}.`
+        ] } ),
+        ...earned.groups.map( createGroupBalance ),
+        ...createBorrowing( earned )
+    ] ) ], { heading } );
+}
+
+// Time was earned in another tab while this page waited. It opens when the person comes back for it.
+function showEarnedReady( earned ) {
+    showHeading( `There is ${LABELS.earnedTime} now`, [ createAddressLine() ] );
+    const heading = createStepHeading( 'You can open it' );
+    showStep( 'earned-ready', [ createPanel( [
+        heading,
+        createElement( 'p', { className: 'muted', children: [
+            `${LABELS.balance} `, createElement( 'b', { className: 'num', children: [ earnedTime.formatBalance( earned.balanceMs ) ] } )
+        ] } ),
+        createButton( { label: 'Open it', onClick: openAddress } )
+    ] ) ], { heading } );
+    announce( `There is ${LABELS.earnedTime} now. You can open it.` );
+}
+
 // ---------- keeping up with the block ----------
 
 async function load() {
@@ -214,7 +325,13 @@ async function load() {
         requestFromWorker( { type: 'getBlockingStatus', url: address } ), readSettings( { [ WAIT_LENGTH_KEY ]: undefined } )
     ] );
     if ( isOpening ) return;
-    if ( !status.isOn || status.matches.length === 0 ) {
+    const isOutOfEarnedTime = Boolean( status.earnedTime?.isOut );
+    const hasEarnedTime = status.earnedTime?.role === 'spend' && !isOutOfEarnedTime;
+    if ( status.isOn && hasEarnedTime && ( stepName === 'earned' || stepName === 'earned-ready' ) ) {
+        showEarnedReady( status.earnedTime );
+        return;
+    }
+    if ( !status.isOn || hasEarnedTime || ( status.matches.length === 0 && !isOutOfEarnedTime ) ) {
         // Any website can lead here, and none may open a file that way.
         if ( isWebAddress( address ) || stepName ) await openAddress();
         else showHeading( 'This page is not blocked', [ createAddressLine() ] );
@@ -222,6 +339,11 @@ async function load() {
     }
 
     problem.clear();
+    // Waiting can't open a Spend site, so the wait isn't offered while its balance is empty.
+    if ( isOutOfEarnedTime ) {
+        showOutOfEarnedTime( status.earnedTime );
+        return;
+    }
     if ( status.inForce.length === 0 ) {
         showAllowed( describeBlock( status.matches ), status.bypass );
         return;

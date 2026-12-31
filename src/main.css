@@ -319,6 +319,69 @@ main {
     margin-top: var(--s3);
 }
 
+/* ---------- earned time ---------- */
+
+.balance {
+    display: grid;
+    justify-items: end;
+    flex: none;
+    line-height: 18px;
+}
+
+.balance .debt {
+    color: var(--accent-text);
+}
+
+.prompt p {
+    min-width: 200px;
+}
+
+.balance b {
+    font-size: 16px;
+    line-height: 22px;
+}
+
+.editor {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s4);
+    padding: var(--s4);
+}
+
+.editor h3:focus {
+    outline: none;
+}
+
+textarea.field {
+    display: block;
+    padding: var(--s2) 12px;
+    font: inherit;
+    color: inherit;
+    resize: vertical;
+}
+
+.hint-line {
+    margin-top: 6px;
+}
+
+.field.number {
+    display: inline-block;
+    width: 80px;
+    min-height: 32px;
+    margin: 0 var(--s1);
+    padding: 0 var(--s2);
+}
+
+.sentence {
+    line-height: 40px;
+}
+
+.actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s2);
+}
+
 /* ---------- tabs ---------- */
 
 .tabs {

@@ -126,6 +126,30 @@ Removing a Blocked Entry, turning Blocking off, or shortening the Wait. Each tak
 
 The 10 seconds after blocking from the popup in which Undo removes the new Blocked Entry and returns the tab to its page.
 
+### Earned Time Group
+
+A set of Earn Sites and Spend Sites with a rate (minutes on Earn Sites for minutes on Spend Sites), an expiry in days and a cap. Groups are kept in Chrome sync storage under `earnedTimeGroups`. The names the person sees, such as "Earn sites", are in `LABELS` in `src/utils/earned-time.js`. Editing a group so that more time can be spent, deleting one that has Spend Sites, or moving a site off the block list into one is Weakening a Block.
+
+### Earn Site
+
+A site rule in one Earned Time Group whose active time adds to that group's Balance. Active means the tab is in front, its window has focus, and there was input in the last 2 minutes or a video is playing; a video in the Mini Player counts from any tab. An Earn Site belongs to one group only, and no rule is both an Earn Site and a Spend Site.
+
+### Spend Site
+
+A site rule whose active time uses up the Balance of its groups, including sound playing from a tab in the back. One Spend Site can be in several groups: it uses the minutes that expire soonest first, and it is blocked only when all of those groups are at zero. While a Spend Site is in use nothing is earned, and time is counted once however many tabs report it.
+
+### Balance
+
+A group's earned time, in Chrome local storage under `earnedTime`, so it stays on this device. It is kept in hourly amounts that each expire after the group's days, and it never grows past the cap.
+
+### Loan
+
+Up to 10 minutes an empty group lends from the Blocked Page, one loan at a time. The debt never expires and is paid back first from the group's next earnings. A Spend Site in several groups borrows from the first of them, in the order of the settings, that owes nothing.
+
+### Hard Block and Spend Block
+
+A Blocked Entry is a hard block, opened only through a Wait. A Spend Site is blocked only while its Balance is empty, and waiting can't open it. The same rule can't be both: adding one where the other exists asks which it should be. Overlapping rules can be both, and the most specific rule decides each page: a page rule, then a longer hostname, then a longer path. When two are just as specific, a hard block beats a Spend Site, which beats an Earn Site. So with `youtube.com` blocked and `youtube.com/watch` a Spend Site, videos use earned time and the rest of YouTube stays blocked.
+
 ### Main Page
 
 `src/main.html`, one page for every setting, also used as Chrome's Options page. Its address names the page inside it, such as `#/blocking`. An address without one opens the page used last on this device, kept in Chrome local storage under `lastPage`, or Overview. From 1260 px wide a page's sections sit in two columns; the reading and Tab order is the same as in one column, left column first.

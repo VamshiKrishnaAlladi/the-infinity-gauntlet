@@ -133,7 +133,7 @@ describe( 'Main page', () => {
     describe( 'columns', () => {
         it.each( [
             [ 'overview', [ [ 'Allowed right now', 'Tools' ], [ 'Recent screenshots' ] ] ],
-            [ 'blocking', [ [ 'Blocked sites' ], [ 'Getting past a block' ] ] ],
+            [ 'blocking', [ [ 'Blocked sites', 'Earned time' ], [ 'Getting past a block' ] ] ],
             [ 'appearance', [ [ 'Dark mode' ], [ 'Sites set differently' ] ] ],
             [ 'screenshots/options', [ [ 'New screenshots' ], [ 'Exported files' ] ] ],
             [ 'youtube', [ [ 'YouTube Shorts' ], [ 'Mini player' ] ] ],

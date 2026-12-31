@@ -1,4 +1,5 @@
 import '../../utils/site-rules.js';
+import '../../utils/earned-time.js';
 import { createButton, createOpenLink, createSplitButton } from '../../ui/controls.js';
 import { createElement } from '../../ui/elements.js';
 import { formatClock, startCountdown } from '../../utils/countdown.js';
@@ -8,6 +9,8 @@ import { mountPage } from './page.js';
 import { WEAKENING_SECONDS } from './weakening.js';
 
 const siteRules = globalThis.InfinityGauntletSiteRules;
+const earnedTime = globalThis.InfinityGauntletEarnedTime;
+const { LABELS } = earnedTime;
 const BLOCKED_STATUS = {
     site: 'Whole site blocked',
     section: 'This section is blocked',
@@ -106,11 +109,32 @@ function showAllowance( view, context, { expiresAt, durationMs } ) {
     } );
 }
 
+function describeShares( groups ) {
+    return groups.map( group => `${group.name} ${earnedTime.formatBalance( group.balanceMs )}` ).join( ', ' );
+}
+
+function describeEarnedTime( earned ) {
+    const balance = createElement( 'b', { className: 'num', children: [ earnedTime.formatBalance( earned.balanceMs ) ] } );
+    if ( earned.role === 'earn' ) {
+        return [ `${LABELS.earnSite} for ${earned.groups[ 0 ].name} \u00b7 `, balance, ` ${LABELS.balance.toLowerCase()}`, ...describeDebts( earned.groups ) ];
+    }
+    const status = [ balance, ` of ${LABELS.earnedTime} left` ];
+    const shares = earned.groups.length > 1 ? [ ` (${describeShares( earned.groups )})` ] : [];
+    return [ ...status, ...shares, ...describeDebts( earned.groups ) ];
+}
+
+function describeDebts( groups ) {
+    const owing = groups.filter( group => group.debtMs > 0 );
+    if ( owing.length === 0 ) return [];
+    return [ ` \u00b7 owes ${owing.map( group => `${earnedTime.formatBalance( group.debtMs )} to ${group.name}` ).join( ', ' )}` ];
+}
+
 async function mountPopupRow( view, context ) {
     if ( context.kind === 'browser' || context.kind === 'file' ) return showBlockList( view );
 
-    const { matches, bypass, undo } = await requestFromWorker( { type: 'getBlockingStatus', url: context.url } );
+    const { matches, bypass, undo, earnedTime: earned } = await requestFromWorker( { type: 'getBlockingStatus', url: context.url } );
     if ( undo ) return showUndo( view, context, undo );
+    if ( earned ) return view.render( { status: describeEarnedTime( earned ), control: createOpenLink( blocking ), progress: null } );
     if ( matches.length > 0 && bypass ) return showAllowance( view, context, bypass );
     if ( matches.length === 0 && context.kind === 'site' ) return showBlockButton( view, context );
 
@@ -129,6 +153,10 @@ export const blocking = {
     page: 'src/main.html#/blocking',
     description: 'Keep yourself off sites you don\u2019t want to visit.',
     turnOffSeconds: WEAKENING_SECONDS,
+    contentScripts: [ {
+        matches: [ '<all_urls>' ],
+        js: [ 'src/utils/tool-state.js', 'src/utils/site-rules.js', 'src/utils/earned-time.js', 'src/earned-time-tracker.js' ]
+    } ],
     isAvailable: () => true,
     mountPopupRow,
     describeStatus,

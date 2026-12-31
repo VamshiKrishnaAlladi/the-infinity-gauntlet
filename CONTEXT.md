@@ -128,15 +128,23 @@ The 10 seconds after blocking from the popup in which Undo removes the new Block
 
 ### Earned Time Group
 
-A set of Earn Sites and Spend Sites with a rate (minutes on Earn Sites for minutes on Spend Sites), an expiry in days and a cap. Groups are kept in Chrome sync storage under `earnedTimeGroups`. The names the person sees, such as "Earn sites", are in `LABELS` in `src/utils/earned-time.js`. Editing a group so that more time can be spent, deleting one that has Spend Sites, or moving a site off the block list into one is Weakening a Block.
+A set of Earn Sites and Spend Sites with a rate (minutes on Earn Sites for minutes on Spend Sites, entered as a ratio such as `2 : 1` or a factor such as `×0.5`), an expiry in days and a cap. Groups are kept in Chrome sync storage under `earnedTimeGroups`. The names the person sees, such as "Earn sites", are in `LABELS` in `src/utils/earned-time.js`. Editing a group so that more time can be spent, deleting one that has Spend Sites, or moving a site off the block list into one is Weakening a Block.
 
 ### Earn Site
 
-A site rule in one Earned Time Group whose active time adds to that group's Balance. Active means the tab is in front, its window has focus, and there was input in the last 2 minutes or a video is playing; a video in the Mini Player counts from any tab. An Earn Site belongs to one group only, and no rule is both an Earn Site and a Spend Site.
+A site rule in one Earned Time Group whose active time adds to that group's Balance. Active means the tab is the visible tab of the focused window and there was input in the last minute or a video is playing in it, or a video from it is playing in the Mini Player. The service worker decides which tab is in front from Chrome's own active tab and focused window, not from what the page says; a tab in the back, a window behind another, or sound from a tab in the back earns nothing. An Earn Site belongs to one group only, and no rule is both an Earn Site and a Spend Site.
 
 ### Spend Site
 
-A site rule whose active time uses up the Balance of its groups, including sound playing from a tab in the back. One Spend Site can be in several groups: it uses the minutes that expire soonest first, and it is blocked only when all of those groups are at zero. While a Spend Site is in use nothing is earned, and time is counted once however many tabs report it.
+A site rule whose active time, by the same rule as an Earn Site, uses up the Balance of its groups; tabs in the back spend nothing. One Spend Site can be in several groups: it uses the minutes that expire soonest first, and it is blocked only when all of those groups are at zero. While a Spend Site is in use nothing is earned, and time is counted once however many tabs report it.
+
+### Spend Session
+
+Opening a Spend Site with time left first shows the Blocked Page asking whether to spend it, with the time left per group. Nothing is spent until Continue (or a Loan), and that tab may then move between Spend Sites without asking again. Leaving Spend Sites in that tab ends the session, so coming back asks again. Sessions are kept per tab in Chrome session storage under `earnedTimeSpendTabs`.
+
+### Earned Time Indicator
+
+A small pill in the bottom-left corner of Earn and Spend Sites, in its own closed shadow root: on an Earn Site it shows whether time is being earned and the group's Balance, on a Spend Site the time left counting down. Clicking folds it to the dot and time; that choice is kept in Chrome local storage under `earnedTimeIndicatorCollapsed`. About a minute before a Spend Site runs out it unfolds and says so.
 
 ### Balance
 

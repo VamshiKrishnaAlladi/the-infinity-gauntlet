@@ -319,4 +319,27 @@ describe( 'Earned time', () => {
             expect( earnedTime.describeRate( makeGroup( { earnMinutes: 2, spendMinutes: 1 } ) ) ).toBe( '2 min on Earn sites earns 1 min' );
         } );
     } );
+
+    describe( 'rates', () => {
+        it( 'should read a ratio or a factor as whole minutes', () => {
+            expect( earnedTime.parseRate( '1 : 1' ) ).toEqual( { earnMinutes: 1, spendMinutes: 1 } );
+            expect( earnedTime.parseRate( '2:1' ) ).toEqual( { earnMinutes: 2, spendMinutes: 1 } );
+            expect( earnedTime.parseRate( '10/5' ) ).toEqual( { earnMinutes: 2, spendMinutes: 1 } );
+            expect( earnedTime.parseRate( '\u00d70.5' ) ).toEqual( { earnMinutes: 2, spendMinutes: 1 } );
+            expect( earnedTime.parseRate( 'x1.5' ) ).toEqual( { earnMinutes: 2, spendMinutes: 3 } );
+            expect( earnedTime.parseRate( '2x' ) ).toEqual( { earnMinutes: 1, spendMinutes: 2 } );
+            expect( earnedTime.parseRate( '0.25' ) ).toEqual( { earnMinutes: 4, spendMinutes: 1 } );
+        } );
+
+        it( 'should refuse what it can\u2019t read', () => {
+            [ '', 'fast', '0:1', '1:0', '-1', '\u00d70', '1:2:3', '0.001' ].forEach( text => {
+                expect( earnedTime.parseRate( text ) ).toBeNull();
+            } );
+        } );
+
+        it( 'should show a rate reduced', () => {
+            expect( earnedTime.formatRate( makeGroup( { earnMinutes: 10, spendMinutes: 10 } ) ) ).toBe( '1 : 1' );
+            expect( earnedTime.formatRate( makeGroup( { earnMinutes: 4, spendMinutes: 2 } ) ) ).toBe( '2 : 1' );
+        } );
+    } );
 } );

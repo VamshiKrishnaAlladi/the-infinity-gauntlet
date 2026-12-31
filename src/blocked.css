@@ -158,3 +158,24 @@ main {
     flex-wrap: wrap;
     gap: var(--s2);
 }
+
+.time-left {
+    margin: 0;
+    font-size: 32px;
+    font-weight: 600;
+    line-height: 40px;
+}
+
+.shares {
+    display: grid;
+    gap: var(--s1);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.shares li {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--s3);
+}

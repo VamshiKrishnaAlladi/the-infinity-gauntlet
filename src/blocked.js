@@ -304,18 +304,37 @@ function showOutOfEarnedTime( earned ) {
     ] ) ], { heading } );
 }
 
-// Time was earned in another tab while this page waited. It opens when the person comes back for it.
-function showEarnedReady( earned ) {
-    showHeading( `There is ${LABELS.earnedTime} now`, [ createAddressLine() ] );
-    const heading = createStepHeading( 'You can open it' );
-    showStep( 'earned-ready', [ createPanel( [
+async function continueToSpend( button ) {
+    button.disabled = true;
+    isOpening = true;
+    const isConfirmed = await problem.guard( () => requestFromWorker( { type: 'confirmSpend' } ), 'Couldn\u2019t open it.' );
+    isOpening = false;
+    button.disabled = false;
+    if ( isConfirmed ) openAddress();
+}
+
+function createShares( groups ) {
+    if ( groups.length < 2 ) return [];
+    return [ createElement( 'ul', { className: 'shares small muted', children: groups.map( group => createElement( 'li', { children: [
+        createElement( 'span', { children: [ group.name ] } ),
+        createElement( 'b', { className: 'num', children: [ earnedTime.formatBalance( group.balanceMs ) ] } )
+    ] } ) ) } ) ];
+}
+
+// Nothing is spent until Continue, and moving on to other Spend pages in this tab doesn't ask again.
+function showSpendQuestion( earned ) {
+    const site = siteRules.toSiteEntry( address );
+    showHeading( `${site} uses ${LABELS.earnedTime}`, [
+        createAddressLine(), `Time here counts against your ${LABELS.balance.toLowerCase()}.`
+    ] );
+    const heading = createStepHeading( 'Time left' );
+    const proceed = createButton( { label: 'Continue', onClick: () => continueToSpend( proceed ) } );
+    showStep( 'spend', [ createPanel( [
         heading,
-        createElement( 'p', { className: 'muted', children: [
-            `${LABELS.balance} `, createElement( 'b', { className: 'num', children: [ earnedTime.formatBalance( earned.balanceMs ) ] } )
-        ] } ),
-        createButton( { label: 'Open it', onClick: openAddress } )
+        createElement( 'p', { className: 'time-left num', children: [ earnedTime.formatBalance( earned.balanceMs ) ] } ),
+        ...createShares( earned.groups ),
+        proceed
     ] ) ], { heading } );
-    announce( `There is ${LABELS.earnedTime} now. You can open it.` );
 }
 
 // ---------- keeping up with the block ----------
@@ -327,8 +346,8 @@ async function load() {
     if ( isOpening ) return;
     const isOutOfEarnedTime = Boolean( status.earnedTime?.isOut );
     const hasEarnedTime = status.earnedTime?.role === 'spend' && !isOutOfEarnedTime;
-    if ( status.isOn && hasEarnedTime && ( stepName === 'earned' || stepName === 'earned-ready' ) ) {
-        showEarnedReady( status.earnedTime );
+    if ( status.isOn && hasEarnedTime && ( !status.earnedTime.isConfirmed || stepName === 'earned' || stepName === 'spend' ) ) {
+        showSpendQuestion( status.earnedTime );
         return;
     }
     if ( !status.isOn || hasEarnedTime || ( status.matches.length === 0 && !isOutOfEarnedTime ) ) {

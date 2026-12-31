@@ -73,20 +73,60 @@ describe( 'Blocked page with earned time', () => {
         expect( getText( '.earn-group' ) ).toContain( 'Owes 5:00' );
     } );
 
-    it( 'should offer to open the site once time is earned, instead of opening it by itself', async () => {
-        page = await open( outOfTime() );
-        Object.assign( page.status, { earnedTime: { ...outOfTime(), balanceMs: 30000, isOut: false } } );
+    describe( 'asking before spending', () => {
+        const withTime = ( groups = [ makeGroup( { balanceMs: 754000 } ) ], extra = {} ) => (
+            { role: 'spend', groups, balanceMs: groups.reduce( ( total, group ) => total + group.balanceMs, 0 ), isOut: false, isConfirmed: false, ...extra }
+        );
 
-        await page.change( { earnedTime: { newValue: {} } }, 'local' );
+        it( 'should say the time counts against the balance, and show what is left', async () => {
+            page = await open( withTime() );
 
-        expect( getText( 'h1' ) ).toBe( 'There is earned time now' );
-        expect( page.openInPlace ).not.toHaveBeenCalled();
-        await press( 'Open it' );
-        expect( page.openInPlace ).toHaveBeenCalledWith( ADDRESS );
-    } );
+            expect( getText( 'h1' ) ).toBe( 'youtube.com uses earned time' );
+            expect( getText( '#detail' ) ).toContain( 'Time here counts against your balance.' );
+            expect( getText( '.time-left' ) ).toBe( '12:34' );
+            expect( document.querySelector( '.shares' ) ).toBeNull();
+            expect( getButton( 'Continue' ) ).toBeDefined();
+            expect( getButton( 'Go back' ) ).toBeDefined();
+            expect( page.openInPlace ).not.toHaveBeenCalled();
+        } );
 
-    it( 'should open a Spend site with time left when it lands here', async () => {
-        page = await open( { ...outOfTime(), balanceMs: 30000, isOut: false } );
-        expect( page.openInPlace ).toHaveBeenCalledWith( ADDRESS );
+        it( 'should show each group when the site is in several', async () => {
+            page = await open( withTime( [ makeGroup( { balanceMs: 60000 } ), makeGroup( { id: 'b', name: 'Books', balanceMs: 30000 } ) ] ) );
+            expect( getText( '.time-left' ) ).toBe( '1:30' );
+            expect( [ ...document.querySelectorAll( '.shares li' ) ].map( item => item.textContent ) ).toEqual( [ 'Fun1:00', 'Books0:30' ] );
+        } );
+
+        it( 'should open the site only after Continue', async () => {
+            page = await open( withTime() );
+            page.answers.confirmSpend = async () => ( { success: true } );
+
+            await press( 'Continue' );
+
+            expect( page.sent ).toContainEqual( { type: 'confirmSpend' } );
+            expect( page.openInPlace ).toHaveBeenCalledWith( ADDRESS );
+        } );
+
+        it( 'should stay and say so when Continue fails', async () => {
+            page = await open( withTime() );
+            page.answers.confirmSpend = async () => ( { success: false, error: 'Nope' } );
+            await press( 'Continue' );
+            expect( page.openInPlace ).not.toHaveBeenCalled();
+            expect( getText( '#step' ) ).toContain( 'Time left' );
+        } );
+
+        it( 'should ask once time is earned while the block page waits', async () => {
+            page = await open( outOfTime() );
+            Object.assign( page.status, { earnedTime: withTime( undefined, { isConfirmed: true } ) } );
+
+            await page.change( { earnedTime: { newValue: {} } }, 'local' );
+
+            expect( getText( 'h1' ) ).toBe( 'youtube.com uses earned time' );
+            expect( page.openInPlace ).not.toHaveBeenCalled();
+        } );
+
+        it( 'should open a tab that already pressed Continue', async () => {
+            page = await open( withTime( undefined, { isConfirmed: true } ) );
+            expect( page.openInPlace ).toHaveBeenCalledWith( ADDRESS );
+        } );
     } );
 } );

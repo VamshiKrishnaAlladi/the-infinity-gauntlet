@@ -36,8 +36,9 @@ describe( 'Earned time settings', () => {
         await settle();
     }
 
-    async function fillGroup( { name = 'Fun', earn = '', spend = '' } = {} ) {
+    async function fillGroup( { name = 'Fun', earn = '', spend = '', rate } = {} ) {
         document.getElementById( 'group-name' ).value = name;
+        if ( rate !== undefined ) document.getElementById( 'group-rate' ).value = rate;
         document.getElementById( 'earn-sites' ).value = earn;
         document.getElementById( 'spend-sites' ).value = spend;
         groupForm().dispatchEvent( new Event( 'submit', { cancelable: true, bubbles: true } ) );
@@ -75,9 +76,42 @@ describe( 'Earned time settings', () => {
         await click( button( 'New group' ) );
         await fillGroup( { name: 'Books', earn: 'learn.example\nread.example/a', spend: 'youtube.com/watch' } );
         expect( savedGroups() ).toEqual( [ expect.objectContaining( {
-            name: 'Books', earnSites: [ 'learn.example', 'read.example/a' ], spendSites: [ 'youtube.com/watch' ], earnMinutes: 10, capMinutes: 120
+            name: 'Books', earnSites: [ 'learn.example', 'read.example/a' ], spendSites: [ 'youtube.com/watch' ], earnMinutes: 1, spendMinutes: 1, expiryDays: 7, capMinutes: 120
         } ) ] );
         expect( groupForm().hidden ).toBe( true );
+    } );
+
+    it( 'should take the rate as a ratio or a factor', async () => {
+        await openBlocking();
+        await click( button( 'New group' ) );
+        expect( document.getElementById( 'group-rate' ).value ).toBe( '1 : 1' );
+        await fillGroup( { name: 'Half', earn: 'a.example', rate: '\u00d70.5' } );
+        await click( button( 'New group' ) );
+        await fillGroup( { name: 'Double', earn: 'b.example', rate: '2:1' } );
+        expect( savedGroups().map( ( { name, earnMinutes, spendMinutes } ) => [ name, earnMinutes, spendMinutes ] ) )
+            .toEqual( [ [ 'Half', 2, 1 ], [ 'Double', 2, 1 ] ] );
+        expect( named( 'Earned time groups' ).textContent ).toContain( '2 : 1' );
+    } );
+
+    it( 'should refuse a rate it can\u2019t read', async () => {
+        await openBlocking();
+        await click( button( 'New group' ) );
+        await fillGroup( { earn: 'a.example', rate: 'fast' } );
+        expect( problem() ).toContain( 'Enter the rate as earn : spend' );
+        expect( document.getElementById( 'group-rate' ).getAttribute( 'aria-invalid' ) ).toBe( 'true' );
+        expect( savedGroups() ).toBeUndefined();
+    } );
+
+    it( 'should keep expiry and cap under More, and open it for a mistake there', async () => {
+        await openBlocking();
+        await click( button( 'New group' ) );
+        const more = groupForm().querySelector( 'details' );
+        expect( more.open ).toBe( false );
+        expect( more.contains( document.getElementById( 'group-expiryDays' ) ) ).toBe( true );
+        document.getElementById( 'group-capMinutes' ).value = '0';
+        await fillGroup( { earn: 'a.example' } );
+        expect( more.open ).toBe( true );
+        expect( savedGroups() ).toBeUndefined();
     } );
 
     it( 'should refuse a site that is both an Earn site and a Spend site', async () => {

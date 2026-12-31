@@ -17,10 +17,8 @@ const { LABELS, GROUPS_KEY, BLOCK_LIST_KEY, LIMITS } = earnedTime;
 const EDIT_PREFIX = 'group-edit:';
 const DELETE_PREFIX = 'group-delete:';
 const NUMBER_FIELDS = [
-    { name: 'earnMinutes', unit: 'minutes' },
-    { name: 'spendMinutes', unit: 'minutes' },
-    { name: 'expiryDays', unit: 'days' },
-    { name: 'capMinutes', unit: 'minutes' }
+    { name: 'expiryDays', unit: 'days', label: 'Earned time expires after', after: 'days' },
+    { name: 'capMinutes', unit: 'minutes', label: 'Balance holds at most', after: 'min' }
 ];
 
 export const EARNED_TIME_KEYS = [ GROUPS_KEY, earnedTime.BALANCES_KEY ];
@@ -33,7 +31,7 @@ function describeGroup( group ) {
     return [
         countOf( group.earnSites.length, LABELS.earnSite, LABELS.earnSites ),
         countOf( group.spendSites.length, LABELS.spendSite, LABELS.spendSites ),
-        earnedTime.describeRate( group )
+        earnedTime.formatRate( group )
     ].join( ' \u00b7 ' );
 }
 
@@ -61,18 +59,17 @@ function saveGroups( groups ) {
 
 // ---------- the editor ----------
 
-function createSitesField( { id, label, hint } ) {
+function createSitesField( { id, label, placeholder } ) {
     const input = createElement( 'textarea', {
         className: 'field sites-field',
         attributes: {
             id, rows: '3', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false',
-            placeholder: 'example.com', 'aria-describedby': `${id}-hint group-problem`
+            placeholder, 'aria-describedby': 'group-problem'
         }
     } );
     const element = createElement( 'div', { children: [
         createElement( 'label', { className: 'lbl', attributes: { for: id }, children: [ label ] } ),
-        input,
-        createElement( 'p', { className: 'small muted hint-line', attributes: { id: `${id}-hint` }, children: [ hint ] } )
+        input
     ] } );
     return { element, input };
 }
@@ -88,8 +85,12 @@ function createNumberInput( { name, label } ) {
     } );
 }
 
-function createSentence( children ) {
-    return createElement( 'p', { className: 'sentence', children } );
+function createInlineField( { id, label, input, after } ) {
+    return createElement( 'div', { className: 'inline-field', children: [
+        createElement( 'label', { className: 'small muted', attributes: { for: id }, children: [ label ] } ),
+        input,
+        ...( after ? [ createElement( 'span', { className: 'small muted', children: [ after ] } ) ] : [] )
+    ] } );
 }
 
 // Reads one address per line, as entries to save, or the first line that isn't an address.
@@ -107,23 +108,22 @@ function createEditor( { onSave, onCancel } ) {
     const problem = createProblemLine( 'group-problem' );
     const prompt = createChoicePrompt( 'Sites on the block list' );
     const name = createField( { id: 'group-name', label: 'Group name', attributes: { autocomplete: 'off', maxlength: '60' } } );
-    const earnSites = createSitesField( {
-        id: 'earn-sites', label: LABELS.earnSites,
-        hint: 'Time here adds to the balance. One site or page per line, such as linkedin.com/learning.'
+    const earnSites = createSitesField( { id: 'earn-sites', label: LABELS.earnSites, placeholder: 'linkedin.com/learning' } );
+    const spendSites = createSitesField( { id: 'spend-sites', label: LABELS.spendSites, placeholder: 'youtube.com' } );
+    const rate = createElement( 'input', {
+        className: 'field rate',
+        attributes: {
+            id: 'group-rate', autocomplete: 'off', spellcheck: 'false', placeholder: '1 : 1',
+            'aria-describedby': 'group-rate-hint group-problem'
+        }
     } );
-    const spendSites = createSitesField( {
-        id: 'spend-sites', label: LABELS.spendSites,
-        hint: 'Time here uses the balance. Blocked while it is empty.'
-    } );
-    const numbers = Object.fromEntries( NUMBER_FIELDS.map( ( { name: field } ) => [ field, createNumberInput( {
-        name: field,
-        label: {
-            earnMinutes: `Minutes on ${LABELS.earnSites}`,
-            spendMinutes: 'Minutes earned',
-            expiryDays: 'Days earned time lasts',
-            capMinutes: 'Most minutes the balance holds'
-        }[ field ]
-    } ) ] ) );
+    const numbers = Object.fromEntries( NUMBER_FIELDS.map( ( { name: field, label } ) => [ field, createNumberInput( { name: field, label } ) ] ) );
+    const more = createElement( 'details', { className: 'more', children: [
+        createElement( 'summary', { className: 'small muted', children: [ 'More' ] } ),
+        ...NUMBER_FIELDS.map( ( { name: field, label, after } ) => createInlineField( {
+            id: `group-${field}`, label, input: numbers[ field ], after
+        } ) )
+    ] } );
     const heading = createElement( 'h3', { attributes: { tabindex: '-1' } } );
     const save = createElement( 'button', { className: 'btn primary', attributes: { type: 'submit' }, children: [ 'Save group' ] } );
     const form = createElement( 'form', {
@@ -132,10 +132,11 @@ function createEditor( { onSave, onCancel } ) {
         children: [
             heading,
             name.element,
-            earnSites.element,
-            spendSites.element,
-            createSentence( [ 'Every ', numbers.earnMinutes, ` min on ${LABELS.earnSites} earns `, numbers.spendMinutes, ' min.' ] ),
-            createSentence( [ 'Earned time lasts ', numbers.expiryDays, ' days. The balance holds at most ', numbers.capMinutes, ' min.' ] ),
+            createElement( 'div', { className: 'site-fields', children: [ earnSites.element, spendSites.element ] } ),
+            createInlineField( { id: 'group-rate', label: 'Rate', input: rate, after: createElement( 'span', {
+                attributes: { id: 'group-rate-hint' }, children: [ 'earn : spend, such as 2 : 1 or \u00d70.5' ]
+            } ) } ),
+            more,
             problem.element,
             prompt.element,
             createElement( 'div', { className: 'actions', children: [
@@ -148,11 +149,14 @@ function createEditor( { onSave, onCancel } ) {
 
     function markInvalid( input ) {
         for ( const field of form.querySelectorAll( '.field' ) ) field.setAttribute( 'aria-invalid', String( field === input ) );
+        if ( input && more.contains( input ) ) more.open = true;
         input?.focus();
     }
 
     function readNumbers() {
-        const values = {};
+        const ratio = earnedTime.parseRate( rate.value );
+        if ( !ratio ) return { input: rate, text: 'Enter the rate as earn : spend, such as 2 : 1, or a factor such as \u00d70.5.' };
+        const values = { ...ratio };
         for ( const { name: field, unit } of NUMBER_FIELDS ) {
             const value = Number( numbers[ field ].value );
             const [ lowest, highest ] = LIMITS[ field ];
@@ -206,7 +210,9 @@ function createEditor( { onSave, onCancel } ) {
         name.input.value = values.name;
         earnSites.input.value = values.earnSites.join( '\n' );
         spendSites.input.value = values.spendSites.join( '\n' );
+        rate.value = earnedTime.formatRate( values );
         for ( const { name: field } of NUMBER_FIELDS ) numbers[ field ].value = String( values[ field ] );
+        more.open = false;
         problem.clear();
         prompt.hide();
         markInvalid( null );
@@ -412,7 +418,7 @@ export function createEarnedTimeSection( { signal, announce } ) {
         }
         const rows = [ ...groups.map( createGroupRow ), ...findWaitingNewGroups().map( createNewGroupRow ) ];
         replaceRows( list, rows.length > 0 ? rows : [ createEmptyRow(
-            `No groups yet. A group earns time on its ${LABELS.earnSites} for its ${LABELS.spendSites}.`
+            'No groups yet.'
         ) ] );
         if ( focusAfterLoad ) moveFocus();
     }
@@ -440,9 +446,7 @@ export function createEarnedTimeSection( { signal, announce } ) {
     } );
     const element = createSection( {
         title: LABELS.feature,
-        description: `Time on a group\u2019s ${LABELS.earnSites} adds to its ${LABELS.balance.toLowerCase()}, and its ` +
-            `${LABELS.spendSites} use it up. ${LABELS.spendSites} are blocked while every group they are in is empty. ` +
-            'Balances stay on this computer.',
+        description: `Time on ${LABELS.earnSites} pays for time on ${LABELS.spendSites}.`,
         action: newGroup,
         children: [ list, listProblem.element, editor.element ]
     } );

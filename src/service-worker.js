@@ -34,9 +34,14 @@ const TAB_CLOSED_MESSAGE = 'Capture stopped because the tab was closed. Nothing 
 // Pages report every few seconds, so a larger report is a page that was asleep or a mistake.
 const MAX_ACTIVITY_REPORT_MS = 30000;
 const ACTIVITY_MEMORY_MS = 60000;
+// Tabs where a Spend site was opened with Continue. Kept in session storage, so a restarted worker still knows.
+const SPEND_TABS_KEY = 'earnedTimeSpendTabs';
 let earnedTimeQueue = Promise.resolve();
 let recentSpending = [];
 let recentEarning = [];
+let spendTabs = null;
+let frontTabId = null;
+const tabsLeftFront = new Map();
 let blockedUrlsCache = [];
 let bypassCache = {};
 let bypassCheckInterval = null;
@@ -583,10 +588,11 @@ async function undoBlock( url ) {
     return response;
 }
 
-async function getBlockingStatus( url ) {
+async function getBlockingStatus( url, tabId ) {
     const [ blockedUrls, earned ] = await Promise.all( [ getBlockedUrls(), readEarnedTime() ] );
     const matches = findBlockingEntries( url, blockedUrls, earned );
     const undo = getUndoableBlock();
+    const described = describeEarnedTime( url, earned );
     return {
         success: true,
         isOn: await isToolOn( BLOCKING_TOOL ),
@@ -594,7 +600,7 @@ async function getBlockingStatus( url ) {
         inForce: findEntriesInForce( url, blockedUrls, earned ),
         bypass: getActiveBypass( matches ),
         undo: undo && matches.includes( undo.entry ) ? undo : null,
-        earnedTime: describeEarnedTime( url, earned )
+        earnedTime: described && { ...described, isConfirmed: await isSpendTab( tabId ) }
     };
 }
 
@@ -645,7 +651,7 @@ function getLender( state, group ) {
 
 // Only for a Spend site whose groups are all empty, from the first of them, in the order of the settings,
 // that owes nothing.
-function borrowEarnedTime( url, minutes ) {
+function borrowEarnedTime( url, minutes, tabId ) {
     const task = earnedTimeQueue.then( async () => {
         if ( !earnedTime.BORROW_MINUTES.includes( minutes ) ) return { success: false, error: 'You can\u2019t borrow that much.' };
         const earned = await readEarnedTime();
@@ -656,6 +662,7 @@ function borrowEarnedTime( url, minutes ) {
         const state = { ...earned.state };
         state[ lender.id ] = earnedTime.borrow( earnedTime.readGroupState( state, lender.id ), lender, minutes, Date.now() );
         await chrome.storage.local.set( { [ earnedTime.BALANCES_KEY ]: state } );
+        await setSpendTab( tabId, true );
         return { success: true, groupName: lender.name };
     } );
     earnedTimeQueue = task.catch( () => { } );
@@ -673,43 +680,155 @@ function getEarnedBalances( { groups, state } ) {
     };
 }
 
-// Reports from several tabs change the same balances, so they take turns.
-function recordActivity( { url, activeMs }, sender ) {
-    const task = earnedTimeQueue.then( () => applyActivity( sender?.url || url, activeMs, sender?.tab?.id ) );
+// Reports from several tabs change the same balances, so they take turns. `miniPlayerMs` is the part of
+// `activeMs` that a video played in the mini player; the rest counts only for the tab in front.
+function recordActivity( { url, activeMs, miniPlayerMs = 0 }, sender ) {
+    const task = earnedTimeQueue.then( () => applyActivity( sender?.url || url, { activeMs, miniPlayerMs }, sender?.tab?.id ) );
     earnedTimeQueue = task.catch( () => { } );
     return task;
 }
 
-async function applyActivity( url, activeMs, tabId ) {
-    if ( typeof url !== 'string' || !Number.isFinite( activeMs ) || activeMs < 0 ) {
-        return { success: false, error: 'The activity report is not valid' };
-    }
-    if ( !await isToolOn( BLOCKING_TOOL ) ) return { success: true, remainingMs: null };
+function isValidReport( url, { activeMs, miniPlayerMs } ) {
+    return typeof url === 'string' && Number.isFinite( activeMs ) && Number.isFinite( miniPlayerMs ) &&
+        miniPlayerMs >= 0 && activeMs >= miniPlayerMs;
+}
+
+async function applyActivity( url, report, tabId ) {
+    if ( !isValidReport( url, report ) ) return { success: false, error: 'The activity report is not valid' };
+    if ( !await isToolOn( BLOCKING_TOOL ) ) return { success: true, role: null, remainingMs: null };
 
     const { groups, blockedUrls, state: saved } = await readEarnedTime();
     const found = earnedTime.findSiteGroups( url, groups, blockedUrls );
-    if ( !found ) return { success: true, remainingMs: null };
+    if ( !found ) return { success: true, role: null, remainingMs: null };
 
     const now = Date.now();
-    const ms = Math.min( activeMs, MAX_ACTIVITY_REPORT_MS );
+    const frontMs = await getFrontMs( tabId, report.activeMs - report.miniPlayerMs, now );
+    const ms = Math.min( report.miniPlayerMs + frontMs, MAX_ACTIVITY_REPORT_MS );
+    if ( found.role === 'spend' && !await isSpendTab( tabId ) ) {
+        if ( ms > 0 ) await askBeforeSpending( tabId, url );
+        return { success: true, role: 'spend', remainingMs: null, isAsking: true };
+    }
     // Groups that were deleted leave their balances behind otherwise.
     const state = Object.fromEntries( groups.map( group => [ group.id, earnedTime.readGroupState( saved, group.id ) ] ) );
+    if ( ms > 0 ) {
+        changeBalances( state, found, ms, now );
+        await chrome.storage.local.set( { [ earnedTime.BALANCES_KEY ]: state } );
+    }
+
+    const balances = found.groups.map( group => ( { name: group.name, balanceMs: getGroupBalance( state, group, now ) } ) );
+    const totalMs = balances.reduce( ( total, { balanceMs } ) => total + balanceMs, 0 );
+    if ( found.role === 'earn' ) {
+        const [ group ] = found.groups;
+        return { success: true, role: 'earn', remainingMs: null, balanceMs: totalMs, groups: balances, rate: group.spendMinutes / group.earnMinutes };
+    }
+    if ( totalMs <= 0 && typeof tabId === 'number' ) await blockSpentTab( tabId, url );
+    return { success: true, role: 'spend', remainingMs: totalMs, groups: balances };
+}
+
+function changeBalances( state, found, ms, now ) {
     forgetOldActivity( now );
     if ( found.role === 'earn' ) {
         const [ group ] = found.groups;
         state[ group.id ] = earnOutsideSpending( state[ group.id ], group, ms, now );
-    } else {
-        const spent = earnedTime.spend( found.groups.map( group => ( { group, state: state[ group.id ] } ) ), ms, now );
-        found.groups.forEach( ( group, index ) => { state[ group.id ] = spent[ index ]; } );
-        takeBackEarning( state, [ now - ms, now ] );
+        return;
     }
-    await chrome.storage.local.set( { [ earnedTime.BALANCES_KEY ]: state } );
+    const spent = earnedTime.spend( found.groups.map( group => ( { group, state: state[ group.id ] } ) ), ms, now );
+    found.groups.forEach( ( group, index ) => { state[ group.id ] = spent[ index ]; } );
+    takeBackEarning( state, [ now - ms, now ] );
+}
 
-    if ( found.role === 'earn' ) return { success: true, remainingMs: null };
-    const balances = found.groups.map( group => ( { name: group.name, balanceMs: getGroupBalance( state, group, now ) } ) );
-    const remainingMs = balances.reduce( ( total, { balanceMs } ) => total + balanceMs, 0 );
-    if ( remainingMs <= 0 && typeof tabId === 'number' ) await blockSpentTab( tabId, url );
-    return { success: true, remainingMs, groups: balances };
+// ---------- which tab is in front ----------
+
+async function findFrontTab() {
+    const windows = await chrome.windows.getAll();
+    const focused = windows?.find( window => window.focused );
+    if ( !focused ) return null;
+    const [ tab ] = await chrome.tabs.query( { active: true, windowId: focused.id } );
+    return tab?.id ?? null;
+}
+
+async function followFrontTab() {
+    const next = await findFrontTab();
+    const now = Date.now();
+    if ( frontTabId !== null && next !== frontTabId ) tabsLeftFront.set( frontTabId, now );
+    if ( next !== null ) tabsLeftFront.delete( next );
+    frontTabId = next;
+    for ( const [ id, leftAt ] of tabsLeftFront ) {
+        if ( leftAt < now - ACTIVITY_MEMORY_MS ) tabsLeftFront.delete( id );
+    }
+    return next;
+}
+
+function noteFrontTabChange() {
+    followFrontTab().catch( error => console.error( 'Service Worker: Error finding the tab in front:', error ) );
+}
+
+// A page can only guess whether it is in front, so the browser decides. A page reports a few seconds late,
+// so time up to the moment its tab left the front still counts.
+async function getFrontMs( tabId, frontMs, now ) {
+    if ( !( frontMs > 0 ) || typeof tabId !== 'number' ) return 0;
+    try {
+        if ( await followFrontTab() === tabId ) return frontMs;
+    } catch ( error ) {
+        console.error( 'Service Worker: Error finding the tab in front:', error );
+        return 0;
+    }
+    const leftAt = tabsLeftFront.get( tabId );
+    return leftAt ? Math.min( frontMs, Math.max( 0, leftAt - ( now - frontMs ) ) ) : 0;
+}
+
+// ---------- asking before spending ----------
+
+async function readSpendTabs() {
+    if ( spendTabs ) return spendTabs;
+    try {
+        const stored = await chrome.storage.session.get( [ SPEND_TABS_KEY ] );
+        spendTabs = spendTabs || new Set( Array.isArray( stored?.[ SPEND_TABS_KEY ] ) ? stored[ SPEND_TABS_KEY ] : [] );
+    } catch ( error ) {
+        console.error( 'Service Worker: Error reading the tabs spending earned time:', error );
+        spendTabs = spendTabs || new Set();
+    }
+    return spendTabs;
+}
+
+async function isSpendTab( tabId ) {
+    return typeof tabId === 'number' && ( await readSpendTabs() ).has( tabId );
+}
+
+async function setSpendTab( tabId, isSpending ) {
+    if ( typeof tabId !== 'number' ) return;
+    const tabs = await readSpendTabs();
+    if ( tabs.has( tabId ) === isSpending ) return;
+    if ( isSpending ) tabs.add( tabId );
+    else tabs.delete( tabId );
+    await chrome.storage.session.set( { [ SPEND_TABS_KEY ]: [ ...tabs ] } );
+}
+
+// A tab asks when it comes to a Spend site from anywhere else, and not while it moves between Spend sites.
+async function isAskingBeforeSpending( url, tabId, earned ) {
+    if ( typeof tabId !== 'number' ) return false;
+    const described = describeEarnedTime( url, earned );
+    return described?.role === 'spend' && !described.isOut && !await isSpendTab( tabId );
+}
+
+async function followSpendSession( tabId, url ) {
+    if ( !await isSpendTab( tabId ) ) return;
+    const address = isBlockedPage( url ) ? new URL( url ).searchParams.get( 'url' ) : url;
+    if ( describeEarnedTime( address, await readEarnedTime() )?.role !== 'spend' ) await setSpendTab( tabId, false );
+}
+
+async function askBeforeSpending( tabId, url ) {
+    try {
+        await replaceWithBlockedPage( tabId, url );
+    } catch ( error ) {
+        console.error( 'Service Worker: Error asking before spending earned time:', error );
+    }
+}
+
+async function confirmSpending( tabId ) {
+    if ( typeof tabId !== 'number' ) return { success: false, error: 'Only a tab can spend earned time.' };
+    await setSpendTab( tabId, true );
+    return { success: true };
 }
 
 // While a Spend site is in use nothing is earned, even when an Earn site is busy at the same moment, such as
@@ -1408,7 +1527,7 @@ async function handleMessage( message, sender ) {
             return { success: true, urls: await getBlockedUrls() };
 
         case 'getBlockingStatus':
-            return getBlockingStatus( url );
+            return getBlockingStatus( url, sender?.tab?.id );
 
         case 'addUrl':
             return addBlockedUrl( url, { replaceGroupSites: message.replaceGroupSites === true } );
@@ -1443,7 +1562,10 @@ async function handleMessage( message, sender ) {
             return { success: true, ...getEarnedBalances( await readEarnedTime() ) };
 
         case 'borrowEarnedTime':
-            return borrowEarnedTime( url, minutes );
+            return borrowEarnedTime( url, minutes, sender?.tab?.id );
+
+        case 'confirmSpend':
+            return confirmSpending( sender?.tab?.id );
 
         case 'captureScreenshot':
             return captureScreenshot( mode );
@@ -1468,11 +1590,12 @@ async function handleMessage( message, sender ) {
 }
 
 // A blocked page counts as the address it stands for.
-async function isStillBlocked( url ) {
+async function isStillBlocked( url, tabId ) {
     const address = isBlockedPage( url ) ? new URL( url ).searchParams.get( 'url' ) : url;
     if ( !address || isInternalUrl( address ) ) return false;
     const [ blockedUrls, earned ] = await Promise.all( [ getBlockedUrls(), readEarnedTime() ] );
-    const isBlocked = findEntriesInForce( address, blockedUrls, earned ).length > 0 || isOutOfEarnedTime( address, earned );
+    const isBlocked = findEntriesInForce( address, blockedUrls, earned ).length > 0 || isOutOfEarnedTime( address, earned ) ||
+        await isAskingBeforeSpending( address, tabId, earned );
     return isBlocked && await isToolOn( BLOCKING_TOOL );
 }
 
@@ -1507,10 +1630,10 @@ async function handleNavigationStart( { frameId, tabId, url } ) {
     try {
         await bypassesReady;
         if ( getGoingBack( tabId ) ) {
-            if ( await isStillBlocked( url ) ) await goBack( tabId, url );
+            if ( await isStillBlocked( url, tabId ) ) await goBack( tabId, url );
             return;
         }
-        if ( isInternalUrl( url ) || !await isStillBlocked( url ) ) return;
+        if ( isInternalUrl( url ) || !await isStillBlocked( url, tabId ) ) return;
 
         const tab = await chrome.tabs.get( tabId );
         // From the blocked page this is often the Back button. Stopping it here would leave the tab stuck on
@@ -1529,7 +1652,8 @@ async function handleNavigation( { frameId, tabId, url } ) {
 
     try {
         await bypassesReady;
-        if ( !await isStillBlocked( url ) ) {
+        await followSpendSession( tabId, url );
+        if ( !await isStillBlocked( url, tabId ) ) {
             tabsGoingBack.delete( tabId );
             return;
         }
@@ -1547,8 +1671,14 @@ chrome.webNavigation.onHistoryStateUpdated.addListener( handleNavigation );
 chrome.webNavigation.onReferenceFragmentUpdated.addListener( handleNavigation );
 
 if ( chrome.tabs?.onRemoved ) {
-    chrome.tabs.onRemoved.addListener( tabId => tabsGoingBack.delete( tabId ) );
+    chrome.tabs.onRemoved.addListener( tabId => {
+        tabsGoingBack.delete( tabId );
+        tabsLeftFront.delete( tabId );
+        setSpendTab( tabId, false ).catch( error => console.error( 'Service Worker: Error forgetting a closed tab:', error ) );
+    } );
 }
+chrome.tabs?.onActivated?.addListener( noteFrontTabChange );
+chrome.windows?.onFocusChanged?.addListener( noteFrontTabChange );
 
 chrome.alarms.onAlarm.addListener( async ( { name } ) => {
     if ( name !== BYPASS_ALARM ) return;

@@ -344,7 +344,7 @@ main {
 .editor {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: var(--s4);
+    gap: var(--s3);
     padding: var(--s4);
 }
 
@@ -360,20 +360,39 @@ textarea.field {
     resize: vertical;
 }
 
-.hint-line {
-    margin-top: 6px;
+.site-fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: var(--s3);
 }
 
-.field.number {
+.inline-field {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s2);
+}
+
+.field.number,
+.field.rate {
     display: inline-block;
     width: 80px;
     min-height: 32px;
-    margin: 0 var(--s1);
     padding: 0 var(--s2);
 }
 
-.sentence {
-    line-height: 40px;
+.field.rate {
+    width: 96px;
+}
+
+.more summary {
+    width: max-content;
+    cursor: pointer;
+}
+
+.more[open] {
+    display: grid;
+    gap: var(--s2);
 }
 
 .actions {

@@ -4,22 +4,39 @@ const MINUTE_MS = 60000;
 const COURSE = 'https://learn.example/course/1';
 const VIDEO = 'https://www.youtube.com/watch?v=1';
 const SHORT = 'https://www.youtube.com/shorts/1';
+const HOME = 'https://www.youtube.com/';
 
 describe( 'Earned time in the service worker', () => {
     let worker;
     let local;
     let sync;
+    let session;
+    let browser;
 
     const copy = value => JSON.parse( JSON.stringify( value ) );
     const settle = async () => { for ( let turn = 0; turn < 30; turn++ ) await Promise.resolve(); };
-    const report = ( url, activeMs, tabId = 4 ) => worker.handleMessage(
-        { type: 'recordActivity', url: 'ignored', activeMs }, { url, tab: { id: tabId } }
+    const report = ( url, activeMs, tabId = 4, miniPlayerMs = 0 ) => worker.handleMessage(
+        { type: 'recordActivity', url: 'ignored', activeMs, miniPlayerMs }, { url, tab: { id: tabId } }
     );
-    const status = url => worker.handleMessage( { type: 'getBlockingStatus', url } );
+    const status = ( url, tabId ) => worker.handleMessage( { type: 'getBlockingStatus', url }, tabId ? { tab: { id: tabId } } : undefined );
+    const confirm = tabId => worker.handleMessage( { type: 'confirmSpend' }, { tab: { id: tabId } } );
+    const balanceOf = async url => ( await status( url ) ).earnedTime.balanceMs;
     const later = ms => jest.setSystemTime( Date.now() + ms );
+    const listenerOf = target => target.addListener.mock.calls.at( -1 )[ 0 ];
 
     function setGroups( groups, blockedUrls = [] ) {
         sync = { earnedTimeGroups: groups, blockedUrls };
+    }
+
+    // `front` is the active tab of the focused window, or null when no browser window has focus.
+    function bringToFront( tabId ) {
+        browser.front = tabId;
+    }
+
+    async function switchTo( tabId ) {
+        bringToFront( tabId );
+        listenerOf( chrome.tabs.onActivated )( { tabId, windowId: 1 } );
+        await settle();
     }
 
     beforeEach( async () => {
@@ -27,14 +44,20 @@ describe( 'Earned time in the service worker', () => {
         jest.setSystemTime( new Date( 2026, 0, 1, 12, 0 ) );
         jest.spyOn( console, 'error' ).mockImplementation( () => { } );
         local = {};
+        session = {};
+        browser = { front: 4 };
         setGroups( [
             { id: 'fun', name: 'Fun', earnSites: [ 'learn.example' ], spendSites: [ 'youtube.com/watch' ] }
         ], [ 'youtube.com' ] );
         chrome.storage.local.get.mockImplementation( async () => copy( local ) );
         chrome.storage.local.set.mockImplementation( async changes => { Object.assign( local, copy( changes ) ); } );
+        chrome.storage.session.get.mockImplementation( async () => copy( session ) );
+        chrome.storage.session.set.mockImplementation( async changes => { Object.assign( session, copy( changes ) ); } );
         chrome.storage.sync.get.mockImplementation( async () => copy( sync ) );
         chrome.storage.sync.set.mockImplementation( async changes => { Object.assign( sync, copy( changes ) ); } );
-        chrome.tabs.query.mockResolvedValue( [] );
+        chrome.windows.getAll.mockImplementation( async () => [ { id: 1, focused: browser.front !== null } ] );
+        chrome.tabs.query.mockImplementation( async query => ( query.active && browser.front !== null ? [ { id: browser.front } ] : [] ) );
+        chrome.tabs.get.mockImplementation( async id => ( { id, url: 'https://other.example/' } ) );
         jest.isolateModules( () => {
             worker = require( '../../src/service-worker' );
         } );
@@ -49,59 +72,122 @@ describe( 'Earned time in the service worker', () => {
         jest.restoreAllMocks();
     } );
 
-    it( 'should earn on an Earn site and spend on a Spend site', async () => {
-        await report( COURSE, 5000 );
-        expect( ( await status( VIDEO ) ).earnedTime ).toMatchObject( { role: 'spend', balanceMs: 5000, isOut: false } );
+    describe( 'what counts', () => {
+        it( 'should earn on an Earn site in front, and say how much the group holds', async () => {
+            const result = await report( COURSE, 5000 );
+            expect( result ).toEqual( {
+                success: true, role: 'earn', remainingMs: null, balanceMs: 5000, groups: [ { name: 'Fun', balanceMs: 5000 } ], rate: 1
+            } );
+        } );
 
-        later( 60000 );
-        const result = await report( VIDEO, 3000 );
+        it( 'should not earn in a tab that isn\u2019t in front', async () => {
+            bringToFront( 9 );
+            await report( COURSE, 5000 );
+            expect( await balanceOf( VIDEO ) ).toBe( 0 );
+        } );
 
-        expect( result ).toEqual( { success: true, remainingMs: 2000, groups: [ { name: 'Fun', balanceMs: 2000 } ] } );
+        it( 'should not earn while no browser window has focus', async () => {
+            bringToFront( null );
+            await report( COURSE, 5000 );
+            expect( await balanceOf( VIDEO ) ).toBe( 0 );
+        } );
+
+        it( 'should count a video in the mini player from a tab in the back', async () => {
+            bringToFront( 9 );
+            await report( COURSE, 5000, 4, 3000 );
+            expect( await balanceOf( VIDEO ) ).toBe( 3000 );
+        } );
+
+        it( 'should count a late report up to the moment its tab left the front', async () => {
+            await report( COURSE, 1000 );
+            later( 3000 );
+            await switchTo( 9 );
+            later( 2000 );
+            await report( COURSE, 5000 );
+            expect( await balanceOf( VIDEO ) ).toBe( 1000 + 3000 );
+        } );
+
+        it( 'should use the page the report came from, not the one it names', async () => {
+            await worker.handleMessage( { type: 'recordActivity', url: COURSE, activeMs: 5000 }, { url: 'https://other.example/', tab: { id: 4 } } );
+            expect( await balanceOf( VIDEO ) ).toBe( 0 );
+        } );
+
+        it.each( [ -1, Number.NaN ] )( 'should reject a report of %s', async activeMs => {
+            expect( ( await report( COURSE, activeMs ) ).success ).toBe( false );
+        } );
+
+        it( 'should reject more mini player time than active time', async () => {
+            expect( ( await report( COURSE, 1000, 4, 2000 ) ).success ).toBe( false );
+        } );
+
+        it( 'should count no more than 30 seconds from one report', async () => {
+            await report( COURSE, 10 * MINUTE_MS );
+            expect( await balanceOf( VIDEO ) ).toBe( 30000 );
+        } );
+
+        it( 'should count seconds once when two tabs report them', async () => {
+            await report( COURSE, 5000, 4 );
+            later( 1000 );
+            await report( COURSE, 5000, 5, 5000 );
+            expect( await balanceOf( VIDEO ) ).toBe( 6000 );
+        } );
+
+        it( 'should change nothing for an empty report, so the page can read its balance', async () => {
+            await report( COURSE, 5000 );
+            later( 1000 );
+            expect( ( await report( COURSE, 0 ) ).balanceMs ).toBe( 5000 );
+            later( 1000 );
+            await report( COURSE, 5000 );
+            expect( await balanceOf( VIDEO ) ).toBe( 7000 );
+        } );
     } );
 
-    it( 'should use the page the report came from, not the one it names', async () => {
-        await worker.handleMessage( { type: 'recordActivity', url: COURSE, activeMs: 5000 }, { url: 'https://other.example/', tab: { id: 4 } } );
-        expect( ( await status( VIDEO ) ).earnedTime.balanceMs ).toBe( 0 );
-    } );
+    describe( 'spending', () => {
+        beforeEach( async () => {
+            await report( COURSE, 20000 );
+            later( 60000 );
+            await confirm( 4 );
+        } );
 
-    it( 'should reject reports that are not valid', async () => {
-        expect( ( await report( COURSE, -1 ) ).success ).toBe( false );
-        expect( ( await report( COURSE, Number.NaN ) ).success ).toBe( false );
-    } );
+        it( 'should spend in a tab where Continue was pressed', async () => {
+            expect( await report( VIDEO, 3000 ) ).toEqual(
+                { success: true, role: 'spend', remainingMs: 17000, groups: [ { name: 'Fun', balanceMs: 17000 } ] }
+            );
+        } );
 
-    it( 'should count no more than 30 seconds from one report', async () => {
-        await report( COURSE, 10 * MINUTE_MS );
-        expect( ( await status( VIDEO ) ).earnedTime.balanceMs ).toBe( 30000 );
-    } );
+        it( 'should spend nothing in another tab, and ask there instead', async () => {
+            bringToFront( 7 );
+            const result = await report( VIDEO, 3000, 7 );
+            expect( result ).toMatchObject( { role: 'spend', isAsking: true } );
+            expect( await balanceOf( VIDEO ) ).toBe( 20000 );
+            expect( getReplacedTabs() ).toEqual( [ [ 7, getBlockedPage( VIDEO ) ] ] );
+        } );
 
-    it( 'should count seconds once when two tabs report them', async () => {
-        await report( COURSE, 5000, 1 );
-        later( 1000 );
-        await report( COURSE, 5000, 2 );
-        expect( ( await status( VIDEO ) ).earnedTime.balanceMs ).toBe( 6000 );
-    } );
+        it( 'should not spend in a tab in the back, even with sound', async () => {
+            await report( VIDEO, 0 );
+            await switchTo( 9 );
+            later( 5000 );
+            await report( VIDEO, 3000 );
+            expect( await balanceOf( VIDEO ) ).toBe( 20000 );
+        } );
 
-    it( 'should earn nothing while a Spend site is in use at the same moment', async () => {
-        await report( COURSE, 20000 );
-        later( 60000 );
-        await report( COURSE, 5000, 1 );
-        await report( VIDEO, 5000, 2 );
-        expect( ( await status( VIDEO ) ).earnedTime.balanceMs ).toBe( 15000 );
+        it( 'should earn nothing while a Spend site is in use at the same moment', async () => {
+            later( 60000 );
+            await report( COURSE, 5000, 5, 5000 );
+            await report( VIDEO, 5000, 4 );
+            expect( await balanceOf( VIDEO ) ).toBe( 15000 );
 
-        later( 1000 );
-        await report( VIDEO, 1000, 2 );
-        await report( COURSE, 5000, 1 );
-        expect( ( await status( VIDEO ) ).earnedTime.balanceMs ).toBe( 14000 );
-    } );
+            later( 1000 );
+            await report( VIDEO, 1000, 4 );
+            await report( COURSE, 5000, 5, 5000 );
+            expect( await balanceOf( VIDEO ) ).toBe( 14000 );
+        } );
 
-    it( 'should block a Spend site tab when its balance runs out', async () => {
-        await report( COURSE, 2000 );
-        later( 60000 );
-        const result = await report( VIDEO, 5000, 7 );
-
-        expect( result.remainingMs ).toBe( 0 );
-        expect( getReplacedTabs() ).toEqual( [ [ 7, getBlockedPage( VIDEO ) ] ] );
-        expect( ( await status( VIDEO ) ).earnedTime ).toMatchObject( { isOut: true, lenderId: 'fun' } );
+        it( 'should block a Spend site tab when its balance runs out', async () => {
+            await report( VIDEO, 25000, 4 );
+            expect( getReplacedTabs() ).toEqual( [ [ 4, getBlockedPage( VIDEO ) ] ] );
+            expect( ( await status( VIDEO ) ).earnedTime ).toMatchObject( { isOut: true, lenderId: 'fun' } );
+        } );
     } );
 
     it( 'should let the most specific rule decide between the block list and a Spend site', async () => {
@@ -128,8 +214,10 @@ describe( 'Earned time in the service worker', () => {
             { id: 'day', name: 'Day', earnSites: [ 'read.example' ], spendSites: [ 'youtube.com/watch' ], expiryDays: 1 }
         ] );
         await report( COURSE, 5000 );
-        await report( 'https://read.example/', 5000, 5 );
+        later( 1000 );
+        await report( 'https://read.example/', 5000 );
         later( 60000 );
+        await confirm( 4 );
 
         const result = await report( VIDEO, 6000 );
 
@@ -137,13 +225,82 @@ describe( 'Earned time in the service worker', () => {
         expect( getReplacedTabs() ).toEqual( [] );
     } );
 
-    describe( 'borrowing', () => {
-        const borrow = ( minutes, url = VIDEO ) => worker.handleMessage( { type: 'borrowEarnedTime', url, minutes } );
+    describe( 'asking before spending', () => {
+        const start = ( url, tabId = 4 ) => worker.handleNavigationStart( { frameId: 0, tabId, url } );
+        const arrive = ( url, tabId = 4 ) => worker.handleNavigation( { frameId: 0, tabId, url } );
+        const askedTabs = () => chrome.tabs.update.mock.calls.map( ( [ tabId, { url } ] ) => [ tabId, url ] );
 
-        it( 'should lend once and pay it back first from earnings', async () => {
+        beforeEach( async () => {
+            await report( COURSE, 20000 );
+            chrome.tabs.update.mockClear();
+        } );
+
+        it( 'should ask when a tab opens a Spend site with time left', async () => {
+            await start( VIDEO );
+            expect( askedTabs() ).toEqual( [ [ 4, getBlockedPage( VIDEO ) ] ] );
+            expect( ( await status( VIDEO, 4 ) ).earnedTime.isConfirmed ).toBe( false );
+        } );
+
+        it( 'should not ask again while the tab moves between Spend pages', async () => {
+            await confirm( 4 );
+            await arrive( VIDEO );
+            await start( 'https://www.youtube.com/watch?v=2' );
+            await arrive( 'https://www.youtube.com/watch?v=3' );
+            expect( askedTabs() ).toEqual( [] );
+            expect( getReplacedTabs() ).toEqual( [] );
+            expect( ( await status( VIDEO, 4 ) ).earnedTime.isConfirmed ).toBe( true );
+        } );
+
+        it( 'should ask again after the tab leaves Spend sites', async () => {
+            await confirm( 4 );
+            await arrive( 'https://learn.example/course/2' );
+            await start( VIDEO );
+            expect( askedTabs() ).toEqual( [ [ 4, getBlockedPage( VIDEO ) ] ] );
+        } );
+
+        it( 'should ask when a page moves to a Spend page without loading', async () => {
+            setGroups( sync.earnedTimeGroups, [] );
+            await confirm( 4 );
+            await arrive( HOME );
+            await arrive( VIDEO );
+            expect( getReplacedTabs() ).toEqual( [ [ 4, getBlockedPage( VIDEO ) ] ] );
+        } );
+
+        it( 'should keep asking only in the tab that pressed Continue', async () => {
+            await confirm( 4 );
+            await start( VIDEO, 8 );
+            expect( askedTabs() ).toEqual( [ [ 8, getBlockedPage( VIDEO ) ] ] );
+        } );
+
+        it( 'should forget a closed tab', async () => {
+            await confirm( 4 );
+            listenerOf( chrome.tabs.onRemoved )( 4 );
+            await settle();
+            expect( session.earnedTimeSpendTabs ).toEqual( [] );
+        } );
+
+        it( 'should show the block page instead of asking at zero', async () => {
+            setGroups( [ { id: 'fun', name: 'Fun', earnSites: [ 'learn.example' ], spendSites: [ 'youtube.com/watch' ] } ] );
+            local = {};
+            await start( VIDEO );
+            expect( askedTabs() ).toEqual( [ [ 4, getBlockedPage( VIDEO ) ] ] );
+            expect( ( await status( VIDEO, 4 ) ).earnedTime.isOut ).toBe( true );
+        } );
+
+        it( 'should not ask for an Earn site or a page outside every group', async () => {
+            await start( COURSE );
+            await start( 'https://example.com/' );
+            expect( askedTabs() ).toEqual( [] );
+        } );
+    } );
+
+    describe( 'borrowing', () => {
+        const borrow = ( minutes, url = VIDEO, tabId = 4 ) => worker.handleMessage( { type: 'borrowEarnedTime', url, minutes }, { tab: { id: tabId } } );
+
+        it( 'should lend once, go straight in, and pay it back first from earnings', async () => {
             expect( await borrow( 10 ) ).toEqual( { success: true, groupName: 'Fun' } );
-            const lent = ( await status( VIDEO ) ).earnedTime;
-            expect( lent ).toMatchObject( { balanceMs: 10 * MINUTE_MS, isOut: false } );
+            const lent = ( await status( VIDEO, 4 ) ).earnedTime;
+            expect( lent ).toMatchObject( { balanceMs: 10 * MINUTE_MS, isOut: false, isConfirmed: true } );
             expect( lent.groups[ 0 ].debtMs ).toBe( 10 * MINUTE_MS );
 
             await report( VIDEO, 30000 );
@@ -154,7 +311,7 @@ describe( 'Earned time in the service worker', () => {
             expect( ( await status( VIDEO ) ).earnedTime.groups[ 0 ].debtMs ).toBe( 9.5 * MINUTE_MS );
         } );
 
-        it( 'should refuse while there is time left, or another loan', async () => {
+        it( 'should refuse while there is time left', async () => {
             await report( COURSE, 5000 );
             expect( ( await borrow( 5 ) ).success ).toBe( false );
         } );
@@ -170,10 +327,7 @@ describe( 'Earned time in the service worker', () => {
                 { id: 'b', name: 'B', spendSites: [ 'youtube.com/watch' ] }
             ] );
             expect( ( await borrow( 5 ) ).groupName ).toBe( 'A' );
-            await report( VIDEO, 30000 );
-            later( 300000 );
-            await report( VIDEO, 30000 );
-            for ( let step = 0; step < 10; step++ ) {
+            for ( let step = 0; step < 11; step++ ) {
                 later( 30000 );
                 await report( VIDEO, 30000 );
             }

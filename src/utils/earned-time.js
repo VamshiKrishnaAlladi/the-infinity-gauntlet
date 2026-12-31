@@ -344,6 +344,37 @@
         return rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
     }
 
+    function getGreatestDivisor( a, b ) {
+        return b === 0 ? a : getGreatestDivisor( b, a % b );
+    }
+
+    function toWholeRatio( earn, spend ) {
+        const scale = 10 ** Math.max( ...[ earn, spend ].map( text => ( text.split( '.' )[ 1 ] || '' ).length ) );
+        const whole = [ Math.round( Number( earn ) * scale ), Math.round( Number( spend ) * scale ) ];
+        const divisor = getGreatestDivisor( ...whole );
+        return divisor > 0 ? whole.map( value => value / divisor ) : whole;
+    }
+
+    // "2 : 1" earns a minute for every two, and "x0.5" or "0.5" is the same as a factor. Null when the text is
+    // neither, or the minutes it comes to are outside the limits.
+    function parseRate( text ) {
+        const value = String( text ).trim().toLowerCase().replace( /\s+/g, '' );
+        const number = '(\\d+(?:\\.\\d{1,2})?)';
+        const ratio = value.match( new RegExp( `^${number}[:/]${number}$` ) );
+        const factor = value.match( new RegExp( `^[x\u00d7*]?${number}x?$` ) );
+        const parts = ratio ? [ ratio[ 1 ], ratio[ 2 ] ] : factor ? [ '1', factor[ 1 ] ] : null;
+        if ( !parts ) return null;
+        const [ earnMinutes, spendMinutes ] = toWholeRatio( ...parts );
+        const isInRange = ( number, [ lowest, highest ] ) => number >= lowest && number <= highest;
+        if ( !isInRange( earnMinutes, LIMITS.earnMinutes ) || !isInRange( spendMinutes, LIMITS.spendMinutes ) ) return null;
+        return { earnMinutes, spendMinutes };
+    }
+
+    function formatRate( { earnMinutes, spendMinutes } ) {
+        const divisor = getGreatestDivisor( earnMinutes, spendMinutes );
+        return `${earnMinutes / divisor} : ${spendMinutes / divisor}`;
+    }
+
     function describeRate( group ) {
         return `${formatMinutes( group.earnMinutes )} on ${LABELS.earnSites} earns ${formatMinutes( group.spendMinutes )}`;
     }
@@ -380,7 +411,9 @@
         isWeakerGroup,
         formatBalance,
         formatMinutes,
-        describeRate
+        describeRate,
+        parseRate,
+        formatRate
     };
 
     root.InfinityGauntletEarnedTime = api;

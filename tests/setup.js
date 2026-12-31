@@ -40,6 +40,9 @@ global.chrome = {
         update: jest.fn(),
         onBoundsChanged: {
             addListener: jest.fn()
+        },
+        onFocusChanged: {
+            addListener: jest.fn()
         }
     },
     commands: {

@@ -640,10 +640,16 @@ function describeEarnedTime( url, { groups, blockedUrls, state } ) {
         debtMs: earnedTime.readGroupState( state, group.id ).debtMs
     } ) );
     const balanceMs = described.reduce( ( total, group ) => total + group.balanceMs, 0 );
-    const netMs = described.reduce( ( total, group ) => total + earnedTime.getNetMs( group ), 0 );
+    const shownMs = earnedTime.getShownMs( sumBalances( described ) );
     const isOut = found.role === 'spend' && balanceMs <= 0;
     const lender = isOut ? found.groups.find( group => getLender( state, group ) ) : null;
-    return { role: found.role, groups: described, balanceMs, netMs, isOut, lenderId: lender?.id || null };
+    return { role: found.role, groups: described, balanceMs, shownMs, isOut, lenderId: lender?.id || null };
+}
+
+function sumBalances( groups ) {
+    return groups.reduce( ( total, group ) => ( {
+        balanceMs: total.balanceMs + group.balanceMs, debtMs: total.debtMs + ( group.debtMs || 0 )
+    } ), { balanceMs: 0, debtMs: 0 } );
 }
 
 function getLender( state, group ) {
@@ -717,15 +723,13 @@ async function applyActivity( url, report, tabId ) {
     const balances = found.groups.map( group => ( {
         name: group.name, balanceMs: getGroupBalance( state, group, now ), debtMs: state[ group.id ].debtMs
     } ) );
-    const totalMs = balances.reduce( ( total, { balanceMs } ) => total + balanceMs, 0 );
-    // What the page shows: the balance less what is owed, so paying back a loan counts up too.
-    const netMs = balances.reduce( ( total, group ) => total + earnedTime.getNetMs( group ), 0 );
+    const { balanceMs: totalMs, debtMs } = sumBalances( balances );
     if ( found.role === 'earn' ) {
         const [ group ] = found.groups;
-        return { success: true, role: 'earn', remainingMs: null, balanceMs: netMs, groups: balances, rate: group.spendMinutes / group.earnMinutes };
+        return { success: true, role: 'earn', remainingMs: null, balanceMs: totalMs, debtMs, groups: balances, rate: group.spendMinutes / group.earnMinutes };
     }
     if ( totalMs <= 0 && typeof tabId === 'number' ) await blockSpentTab( tabId, url );
-    return { success: true, role: 'spend', remainingMs: totalMs, netMs, groups: balances, ...( isAsking && { isAsking } ) };
+    return { success: true, role: 'spend', remainingMs: totalMs, groups: balances, ...( isAsking && { isAsking } ) };
 }
 
 function changeBalances( state, found, ms, now ) {

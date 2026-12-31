@@ -165,11 +165,11 @@ export function createRefresher( refresh ) {
     };
 }
 
-// Earned time less what is owed. Below zero it is a loan being paid back, tinted so it stands apart.
-export function createNetTime( netMs ) {
+// The time that can be spent now. Below zero it is a loan being paid back, tinted so it stands apart.
+export function createShownTime( shownMs ) {
     const earnedTime = globalThis.InfinityGauntletEarnedTime;
-    const isOwed = earnedTime.isOwing( netMs );
-    const figure = createElement( 'b', { className: isOwed ? 'num owed' : 'num', children: [ earnedTime.formatNetBalance( netMs ) ] } );
+    const isOwed = earnedTime.isOwing( shownMs );
+    const figure = createElement( 'b', { className: isOwed ? 'num owed' : 'num', children: [ earnedTime.formatShownBalance( shownMs ) ] } );
     if ( isOwed ) figure.title = 'Owed: a loan, paid back first from earned time';
     return figure;
 }

@@ -254,17 +254,25 @@ describe( 'Popup', () => {
             expect( getStatus( 'Blocking' ) ).toBe( 'Whole site blocked' );
         } );
 
-        it( 'should show the earned time left on a Spend site, with each group and debt', async () => {
-            answers.getBlockingStatus = { ...FREE, earnedTime: { role: 'spend', balanceMs: 90000, netMs: -210000, groups: [
-                { name: 'Fun', balanceMs: 60000, debtMs: 300000 }, { name: 'Books', balanceMs: 30000, debtMs: 0 }
+        it( 'should show only the earned time left on a Spend site while a loan is owed', async () => {
+            answers.getBlockingStatus = { ...FREE, earnedTime: { role: 'spend', balanceMs: 265000, shownMs: 265000, groups: [
+                { name: 'Fun', balanceMs: 265000, debtMs: 26000 }
             ] } };
             await openPopup( YOUTUBE );
-            expect( getStatus( 'Blocking' ) ).toBe( '\u22123:30 owed \u00b7 1:30 left to spend (Fun \u22124:00, Books 0:30)' );
-            expect( document.querySelector( '.num.owed' ).textContent ).toBe( '\u22123:30' );
+            expect( getStatus( 'Blocking' ) ).toBe( '4:25 of earned time left' );
+            expect( document.querySelector( '.num.owed' ) ).toBeNull();
+        } );
+
+        it( 'should split a Spend site\u2019s time by group in the same figures', async () => {
+            answers.getBlockingStatus = { ...FREE, earnedTime: { role: 'spend', balanceMs: 90000, shownMs: 90000, groups: [
+                { name: 'Fun', balanceMs: 90000, debtMs: 300000 }, { name: 'Books', balanceMs: 0, debtMs: 30000 }
+            ] } };
+            await openPopup( YOUTUBE );
+            expect( getStatus( 'Blocking' ) ).toBe( '1:30 of earned time left (Fun 1:30, Books \u22120:30)' );
         } );
 
         it( 'should show what an Earn site\u2019s group owes as time below zero', async () => {
-            answers.getBlockingStatus = { ...FREE, earnedTime: { role: 'earn', balanceMs: 0, netMs: -252000, groups: [
+            answers.getBlockingStatus = { ...FREE, earnedTime: { role: 'earn', balanceMs: 0, shownMs: -252000, groups: [
                 { name: 'Fun', balanceMs: 0, debtMs: 252000 }
             ] } };
             await openPopup( YOUTUBE );

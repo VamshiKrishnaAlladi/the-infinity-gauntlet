@@ -152,7 +152,7 @@ A group's earned time, in Chrome local storage under `earnedTime`, so it stays o
 
 ### Loan
 
-Up to 10 minutes an empty group lends from the Blocked Page, one loan at a time. The debt never expires and is paid back first from the group's next earnings. Every place that shows a Balance shows the Balance less the debt, so a loan reads as time below zero, such as −4:12, tinted and marked "owed", that earning brings up through 0:00. On a Spend Site the time left to spend is shown beside it. Storage keeps the two apart. A Spend Site in several groups borrows from the first of them, in the order of the settings, that owes nothing.
+Up to 10 minutes an empty group lends from the Blocked Page, one loan at a time. The debt never expires and is paid back first from the group's next earnings. Every place that shows a Balance shows one figure: the time that can be spent now. Only while nothing is left to spend does a loan show, as what it still owes below zero, such as −4:12, tinted and marked "owed", that earning brings up through 0:00. A split by group appears only for a site in two or more groups, in the same figures. Storage keeps the balance and the debt apart. A Spend Site in several groups borrows from the first of them, in the order of the settings, that owes nothing.
 
 ### Hard Block and Spend Block
 

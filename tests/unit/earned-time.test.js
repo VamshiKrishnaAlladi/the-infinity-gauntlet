@@ -319,13 +319,23 @@ describe( 'Earned time', () => {
             expect( earnedTime.describeRate( makeGroup( { earnMinutes: 2, spendMinutes: 1 } ) ) ).toBe( '2 min on Earn sites earns 1 min' );
         } );
 
-        it( 'shows a loan as one figure below zero that rises through zero', () => {
-            expect( earnedTime.getNetMs( { balanceMs: 60000, debtMs: 312000 } ) ).toBe( -252000 );
-            expect( earnedTime.getNetMs( { balanceMs: 60000 } ) ).toBe( 60000 );
-            expect( earnedTime.formatNetBalance( -252000 ) ).toBe( '\u22124:12' );
-            expect( earnedTime.formatNetBalance( -999 ) ).toBe( '0:00' );
-            expect( earnedTime.formatNetBalance( 5000 ) ).toBe( '0:05' );
+        it( 'shows one figure: the time to spend, or below zero what a loan owes when nothing is left', () => {
+            expect( earnedTime.getShownMs( { balanceMs: 265000, debtMs: 26000 } ) ).toBe( 265000 );
+            expect( earnedTime.getShownMs( { balanceMs: 60000 } ) ).toBe( 60000 );
+            expect( earnedTime.getShownMs( { balanceMs: 0, debtMs: 252000 } ) ).toBe( -252000 );
+            expect( earnedTime.getShownMs( { balanceMs: 0, debtMs: 0 } ) ).toBe( -0 );
+            expect( earnedTime.formatShownBalance( -252000 ) ).toBe( '\u22124:12' );
+            expect( earnedTime.formatShownBalance( -999 ) ).toBe( '0:00' );
+            expect( earnedTime.formatShownBalance( 5000 ) ).toBe( '0:05' );
             expect( [ -1000, -999, 0, 1000 ].map( earnedTime.isOwing ) ).toEqual( [ true, false, false, false ] );
+        } );
+    } );
+
+    describe( 'addEarnings', () => {
+        it( 'pays back a loan before adding time to spend', () => {
+            expect( earnedTime.addEarnings( { balanceMs: 60000, debtMs: 2000 }, 5000 ) ).toEqual( { balanceMs: 63000, debtMs: 0 } );
+            expect( earnedTime.addEarnings( { balanceMs: 0, debtMs: 9000 }, 5000 ) ).toEqual( { balanceMs: 0, debtMs: 4000 } );
+            expect( earnedTime.addEarnings( {}, 5000 ) ).toEqual( { balanceMs: 5000, debtMs: 0 } );
         } );
     } );
 

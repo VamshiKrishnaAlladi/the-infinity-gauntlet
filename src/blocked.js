@@ -4,7 +4,7 @@ import './utils/earned-time.js';
 import { requestFromWorker } from './tools/worker-request.js';
 import { createButton } from './ui/controls.js';
 import { createElement } from './ui/elements.js';
-import { createNetTime, createProblemLine, createRefresher } from './ui/page-parts.js';
+import { createShownTime, createProblemLine, createRefresher } from './ui/page-parts.js';
 import { createProgressBar, setProgress } from './ui/progress-bar.js';
 import { formatClock, startCountdown } from './utils/countdown.js';
 import { isWebAddress, openInPlace } from './utils/open-in-place.js';
@@ -240,8 +240,8 @@ function createGroupBalance( group ) {
             createElement( 'div', { className: 'earn-head', children: [
                 createElement( 'h3', { children: [ group.name ] } ),
                 createElement( 'span', { className: 'small muted', children: [
-                    `${LABELS.balance} `, createNetTime( earnedTime.getNetMs( group ) ),
-                    ...( earnedTime.isOwing( earnedTime.getNetMs( group ) ) ? [ ` ${LABELS.owed}` ] : [] )
+                    `${LABELS.balance} `, createShownTime( earnedTime.getShownMs( group ) ),
+                    ...( earnedTime.isOwing( earnedTime.getShownMs( group ) ) ? [ ` ${LABELS.owed}` ] : [] )
                 ] } )
             ] } ),
             createElement( 'p', { className: 'small muted', children: [ `${group.rate}.` ] } ),

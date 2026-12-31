@@ -70,7 +70,7 @@
     }
 
     function describeShares( groups ) {
-        return groups.map( group => `${group.name} ${earnedTime.formatNetBalance( earnedTime.getNetMs( group ) )}` ).join( ', ' );
+        return groups.map( group => `${group.name} ${earnedTime.formatShownBalance( earnedTime.getShownMs( group ) )}` ).join( ', ' );
     }
 
     function describeWarning( remainingMs, groups ) {
@@ -80,10 +80,9 @@
         return `${total} ${describeShares( shares )}.`;
     }
 
-    // `balanceMs` is what the page shows now: the balance less what is owed. `leftMs` is the time left to spend
-    // on a Spend site, which differs only while a loan is being spent.
-    function describeIndicator( { role, balanceMs, leftMs = balanceMs, groups, isCounting, isWarning } ) {
-        const time = earnedTime.formatNetBalance( balanceMs );
+    // `balanceMs` is the one figure the page shows: the time that can be spent now, or below zero what a loan still owes.
+    function describeIndicator( { role, balanceMs, groups, isCounting, isWarning } ) {
+        const time = earnedTime.formatShownBalance( balanceMs );
         const isOwed = earnedTime.isOwing( balanceMs );
         const owed = isOwed ? ` \u00b7 ${earnedTime.LABELS.owed}` : '';
         if ( role === 'earn' ) {
@@ -91,8 +90,7 @@
         }
         const where = groups.length > 1 ? describeShares( groups ) : groups[ 0 ].name;
         const state = isWarning ? 'warning' : isCounting ? 'spending' : 'paused';
-        const left = Math.round( leftMs / 1000 ) === Math.round( balanceMs / 1000 ) ? 'left' : `${earnedTime.formatBalance( leftMs )} left`;
-        return { state, time, isOwed, label: `${isWarning ? 'About a minute left' : left}${owed} \u00b7 ${where}` };
+        return { state, time, isOwed, label: `${isWarning ? 'About a minute left' : 'left'}${owed} \u00b7 ${where}` };
     }
 
     const INDICATOR_STYLE = `
@@ -129,7 +127,7 @@
         .time { margin: 0; font-size: 40px; line-height: 44px; font-weight: 650; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
         ul { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
         li { display: flex; justify-content: space-between; gap: 12px; color: #aab1be; font-size: 13px; line-height: 18px; }
-        .owed, li b.owed { color: #ff9389; }
+        li b.owed { color: #ff9389; }
         .problem { margin: 0; color: #ff9389; font-size: 13px; line-height: 18px; }
         [hidden] { display: none !important; }
         li b { color: #eceef2; font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -163,7 +161,7 @@
         const heading = createPart( doc, 'h2', { text: site } );
         heading.id = 'question-heading';
         const time = createPart( doc, 'p', { className: 'time' } );
-        const under = createPart( doc, 'div', { className: 'muted' } );
+        const under = createPart( doc, 'div', { className: 'muted', text: 'left to spend' } );
         const shares = createPart( doc, 'ul' );
         const problem = createPart( doc, 'p', { className: 'problem' } );
         problem.setAttribute( 'role', 'alert' );
@@ -242,18 +240,12 @@
         const stopScroll = event => event.preventDefault();
         for ( const type of [ 'keydown', 'keyup', 'keypress' ] ) host.addEventListener( type, event => event.stopPropagation() );
 
-        function render( { remainingMs, netMs = remainingMs, groups } ) {
-            const isOwed = earnedTime.isOwing( netMs );
-            time.textContent = earnedTime.formatNetBalance( netMs );
-            time.classList.toggle( 'owed', isOwed );
-            const isLoan = Math.round( netMs / 1000 ) !== Math.round( remainingMs / 1000 );
-            under.textContent = isLoan
-                ? `${isOwed ? `${earnedTime.LABELS.owed} \u00b7 ` : ''}${earnedTime.formatBalance( remainingMs )} left to spend`
-                : 'left to spend';
+        function render( { remainingMs, groups } ) {
+            time.textContent = earnedTime.formatBalance( remainingMs );
             shares.replaceChildren( ...( groups.length > 1 ? groups.map( group => {
-                const groupNetMs = earnedTime.getNetMs( group );
-                const figure = createPart( doc, 'b', { text: earnedTime.formatNetBalance( groupNetMs ) } );
-                figure.classList.toggle( 'owed', earnedTime.isOwing( groupNetMs ) );
+                const groupMs = earnedTime.getShownMs( group );
+                const figure = createPart( doc, 'b', { text: earnedTime.formatShownBalance( groupMs ) } );
+                figure.classList.toggle( 'owed', earnedTime.isOwing( groupMs ) );
                 return createPart( doc, 'li', { children: [ createPart( doc, 'span', { text: group.name } ), figure ] } );
             } ) : [] ) );
             shares.hidden = groups.length < 2;
@@ -586,16 +578,19 @@
         // What the page shows between reports, counting the seconds the worker hasn't heard about yet.
         function getShownBalance() {
             const pendingMs = frontMs + miniMs;
-            if ( page.role === 'earn' ) return { balanceMs: page.balanceMs + pendingMs * page.rate };
-            return { balanceMs: ( page.netMs ?? page.remainingMs ) - pendingMs, leftMs: Math.max( 0, page.remainingMs - pendingMs ) };
+            if ( page.role === 'earn' ) {
+                const earned = earnedTime.addEarnings( { balanceMs: page.balanceMs, debtMs: page.debtMs || 0 }, pendingMs * page.rate );
+                return earnedTime.getShownMs( earned );
+            }
+            return Math.max( 0, page.remainingMs - pendingMs );
         }
 
         function showPage() {
             if ( !page ) return;
-            const { balanceMs, leftMs } = getShownBalance();
-            const isWarning = page.role === 'spend' && leftMs > 0 && leftMs <= earnedTime.WARNING_MS;
-            getIndicator().show( describeIndicator( { role: page.role, balanceMs, leftMs, groups: page.groups, isCounting, isWarning } ) );
-            followWarning( isWarning, leftMs );
+            const balanceMs = getShownBalance();
+            const isWarning = page.role === 'spend' && balanceMs > 0 && balanceMs <= earnedTime.WARNING_MS;
+            getIndicator().show( describeIndicator( { role: page.role, balanceMs, groups: page.groups, isCounting, isWarning } ) );
+            followWarning( isWarning, balanceMs );
         }
 
         function followWarning( isWarning, balanceMs ) {

@@ -340,12 +340,19 @@
         return hours > 0 ? `${hours}:${String( minutes ).padStart( 2, '0' )}:${seconds}` : `${minutes}:${seconds}`;
     }
 
-    // A loan shows as a balance below zero that earning brings back up, so one figure tells the whole story.
-    function getNetMs( { balanceMs = 0, debtMs = 0 } = {} ) {
-        return balanceMs - debtMs;
+    // The one figure every page shows: the time that can be spent now. With nothing to spend, a loan still owed
+    // shows below zero, and earning brings it back up.
+    function getShownMs( { balanceMs = 0, debtMs = 0 } = {} ) {
+        return balanceMs > 0 ? balanceMs : -debtMs;
     }
 
-    function formatNetBalance( ms ) {
+    // Earnings pay back a loan before they can be spent.
+    function addEarnings( { balanceMs = 0, debtMs = 0 } = {}, ms ) {
+        const repaid = Math.min( debtMs, ms );
+        return { balanceMs: balanceMs + ms - repaid, debtMs: debtMs - repaid };
+    }
+
+    function formatShownBalance( ms ) {
         return ms < 0 && Math.floor( -ms / 1000 ) > 0 ? `\u2212${formatBalance( -ms )}` : formatBalance( ms );
     }
 
@@ -419,8 +426,9 @@
         getOverlapMs,
         isWeakerGroup,
         formatBalance,
-        formatNetBalance,
-        getNetMs,
+        formatShownBalance,
+        getShownMs,
+        addEarnings,
         isOwing,
         formatMinutes,
         describeRate,

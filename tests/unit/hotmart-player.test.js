@@ -1,24 +1,23 @@
 const fs = require( 'fs' );
 const path = require( 'path' );
 require( '../../src/youtube-settings' );
-const source = [ 'mini-player.js', 'caption-menu.js', 'hotmart-player.js' ]
+const source = [ 'mini-player.js', 'hotmart-player.js' ]
     .map( file => fs.readFileSync( path.join( __dirname, '../../src', file ), 'utf8' ) ).join( '\n' );
 
 const COURSE_SITE = 'https://learn.cantrill.io';
 const BUTTON = '#infinity-mini-player-button';
-const CAPTIONS_MENU = `<div class="vjs-subs-caps-button"><ul>
-    <li class="vjs-menu-item vjs-texttrack-settings"><span class="vjs-menu-item-text">settings</span></li>
-    <li class="vjs-menu-item"><span class="vjs-menu-item-text">off</span></li>
-    <li class="vjs-menu-item vjs-subtitles-menu-item"><span class="vjs-menu-item-text">Arabic</span></li>
-    <li class="vjs-menu-item vjs-subtitles-menu-item"><span class="vjs-menu-item-text">English</span></li>
-</ul></div>`;
+// Video.js's hidden menu and captions, which Hotmart leaves on in the first language.
+const HIDDEN_CAPTIONS = `<div class="vjs-text-track-display"><div class="vjs-text-track-cue">Hidden</div></div>
+    <div class="vjs-subs-caps-button"><ul><li class="vjs-menu-item">captions off</li>
+    <li class="vjs-menu-item vjs-subtitles-menu-item vjs-selected"><span class="vjs-menu-item-text">Arabic</span></li></ul></div>`;
+const CAPTIONS_BUTTON = '<button data-testid="subtitle-settings-button"><svg></svg><div data-state="disabled"></div></button>';
 
 describe( 'Cantrill mini player, in the frame that plays the lesson', () => {
     let port;
     let observers;
     let frames;
-    const flush = async () => { for ( let turn = 0; turn < 12; turn++ ) await Promise.resolve(); };
-    const changePage = () => { for ( const notice of [ ...observers ] ) notice(); };
+    const flush = async () => { for ( let turn = 0; turn < 30; turn++ ) await Promise.resolve(); };
+    const changePage = () => { for ( const notice of [ ...observers.keys() ] ) notice(); };
     const launcher = () => document.querySelector( BUTTON );
     const sent = type => port.postMessage.mock.calls.map( ( [ message ] ) => message ).filter( message => message.type === type );
     const lastState = () => sent( 'state' ).at( -1 );
@@ -62,16 +61,16 @@ describe( 'Cantrill mini player, in the frame that plays the lesson', () => {
     }
 
     beforeEach( () => {
-        document.body.innerHTML = `<div class="video-js"></div>${CAPTIONS_MENU}
+        document.body.innerHTML = `<div class="video-js"></div>${HIDDEN_CAPTIONS}
             <div class="controls"><span><button data-testid="play-control"></button></span><span class="full"><button data-testid="fullscreen-control"></button></span></div>`;
         Object.defineProperty( window.location, 'ancestorOrigins', { configurable: true, value: [ COURSE_SITE ] } );
         port = { postMessage: jest.fn() };
         frames = [];
-        observers = new Set();
+        observers = new Map();
         jest.spyOn( window, 'addEventListener' );
         jest.spyOn( window, 'postMessage' ).mockImplementation( () => { } );
         jest.spyOn( window, 'MutationObserver' ).mockImplementation( notice => ( {
-            observe: () => observers.add( notice ), disconnect: () => observers.delete( notice )
+            observe: ( _, options ) => observers.set( notice, options ), disconnect: () => observers.delete( notice )
         } ) );
         window.createImageBitmap = jest.fn( async ( _, size ) => size );
         window.MediaStreamTrackProcessor = function( { track } ) {
@@ -158,23 +157,79 @@ describe( 'Cantrill mini player, in the frame that plays the lesson', () => {
         expect( sent( 'state' ) ).toHaveLength( 1 );
     } );
 
-    it( 'should send the shown captions and switch them through the player\u2019s menu', async () => {
-        addVideo();
-        const items = [ ...document.querySelectorAll( '.vjs-menu-item' ) ];
-        for ( const item of items ) item.addEventListener( 'click', () => {
-            for ( const other of items ) other.classList.toggle( 'vjs-selected', other === item );
+    describe( 'captions', () => {
+        const captions = () => lastState().state;
+        const showCaption = text => {
+            document.querySelector( '[data-testid="subtitle-text"]' )?.remove();
+            document.querySelector( '.video-js' ).insertAdjacentHTML( 'beforeend', `<pre data-testid="subtitle-text">${text}</pre>` );
+            changePage();
+        };
+
+        beforeEach( async () => {
+            addVideo();
+            await loadPage();
+            receive();
         } );
-        const selected = () => document.querySelector( '.vjs-selected .vjs-menu-item-text' ).textContent;
-        await loadPage();
-        receive();
-        expect( lastState().state.captions ).toEqual( { isOn: false } );
-        await command( 'captions' );
-        expect( selected() ).toBe( 'English' );
-        document.querySelector( '.video-js' ).insertAdjacentHTML( 'beforeend', '<div class="vjs-text-track-cue"> Hello </div>' );
-        changePage();
-        expect( lastState().state ).toMatchObject( { caption: 'Hello', captions: { isOn: true } } );
-        await command( 'captions' );
-        expect( selected() ).toBe( 'off' );
+
+        it( 'should offer none for a lesson without the player\u2019s captions button', () => {
+            expect( captions() ).toMatchObject( { caption: '', captions: null } );
+        } );
+
+        it( 'should follow the player\u2019s own setting and text, not the hidden Video.js ones', () => {
+            document.querySelector( '.controls' ).insertAdjacentHTML( 'beforeend', CAPTIONS_BUTTON );
+            changePage();
+            expect( captions() ).toMatchObject( { caption: '', captions: { isOn: false } } );
+            document.querySelector( '[data-state]' ).dataset.state = 'enabled';
+            showCaption( ' Hello\nthere ' );
+            expect( captions() ).toMatchObject( { caption: 'Hello\nthere', captions: { isOn: true } } );
+        } );
+
+        it( 'should notice new text and a changed setting at once, also while paused', () => {
+            expect( [ ...observers.values() ] ).toContainEqual(
+                { subtree: true, childList: true, characterData: true, attributeFilter: [ 'data-state' ] }
+            );
+        } );
+
+        describe( 'switch', () => {
+            const marker = () => document.querySelector( '[data-state]' ).dataset;
+            const panel = () => document.querySelector( '.panel' );
+
+            // Like Hotmart's, the panel is drawn a moment after a press, and the captions button closes an open one.
+            function addPanel( content = '<div data-testid="toggle-subtitle-content"></div>' ) {
+                document.body.insertAdjacentHTML( 'beforeend', `<div class="panel">${content}<button data-testid="settings-close-button"></button></div>` );
+                panel().querySelector( '[data-testid="settings-close-button"]' ).addEventListener( 'click', () => panel().remove() );
+                panel().querySelector( '[data-testid="toggle-subtitle-content"]' )?.addEventListener( 'click', () => {
+                    marker().state = marker().state === 'enabled' ? 'disabled' : 'enabled';
+                } );
+            }
+
+            beforeEach( () => {
+                document.querySelector( '.controls' ).insertAdjacentHTML( 'beforeend', CAPTIONS_BUTTON );
+                document.querySelector( '[data-testid="subtitle-settings-button"]' ).addEventListener( 'click', () => {
+                    Promise.resolve().then( () => ( panel() ? panel().remove() : addPanel() ) );
+                } );
+            } );
+
+            it( 'should press the one in the player\u2019s captions panel and close the panel again', async () => {
+                await command( 'captions' );
+                expect( [ marker().state, panel() ] ).toEqual( [ 'enabled', null ] );
+                await command( 'captions' );
+                expect( [ marker().state, panel() ] ).toEqual( [ 'disabled', null ] );
+            } );
+
+            it( 'should leave the panel open when the viewer has it open', async () => {
+                addPanel();
+                await command( 'captions' );
+                expect( marker().state ).toBe( 'enabled' );
+                expect( panel() ).not.toBeNull();
+            } );
+
+            it( 'should get past another open panel, such as the languages', async () => {
+                addPanel( '<div>Languages</div>' );
+                await command( 'captions' );
+                expect( [ marker().state, panel() ] ).toEqual( [ 'enabled', null ] );
+            } );
+        } );
     } );
 
     describe( 'picture', () => {

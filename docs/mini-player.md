@@ -90,6 +90,9 @@ the picture:
 - The picture is only copied while the window is open, which takes about a fifth of one
   processor core more. It keeps going with the tab hidden.
 - Anything drawn over the video by the site, other than captions, isn't in the window.
+- Hotmart has its own captions setting and draws its own captions over the video. The window copies
+  that text, and its captions button presses the switch in Hotmart's captions panel, so the language
+  is the one picked in the lesson's player. Hotmart's C shortcut only ever switches captions on. The Video.js captions menu is still there but hidden, and doesn't match.
 
 The next lesson carries on in the open window. A lesson with only text closes it after 10
 seconds. The site sometimes loads the next lesson paused, with or without the mini player; press Play.
@@ -124,8 +127,7 @@ open mini player closes and returns its video.
 Browsers without Document Picture-in-Picture use native video picture-in-picture
 with browser-provided controls instead. The browser owns the popout title bar.
 
-`src/mini-player.js` is the shared player, and `src/caption-menu.js` reads the captions menu of
-Video.js players. `src/youtube-player.js`, `src/linkedin-player.js` and `src/cantrill-player.js` say where each site keeps its video and controls, and what
+`src/mini-player.js` is the shared player. `src/youtube-player.js`, `src/linkedin-player.js` and `src/cantrill-player.js` say where each site keeps its video and controls, and what
 happens when its page changes. Check the real site after it changes its player, because
 the button and the video are found by the site's own class names. The signed-in LinkedIn
 Learning page was only tested on a copy built with Video.js.

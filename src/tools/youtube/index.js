@@ -89,13 +89,13 @@ export const youtube = {
         },
         {
             matches: [ 'https://www.linkedin.com/learning/*' ],
-            js: [ ...SHARED_SCRIPTS, 'src/mini-player.js', 'src/caption-menu.js', 'src/linkedin-player.js' ]
+            js: [ ...SHARED_SCRIPTS, 'src/mini-player.js', 'src/linkedin-player.js' ]
         },
         { matches: [ 'https://www.linkedin.com/learning/*' ], js: [ 'src/linkedin-captions.js', 'src/linkedin-background-play.js' ] },
         { matches: [ 'https://learn.cantrill.io/*' ], js: [ ...SHARED_SCRIPTS, 'src/mini-player.js', 'src/cantrill-player.js' ] },
         {
             matches: [ 'https://player.hotmart.com/embed/*' ],
-            js: [ ...SHARED_SCRIPTS, 'src/mini-player.js', 'src/caption-menu.js', 'src/hotmart-player.js' ]
+            js: [ ...SHARED_SCRIPTS, 'src/mini-player.js', 'src/hotmart-player.js' ]
         }
     ],
     isAvailable: context => context.kind === 'browser' || YOUTUBE_HOSTNAMES.includes( context.hostname ) ||

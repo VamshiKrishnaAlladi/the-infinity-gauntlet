@@ -8,35 +8,46 @@
 
     const { CANTRILL_MINI_PLAYER_KEY } = globalThis.InfinityGauntletYouTube;
     const { addLauncher } = globalThis.InfinityGauntletMiniPlayer;
-    const { readCaptionMenu } = globalThis.InfinityGauntletCaptionMenu;
     const STATE_EVENTS = [ 'play', 'playing', 'pause', 'timeupdate', 'durationchange', 'volumechange', 'emptied', 'loadedmetadata', 'loadeddata', 'ended' ];
     const findVideo = () => document.querySelector( '.video-js video.vjs-tech' );
     let port = null;
     let video = null;
 
-    function getCaptionToggle() {
-        const items = [ ...document.querySelectorAll( '.vjs-subs-caps-button .vjs-menu-item:not( .vjs-texttrack-settings )' ) ];
-        const isLanguage = item => item.matches( '.vjs-subtitles-menu-item, .vjs-captions-menu-item' );
-        const languages = items.filter( isLanguage );
-        return readCaptionMenu( {
-            off: items.find( item => !isLanguage( item ) ),
-            languages,
-            isOn: languages.some( item => item.classList.contains( 'vjs-selected' ) )
-        } );
+    // Hotmart keeps its own captions setting and draws its own captions. Video.js has a menu and captions too, but
+    // Hotmart hides them, and they can differ from what it shows.
+    function getCaptions() {
+        const marker = document.querySelector( '[data-testid="subtitle-settings-button"] [data-state]' );
+        return marker && { isOn: marker.dataset.state === 'enabled' };
     }
 
-    const getCaption = () => [ ...document.querySelectorAll( '.video-js .vjs-text-track-cue' ) ]
-        .map( cue => cue.textContent.trim() ).join( '\n' );
+    const getCaption = () => document.querySelector( '[data-testid="subtitle-text"]' )?.textContent.trim() ?? '';
+
+    const press = control => document.querySelector( `[data-testid="${control}"]` )?.click();
+    const letPlayerRender = async () => { for ( let turn = 0; turn < 5; turn++ ) await null; };
+
+    // Presses the switch in Hotmart's captions panel, which keeps the chosen language and saves the choice. Its C
+    // shortcut only ever switches captions on. The panel closes again before the browser draws it.
+    async function toggleCaptions() {
+        const isPanelOpen = document.querySelector( '[data-testid="toggle-subtitle-content"]' ) !== null;
+        if ( !isPanelOpen ) {
+            press( 'settings-close-button' );
+            await letPlayerRender();
+            press( 'subtitle-settings-button' );
+            await letPlayerRender();
+        }
+        press( 'toggle-subtitle-content' );
+        await letPlayerRender();
+        if ( !isPanelOpen ) press( 'settings-close-button' );
+    }
 
     function sendState( event = 'timeupdate' ) {
         if ( !video ) return;
         const { paused, ended, muted, currentTime, duration, readyState } = video;
-        const captions = getCaptionToggle();
         port?.postMessage( {
             type: 'state', event,
             state: {
                 paused, ended, muted, currentTime, duration, readyState,
-                caption: getCaption(), captions: captions && { isOn: captions.isOn }
+                caption: getCaption(), captions: getCaptions()
             }
         } );
     }
@@ -99,7 +110,7 @@
         pause: () => video.pause(),
         seek: time => { video.currentTime = time; },
         mute: isMuted => { video.muted = isMuted; },
-        captions: () => getCaptionToggle()?.press(),
+        captions: toggleCaptions,
         picture: requestPicture,
         stopPicture,
         label: text => launcher.setLabel( text )
@@ -144,7 +155,9 @@
         findControls: () => document.querySelector( '[data-testid="fullscreen-control"]' )?.parentElement.parentElement
     }, { onPress: () => port?.postMessage( { type: 'open' } ) } );
 
-    new MutationObserver( followVideo ).observe( document.documentElement, { subtree: true, childList: true } );
+    new MutationObserver( followVideo ).observe( document.documentElement, {
+        subtree: true, childList: true, characterData: true, attributeFilter: [ 'data-state' ]
+    } );
     followVideo();
     window.parent.postMessage( 'infinity-gauntlet-hello', COURSE_SITE );
 } )();

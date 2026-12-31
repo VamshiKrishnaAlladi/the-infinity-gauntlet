@@ -63,7 +63,7 @@ describe( 'Extension Manifest', () => {
             },
             {
                 matches: [ 'https://www.linkedin.com/learning/*' ],
-                js: [ ...shared, 'src/caption-menu.js', 'src/linkedin-player.js' ],
+                js: [ ...shared, 'src/linkedin-player.js' ],
                 run_at: 'document_idle'
             },
             {
@@ -73,7 +73,7 @@ describe( 'Extension Manifest', () => {
             },
             {
                 matches: [ 'https://player.hotmart.com/embed/*' ],
-                js: [ ...shared, 'src/caption-menu.js', 'src/hotmart-player.js' ],
+                js: [ ...shared, 'src/hotmart-player.js' ],
                 all_frames: true,
                 run_at: 'document_idle'
             }

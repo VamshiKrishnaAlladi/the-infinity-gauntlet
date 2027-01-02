@@ -15,6 +15,8 @@ function listFiles( directory ) {
 
 // Every address of the settings page: the pages that aren't tools, each tool, and each tab of a tool.
 const ROUTES = [ '#/overview', '#/general', '#/blocking', '#/appearance', '#/youtube', '#/screenshots', '#/screenshots/options' ];
+// The pages that aren't tools say nothing under their name.
+const PLAIN_ROUTES = [ '#/overview', '#/general' ];
 
 describe( 'Settings page layout', () => {
     async function openRoute( hash ) {
@@ -53,13 +55,13 @@ describe( 'Settings page layout', () => {
             tag: header.tagName,
             mark: mark.classList.contains( 'stone' ),
             title: text.firstElementChild.tagName,
-            description: text.children[ 1 ].matches( 'p.muted' ) && text.children[ 1 ].textContent.length > 0
+            description: Boolean( text.children[ 1 ]?.matches( 'p.muted' ) && text.children[ 1 ].textContent.length > 0 )
         };
     };
 
     it.each( ROUTES )( 'should start %s with the shared page header', async hash => {
         await openRoute( hash );
-        expect( describeHeader() ).toEqual( { tag: 'HEADER', mark: true, title: 'H1', description: true } );
+        expect( describeHeader() ).toEqual( { tag: 'HEADER', mark: true, title: 'H1', description: !PLAIN_ROUTES.includes( hash ) } );
     } );
 
     it.each( ROUTES )( 'should build every section head of %s the shared way', async hash => {
@@ -81,6 +83,26 @@ describe( 'Settings page layout', () => {
         for ( const rows of document.querySelectorAll( '#page .rows' ) ) expect( rows.className ).toBe( 'box rows' );
     } );
 
+    // jsdom can't measure lines, so this checks what would start a second one: a block of text under the name, or a
+    // name followed by anything but its details, a group's balance and a waiting change.
+    it.each( ROUTES )( 'should keep every row of %s on one line', async hash => {
+        await openRoute( hash );
+        const rows = [
+            ...[ ...document.querySelectorAll( '#page .rows > *' ) ].filter( row => !row.matches( '.site-card, .group-card' ) ),
+            ...document.querySelectorAll( '#page .group-head' )
+        ];
+        for ( const row of rows ) {
+            expect( [ row.textContent, row.querySelectorAll( 'p, br, div.grow, .detail, .small' ).length ] ).toEqual( [ row.textContent, 0 ] );
+            for ( const name of row.querySelectorAll( '.row-name' ) ) {
+                const line = name.parentElement;
+                expect( {
+                    line: line.className,
+                    after: [ ...line.children ].slice( 1 ).filter( part => !part.matches( '.row-details, .head-balance, .pending-chip' ) ).length
+                } ).toEqual( { line: line.matches( '.row-open' ) ? line.className : 'row-text', after: 0 } );
+            }
+        }
+    } );
+
     it( 'should give the pages that aren\u2019t tools a plain mark, not a tool\u2019s colour', async () => {
         await openRoute( '#/general' );
         const mark = document.querySelector( '.phead > .stone' );
@@ -100,7 +122,7 @@ describe( 'Shared settings parts', () => {
         [ 'add button', /'add-item'/ ],
         [ 'section', /className:\s*'(sec|shead|shead-action)'/ ],
         [ 'page header', /className:\s*'phead'|createElement\(\s*'h1'/ ],
-        [ 'row name or details', /className:\s*'(row-name|row-details|choice-row)'/ ],
+        [ 'row name or details', /className:\s*'(row-name|row-details|row-text|choice-row)'/ ],
         [ 'switch', /className:\s*'switch'/ ]
     ];
 
@@ -124,6 +146,16 @@ describe( 'Shared settings parts', () => {
                 .filter( size => !size.startsWith( 'var(--text-' ) && !glyphSizes.includes( size ) );
             expect( [ file, sizes ] ).toEqual( [ file, [] ] );
         }
+    } );
+
+    it( 'should never let a row\u2019s text or a row wrap onto a second line', () => {
+        const css = read( 'main.css' );
+        const rule = selector => css.match( new RegExp( `\\n${selector.replace( /[.>]/g, '\\$&' )} \\{([^}]*)\\}` ) )?.[ 1 ];
+        expect( rule( '.row-text' ) ).toMatch( /display: flex;/ );
+        expect( rule( '.row-name' ) ).toMatch( /white-space: nowrap;/ );
+        expect( rule( '.row-details' ) ).toMatch( /white-space: nowrap;/ );
+        expect( css.match( /\.rows > [^{]*\{[^}]*flex-wrap: wrap/g ) ).toBeNull();
+        expect( css ).not.toMatch( /\.rows[^{]*\{[^}]*flex-direction: column/ );
     } );
 
     it( 'should centre a section\u2019s action on the line of its name', () => {

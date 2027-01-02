@@ -1,7 +1,8 @@
 const { createAddButton, createIconButton, createPillChoice } = require( '../../src/ui/controls' );
 const { createElement, createPageMark } = require( '../../src/ui/elements' );
 const {
-    createActionRow, createPageHeader, createRowDetails, createRowName, createRowsBox, createSection, createSettingRow
+    createActionRow, createChoiceRow, createPageHeader, createRowDetails, createRowName, createRowText, createRowsBox, createSection,
+    createSettingRow
 } = require( '../../src/ui/page-parts' );
 
 const shape = element => ( {
@@ -65,8 +66,43 @@ describe( 'Shared page parts', () => {
         const input = createElement( 'input', { attributes: { type: 'radio' } } );
         const row = createSettingRow( { lead: input, title: 'Always', description: 'Every page.', className: 'pick' } );
         expect( [ row.tagName, row.className, row.firstChild ] ).toEqual( [ 'LABEL', 'pick', input ] );
-        expect( row.querySelector( '.detail' ).textContent ).toBe( 'Every page.' );
+        expect( [ ...row.querySelector( '.row-text' ).children ].map( part => [ part.className, part.textContent ] ) ).toEqual( [
+            [ 'row-name', 'Always' ], [ 'row-details', 'Every page.' ]
+        ] );
         expect( createSettingRow( { title: 'Plain', control: createElement( 'input' ) } ).hasAttribute( 'class' ) ).toBe( false );
+    } );
+
+    it( 'should put a row\u2019s details beside its name, with anything after them', () => {
+        const pending = createElement( 'button', { className: 'pending-chip' } );
+        const text = createRowText( { title: 'Length of the wait', details: [ 'Whole ', 'minutes' ], after: [ pending ] } );
+        expect( [ ...text.children ].map( part => [ part.tagName, part.className, part.textContent ] ) ).toEqual( [
+            [ 'H3', 'row-name', 'Length of the wait' ], [ 'SPAN', 'row-details', 'Whole minutes' ], [ 'BUTTON', 'pending-chip', '' ]
+        ] );
+        expect( createRowText( { title: 'Alone', tag: 'span' } ).children ).toHaveLength( 1 );
+        expect( createRowText( { title: 'Alone', tag: 'span' } ).firstChild.tagName ).toBe( 'SPAN' );
+    } );
+
+    it( 'should keep details that must be read whole, and reuse details already built', () => {
+        expect( createRowText( { title: 'reddit.com', details: '4:59', isWhole: true } ).lastChild.className ).toBe( 'row-details whole' );
+        const built = createRowDetails( [ 'Off' ] );
+        expect( createRowText( { title: 'Video', details: built } ).lastChild ).toBe( built );
+    } );
+
+    it( 'should show a row\u2019s whole name or details on hover only when they are cut short', () => {
+        const text = createRowText( { title: 'A long name', details: 'Long details' } );
+        const [ name, details ] = text.children;
+        Object.defineProperties( name, { scrollWidth: { value: 200 }, clientWidth: { value: 120 } } );
+        Object.defineProperties( details, { scrollWidth: { value: 80 }, clientWidth: { value: 80 } } );
+        details.title = 'stale';
+        name.dispatchEvent( new Event( 'pointerenter' ) );
+        details.dispatchEvent( new Event( 'pointerenter' ) );
+        expect( [ name.title, details.hasAttribute( 'title' ) ] ).toEqual( [ 'A long name', false ] );
+    } );
+
+    it( 'should build a choice row as its text then its control', () => {
+        const control = createElement( 'div' );
+        const row = createChoiceRow( { title: 'Redaction style', details: 'Solid is safest.', control } );
+        expect( [ row.className, row.firstChild.className, row.lastChild ] ).toEqual( [ 'choice-row', 'row-text', control ] );
     } );
 
     it( 'should keep an action row\u2019s text apart from its button', () => {

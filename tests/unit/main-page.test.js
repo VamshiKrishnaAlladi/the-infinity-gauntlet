@@ -156,10 +156,15 @@ describe( 'Main page', () => {
             expect( new Set( columnClasses() ) ).toEqual( new Set( [ 'col' ] ) );
         } );
 
-        it( 'should give the whole of a long site name on hover', async () => {
+        it( 'should give the whole of a site name cut short on hover, and no tooltip to one that fits', async () => {
             const hostname = `${'a-very-long-name.'.repeat( 8 )}example.com`;
             await openMainPage( { hash: '#/appearance', synced: { [ `darkModeSite:${hostname}` ]: 'on' } } );
-            expect( byText( 'h3', hostname ).title ).toBe( hostname );
+            const name = byText( 'h3', hostname );
+            name.dispatchEvent( new Event( 'pointerenter' ) );
+            expect( name.hasAttribute( 'title' ) ).toBe( false );
+            Object.defineProperties( name, { scrollWidth: { value: 900 }, clientWidth: { value: 300 } } );
+            name.dispatchEvent( new Event( 'pointerenter' ) );
+            expect( name.title ).toBe( hostname );
         } );
     } );
 
@@ -301,7 +306,7 @@ describe( 'Main page', () => {
                 },
                 before: store => store.createScreenshotLibraryItem( { title: 'Map', originalBlob: new Blob( [ 'x' ] ) } )
             } );
-            expect( rowsOf( 'Tools' ).map( row => row.querySelector( 'p' ).textContent ) ).toEqual( [
+            expect( rowsOf( 'Tools' ).map( row => row.querySelector( '.row-details' ).textContent ) ).toEqual( [
                 '2 sites and 1 page blocked',
                 'Dark from 7 PM to 7 AM, 1 site set differently',
                 '1 saved, less than 1 MB on this computer',
@@ -509,7 +514,7 @@ describe( 'Main page', () => {
     describe( 'Appearance', () => {
         const chosen = () => document.querySelector( 'input[type="radio"]:checked' ).value;
         const mode = value => document.querySelector( `input[value="${value}"]` );
-        const areTimesShown = () => !document.querySelector( '.joined' ).hidden;
+        const areTimesShown = () => !document.querySelector( '.time-range' ).hidden;
 
         it.each( [
             [ {}, 'manual' ],
@@ -592,13 +597,13 @@ describe( 'Main page', () => {
         } );
 
         it.each( [
-            [ {}, 'on' ],
-            [ { linkedinLearningMiniPlayer: false }, 'only on YouTube and learn.cantrill.io' ],
-            [ { youtubeMiniPlayer: false, cantrillMiniPlayer: false }, 'only on LinkedIn Learning' ],
-            [ { youtubeMiniPlayer: false, linkedinLearningMiniPlayer: false, cantrillMiniPlayer: false }, 'off' ]
+            [ {}, 'Mini player on' ],
+            [ { linkedinLearningMiniPlayer: false }, 'Mini player on 2 of 3 sites' ],
+            [ { youtubeMiniPlayer: false, cantrillMiniPlayer: false }, 'Mini player on 1 of 3 sites' ],
+            [ { youtubeMiniPlayer: false, linkedinLearningMiniPlayer: false, cantrillMiniPlayer: false }, 'Mini player off' ]
         ] )( 'should say on Overview where the mini player button is with %j', async ( synced, place ) => {
             await openMainPage( { hash: '#/overview', synced } );
-            expect( document.body.textContent ).toMatch( new RegExp( `mini player button ${place}(?! only)` ) );
+            expect( document.body.textContent ).toContain( `No Shorts on Home \u00b7 ${place}` );
         } );
 
         it( 'should list the mini player\u2019s sites with their marks, and nothing about its size', async () => {
@@ -619,13 +624,13 @@ describe( 'Main page', () => {
         } );
 
         it.each( [
-            [ {}, 'hidden on Home' ],
-            [ { youtubeHideShortsElsewhere: true }, 'hidden' ],
-            [ { youtubeHideShorts: false }, 'shown' ],
-            [ { youtubeHideShorts: false, youtubeHideShortsElsewhere: true }, 'only on Home' ]
+            [ {}, 'No Shorts on Home' ],
+            [ { youtubeHideShortsElsewhere: true }, 'No Shorts' ],
+            [ { youtubeHideShorts: false }, 'Shorts shown' ],
+            [ { youtubeHideShorts: false, youtubeHideShortsElsewhere: true }, 'Shorts only on Home' ]
         ] )( 'should say on Overview where Shorts are hidden with %j', async ( synced, shorts ) => {
             await openMainPage( { hash: '#/overview', synced } );
-            expect( document.body.textContent ).toContain( `Shorts ${shorts}, mini player button on` );
+            expect( document.body.textContent ).toContain( `${shorts} \u00b7 Mini player on` );
         } );
     } );
 

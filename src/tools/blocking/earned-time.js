@@ -892,7 +892,7 @@ export function createEarnedTimeSection( { signal, announce } ) {
         const button = createElement( 'button', {
             className: 'row-open',
             attributes: { type: 'button', 'aria-label': 'Close new group', 'aria-expanded': 'true' },
-            children: createHeadText( 'New group', `Add a name, ${LABELS.earnSites.toLowerCase()} and ${LABELS.spendSites.toLowerCase()}` )
+            children: createHeadText( 'New group' )
         } );
         button.addEventListener( 'click', () => editor.close() );
         return createCard( id, [ button ] );

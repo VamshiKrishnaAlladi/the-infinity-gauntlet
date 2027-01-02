@@ -1,10 +1,10 @@
 import '../utils/earned-time.js';
 import { createElement, createIcon } from './elements.js';
 
-// Every page starts the same way: its mark, its name with a line about it, and its control on the right.
+// Every page starts the same way: its mark, its name with any line about it, and its control on the right.
 export function createPageHeader( { mark, title, description, pending, control, problem } ) {
     const heading = createElement( 'h1', { attributes: { tabindex: '-1' }, children: [ title ] } );
-    const text = createElement( 'div', { className: 'grow', children: [ heading, description, ...( pending ? [ pending ] : [] ) ] } );
+    const text = createElement( 'div', { className: 'grow', children: [ heading, ...[ description, pending ].filter( Boolean ) ] } );
     return createElement( 'header', {
         children: [
             createElement( 'div', { className: 'phead', children: [ mark, text, ...( control ? [ control ] : [] ) ] } ),
@@ -35,19 +35,36 @@ export function createRowName( name ) {
     return createElement( 'span', { className: 'row-name', attributes: { title: name }, children: [ name ] } );
 }
 
-export function createRowDetails( children = [] ) {
-    return createElement( 'span', { className: 'row-details', children } );
+export function createRowDetails( children = [], { isWhole = false } = {} ) {
+    return createElement( 'span', { className: isWhole ? 'row-details whole' : 'row-details', children } );
 }
 
-// One line: a setting's name, its details in the room left, and its choice as a filled pill on the right.
-export function createChoiceRow( { title, details, control } ) {
+// Text cut short shows all of itself on hover. Text that fits has no tooltip, so the row's own stays in reach.
+function showWholeWhenCut( element ) {
+    element.addEventListener( 'pointerenter', () => {
+        if ( element.scrollWidth > element.clientWidth ) element.title = element.textContent;
+        else element.removeAttribute( 'title' );
+    } );
+    return element;
+}
+
+// Every row is one line: its name, its details right after it, and its controls at the far end. Details are cut
+// short first; whole details, such as a countdown, stay in full and the name gives way instead. Whatever else
+// follows the name, such as a waiting change's chip, sits on the same line.
+export function createRowText( { title, details, isWhole = false, after = [], tag = 'h3' } ) {
+    const parts = [ showWholeWhenCut( createElement( tag, { className: 'row-name', children: [ title ].flat() } ) ) ];
+    if ( details !== undefined && details !== null ) {
+        const isBuilt = details instanceof Element && details.classList.contains( 'row-details' );
+        parts.push( showWholeWhenCut( isBuilt ? details : createRowDetails( [ details ].flat(), { isWhole } ) ) );
+    }
+    return createElement( 'div', { className: 'row-text', children: [ ...parts, ...after ] } );
+}
+
+// One line: a setting's name, its details beside it, and its choice as a filled pill on the right.
+export function createChoiceRow( { title, details, after, control } ) {
     return createElement( 'div', {
         className: 'choice-row',
-        children: [
-            createElement( 'h3', { className: 'row-name', children: [ title ] } ),
-            createElement( 'div', { className: 'choice-middle', children: details } ),
-            control
-        ]
+        children: [ createRowText( { title, details, after } ), control ]
     } );
 }
 
@@ -57,22 +74,6 @@ export function createSiteMark( letter, { isLarge = false } = {} ) {
         attributes: { 'aria-hidden': 'true' },
         children: [ letter ]
     } );
-}
-
-export function createTextBlock( title, detail, titleTag = 'h3' ) {
-    const block = createElement( 'div', {
-        className: 'grow',
-        children: [ createElement( titleTag, { className: 'cut', children: [ title ].flat() } ) ]
-    } );
-    if ( detail ) block.append( createElement( 'p', { className: 'small muted', children: [ detail ].flat() } ) );
-    return block;
-}
-
-// A long name is cut off, so the whole of it shows on hover.
-export function createSiteText( name, detail ) {
-    const block = createTextBlock( name, detail );
-    block.firstChild.title = name;
-    return block;
 }
 
 // Each onChange resolves to whether the change was saved, so a switch never shows more than what was stored.
@@ -90,15 +91,15 @@ export function createSwitch( { label, checked, onChange } ) {
 }
 
 export function createSettingRow( { lead, title, description, control, className } ) {
-    const text = createElement( 'span', { className: 'grow', children: [ createElement( 'b', { children: [ title ] } ) ] } );
-    if ( description ) text.append( createElement( 'span', { className: 'small muted detail', children: [ description ] } ) );
+    const text = createRowText( { title, details: description, tag: 'span' } );
     return createElement( 'label', { className, children: [ ...( lead ? [ lead ] : [] ), text, ...( control ? [ control ] : [] ) ] } );
 }
 
 // A row whose text sits beside a button, so it can't be a label: pressing the text would press the button.
 export function createActionRow( { text, control } ) {
     return createElement( 'div', {
-        className: 'stacks', children: [ createElement( 'span', { className: 'grow', children: [ text ] } ), control ]
+        className: 'stacks',
+        children: [ showWholeWhenCut( createElement( 'span', { className: 'grow cut', children: [ text ] } ) ), control ]
     } );
 }
 

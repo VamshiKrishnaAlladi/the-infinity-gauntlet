@@ -117,9 +117,9 @@ function describeShares( groups ) {
 function describeEarnedTime( earned ) {
     const { balanceMs } = earned;
     const isOwing = earnedTime.isOwing( balanceMs );
+    // The figure comes first, so a narrow popup cuts off the group's name rather than the time.
     if ( earned.role === 'earn' ) {
-        const name = isOwing ? LABELS.owed : LABELS.balance.toLowerCase();
-        return [ `${LABELS.earnSite} for ${earned.groups[ 0 ].name} \u00b7 `, createSignedTime( balanceMs ), ` ${name}` ];
+        return [ createSignedTime( balanceMs ), ...( isOwing ? [ ` ${LABELS.owed}` ] : [] ), ` \u00b7 Earning for ${earned.groups[ 0 ].name}` ];
     }
     const isBorrowed = isOwing && !earned.isOut && earned.groups.some( group => group.loanMs > 0 );
     const shares = earned.groups.length > 1 ? [ ` (${describeShares( earned.groups )})` ] : [];

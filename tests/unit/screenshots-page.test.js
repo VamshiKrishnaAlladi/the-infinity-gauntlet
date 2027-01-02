@@ -227,6 +227,7 @@ describe( 'Screenshots page', () => {
 
     describe( 'options', () => {
         const pressed = name => named( name ).querySelector( '[aria-pressed="true"]' ).textContent;
+        const detailsOf = name => named( name ).closest( '.rows > *' ).querySelector( '.row-details' )?.textContent;
 
         it( 'should start with the full page, Solid and the capture time', async () => {
             await openPage( { hash: '#/screenshots/options' } );
@@ -234,6 +235,15 @@ describe( 'Screenshots page', () => {
             expect( [ ...named( 'Redaction style' ).children ].map( option => option.textContent ) ).toEqual( [ 'Solid', 'Mosaic', 'Blur' ] );
             expect( named( 'Add the capture time to the file name' ).checked ).toBe( true );
             expect( document.body.textContent ).toContain( '[2026-12-24 06.42.10 PM] How gauntlets were made.png' );
+        } );
+
+        it( 'should describe only the redaction style, with its safety note whichever style is chosen', async () => {
+            await openPage( { hash: '#/screenshots/options' } );
+            expect( detailsOf( 'Capture button takes' ) ).toBeUndefined();
+            const note = 'Solid is safest. Text under Mosaic or Blur may still be readable.';
+            expect( detailsOf( 'Redaction style' ) ).toBe( note );
+            await click( button( 'Blur' ) );
+            expect( detailsOf( 'Redaction style' ) ).toBe( note );
         } );
 
         it( 'should save each choice', async () => {
@@ -245,7 +255,7 @@ describe( 'Screenshots page', () => {
 
             await click( named( 'Add the capture time to the file name' ) );
             expect( extension.state.local.screenshotIncludeTimestamp ).toBe( false );
-            expect( document.querySelector( '.detail span' ).textContent ).toBe( 'How gauntlets were made.png' );
+            expect( detailsOf( 'Add the capture time to the file name' ) ).toBe( 'How gauntlets were made.png' );
         } );
 
         it( 'should keep the old choice when saving fails', async () => {
@@ -264,7 +274,7 @@ describe( 'Screenshots page', () => {
             extension.write( extension.state.local, 'local', { screenshotIncludeTimestamp: true } );
             await settle();
             expect( [ control.checked, document.activeElement ] ).toEqual( [ true, control ] );
-            expect( document.querySelector( '.detail span' ).textContent ).toContain( '[2026-12-24' );
+            expect( detailsOf( 'Add the capture time to the file name' ) ).toContain( '[2026-12-24' );
         } );
 
         it( 'should not take the focus from a style when settings change elsewhere', async () => {

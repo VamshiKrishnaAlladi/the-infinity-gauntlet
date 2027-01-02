@@ -48,14 +48,13 @@ function getSubject( { scope }, site ) {
     return scope === 'site' ? site : `This part of ${site}`;
 }
 
+// Only a block the heading doesn't explain has a reason: a word in the address, or a whole site above this one.
 function getReason( { entry, scope }, site ) {
     const entryHostname = siteRules.getEntryHostname( entry );
     if ( !entryHostname && scope === 'site' ) return `You blocked every site with \u201c${entry}\u201d in its name.`;
     if ( !entryHostname ) return `You blocked every address with \u201c${entry}\u201d in it.`;
-    if ( scope === 'page' ) return 'You blocked only this page.';
-    if ( scope === 'section' ) return 'You blocked this section of the site.';
     const blockedSite = siteRules.toSiteEntry( `http://${entryHostname}` );
-    return site === blockedSite ? 'You blocked the whole site.' : `You blocked everything on ${blockedSite}.`;
+    return scope === 'site' && site !== blockedSite ? `You blocked everything on ${blockedSite}.` : null;
 }
 
 // `subject` is what opens together, so a page block never claims to open the whole site.
@@ -108,7 +107,7 @@ function showBlock( { subject, reason } ) {
         const heading = Number.isInteger( minutes ) && minutes > 1 ? `${earnedTime.formatMinutes( minutes )} is up` : 'Your time is up';
         showHeading( heading, [ `${subject} is blocked again.` ] );
     } else {
-        showHeading( `${subject} is blocked`, [ createAddressLine(), reason ] );
+        showHeading( `${subject} is blocked`, [ createAddressLine(), ...( reason ? [ reason ] : [] ) ] );
     }
 }
 
@@ -184,7 +183,7 @@ function showReady( block, minutes ) {
     showStep( 'ready', [ createPanel( [
         heading,
         createElement( 'p', { className: 'muted', children: [
-            `${block.subject} will be allowed for ${earnedTime.formatMinutes( minutes )}. You can end it early from the toolbar popup.`
+            `${block.subject} will be allowed for ${earnedTime.formatMinutes( minutes )}.`
         ] } ),
         open
     ] ) ], { heading } );
@@ -271,8 +270,7 @@ function describeLoan( lender ) {
     if ( lender.loanMs > 0 ) {
         return `${lender.name}\u2019s loan is used up. Until you start earning it back, you can borrow more, down to ${most} in all.`;
     }
-    return `Borrow from ${lender.name} to keep spending below zero. The first ${LABELS.earnedTime} after that closes the loan, ` +
-        `and ${LABELS.spendSites} wait until ${lender.name} is back to 0:00.`;
+    return `Borrow from ${lender.name}. You\u2019ll pay it back from your next ${LABELS.earnedTime}.`;
 }
 
 // Only a group at exactly 0:00 with no loan can borrow, or one whose loan is used up but not yet being paid back.
@@ -316,9 +314,6 @@ function showOutOfEarnedTime( earned ) {
     const heading = createStepHeading( 'Earn more time' );
     showStep( 'earned', [ createPanel( [
         heading,
-        createElement( 'p', { className: 'muted', children: [
-            `Time on ${LABELS.earnSites} adds to the ${LABELS.balance.toLowerCase()}.`
-        ] } ),
         ...earned.groups.map( createGroupBalance ),
         ...createBorrowing( earned )
     ] ) ], { heading } );
@@ -332,9 +327,7 @@ function showEarnedTimeBack( earned ) {
         document.getElementById( 'earned-left' ).textContent = left;
         return;
     }
-    showHeading( `${site} has ${LABELS.earnedTime} again`, [
-        createAddressLine(), 'It stays closed until you open it, and asks before spending any time.'
-    ] );
+    showHeading( `${site} has ${LABELS.earnedTime} again`, [ createAddressLine() ] );
     const heading = createStepHeading( 'You can open it' );
     showStep( 'earned-back', [ createPanel( [
         heading,

@@ -2,8 +2,8 @@ import '../../dark-mode.js';
 import { createPillChoice } from '../../ui/controls.js';
 import { createElement } from '../../ui/elements.js';
 import {
-    createEmptyRow, createField, createProblemLine, createRow, createRowsBox, createSection, createSettingRow,
-    createSiteMark, createSiteText, replaceRows
+    createEmptyRow, createProblemLine, createRow, createRowText, createRowsBox, createSection, createSettingRow,
+    createSiteMark, replaceRows
 } from '../../ui/page-parts.js';
 import { getSiteInitial } from '../../utils/page-context.js';
 import { readSettings, saveSettings, watchStorage } from '../../utils/settings-store.js';
@@ -17,8 +17,8 @@ const {
 } = darkMode;
 const MODES = [
     { value: 'manual', title: 'Only when I turn it on', description: 'Use On for a site in the popup.' },
-    { value: 'always', title: 'Always', description: 'Every light page.' },
-    { value: 'night', title: 'At night', description: 'Between these hours.' }
+    { value: 'always', title: 'Always' },
+    { value: 'night', title: 'At night' }
 ];
 
 function getMode( settings ) {
@@ -31,20 +31,29 @@ function createModeOption( { value, title, description } ) {
     return { element: createSettingRow( { lead: input, title, description, className: 'pick' } ), input };
 }
 
+function createTimeField( id, label ) {
+    return createElement( 'input', { className: 'field', attributes: { id, type: 'time', 'aria-label': label } } );
+}
+
+// The hours sit at the end of the At night row. They are outside its label, so they aren't read as part of its name.
 function createDarkModeSection() {
     const problem = createProblemLine();
     const options = MODES.map( createModeOption );
-    const start = createField( { id: 'dark-mode-start', label: 'Starts', type: 'time' } );
-    const end = createField( { id: 'dark-mode-end', label: 'Ends', type: 'time' } );
-    const times = createElement( 'div', { className: 'joined', children: [ start.element, end.element ] } );
+    const start = createTimeField( 'dark-mode-start', 'Starts' );
+    const end = createTimeField( 'dark-mode-end', 'Ends' );
+    const times = createElement( 'div', { className: 'time-range', children: [ start, 'to', end ] } );
+    const night = options.find( ( { input } ) => input.value === 'night' );
+    const rows = options.map( ( { element } ) => element === night.element
+        ? createElement( 'div', { className: 'pick-row', children: [ element, times ] } )
+        : element );
     let settings = DEFAULT_SETTINGS;
 
     function show() {
         const mode = getMode( settings );
         const schedule = getScheduleTimes( settings );
         for ( const { input } of options ) input.checked = input.value === mode;
-        start.input.value = schedule.start;
-        end.input.value = schedule.end;
+        start.value = schedule.start;
+        end.value = schedule.end;
         times.hidden = mode !== 'night';
     }
 
@@ -72,14 +81,14 @@ function createDarkModeSection() {
             [ DARK_MODE_SCHEDULE_KEY ]: input.value === 'night'
         } ) );
     }
-    start.input.addEventListener( 'change', () => saveTime( DARK_MODE_START_TIME_KEY, start.input ) );
-    end.input.addEventListener( 'change', () => saveTime( DARK_MODE_END_TIME_KEY, end.input ) );
+    start.addEventListener( 'change', () => saveTime( DARK_MODE_START_TIME_KEY, start ) );
+    end.addEventListener( 'change', () => saveTime( DARK_MODE_END_TIME_KEY, end ) );
 
     const element = createSection( {
         title: 'Dark mode',
         description: 'What happens on sites set to Auto.',
         children: [
-            createRowsBox( { role: 'radiogroup', label: 'Dark mode', rows: [ ...options.map( option => option.element ), times ] } ),
+            createRowsBox( { role: 'radiogroup', label: 'Dark mode', rows } ),
             problem.element
         ]
     } );
@@ -100,7 +109,7 @@ function createSitesSection() {
         const name = getSiteName( key );
         return createRow( key, [
             createSiteMark( getSiteInitial( name ) ),
-            createSiteText( name ),
+            createRowText( { title: name } ),
             createPillChoice( {
                 label: `Dark mode on ${name}`,
                 options: PREFERENCE_OPTIONS,

@@ -24,25 +24,24 @@ const SECTIONS = [
         ]
     }
 ];
-const MINI_PLAYER_PLACES = [
-    [ MINI_PLAYER_KEY, 'YouTube' ], [ LINKEDIN_MINI_PLAYER_KEY, 'LinkedIn Learning' ], [ CANTRILL_MINI_PLAYER_KEY, 'learn.cantrill.io' ]
-];
+const MINI_PLAYER_KEYS = [ MINI_PLAYER_KEY, LINKEDIN_MINI_PLAYER_KEY, CANTRILL_MINI_PLAYER_KEY ];
 
+// In the popup's words, such as "No Shorts on Home".
 function describeShorts( settings ) {
     const isHiddenOnHome = isFeatureEnabled( settings, HIDE_SHORTS_KEY );
-    if ( isFeatureEnabled( settings, HIDE_OTHER_SHORTS_KEY ) ) return isHiddenOnHome ? 'hidden' : 'only on Home';
-    return isHiddenOnHome ? 'hidden on Home' : 'shown';
+    if ( isFeatureEnabled( settings, HIDE_OTHER_SHORTS_KEY ) ) return isHiddenOnHome ? 'No Shorts' : 'Shorts only on Home';
+    return isHiddenOnHome ? 'No Shorts on Home' : 'Shorts shown';
 }
 
 function describeMiniPlayer( settings ) {
-    const places = MINI_PLAYER_PLACES.filter( ( [ key ] ) => isFeatureEnabled( settings, key ) ).map( ( [ , name ] ) => name );
-    if ( !places.length ) return 'off';
-    return places.length === MINI_PLAYER_PLACES.length ? 'on' : `only on ${places.join( ' and ' )}`;
+    const count = MINI_PLAYER_KEYS.filter( key => isFeatureEnabled( settings, key ) ).length;
+    if ( count === 0 ) return 'Mini player off';
+    return count === MINI_PLAYER_KEYS.length ? 'Mini player on' : `Mini player on ${count} of ${MINI_PLAYER_KEYS.length} sites`;
 }
 
 export async function describeStatus() {
     const settings = await readSettings( DEFAULT_SETTINGS );
-    return `Shorts ${describeShorts( settings )}, mini player button ${describeMiniPlayer( settings )}`;
+    return `${describeShorts( settings )} \u00b7 ${describeMiniPlayer( settings )}`;
 }
 
 function createSettingsSection( { title: sectionTitle, settings: sectionSettings }, settings ) {

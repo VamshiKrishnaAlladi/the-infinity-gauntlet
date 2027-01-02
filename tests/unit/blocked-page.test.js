@@ -47,15 +47,21 @@ describe( 'Blocked page', () => {
             await open();
             expect( getText( 'h1' ) ).toBe( 'reddit.com is blocked' );
             expect( document.title ).toBe( 'reddit.com is blocked' );
-            expect( getText( '#detail' ) )
-                .toBe( 'You were opening reddit.com/r/mechanicalkeyboards.You blocked the whole site.' );
+            expect( getText( '#detail' ) ).toBe( 'You were opening reddit.com/r/mechanicalkeyboards.' );
             expect( getChoices() ).toEqual( [ '10 s wait', '20 s wait', '60 s wait' ] );
             expect( document.getElementById( 'card' ).hidden ).toBe( false );
         } );
 
         it.each( [
-            [ 'page:https://www.reddit.com/r/mechanicalkeyboards', 'This page is blocked', 'You blocked only this page.' ],
-            [ 'reddit.com/r', 'This part of reddit.com is blocked', 'You blocked this section of the site.' ],
+            [ 'page:https://www.reddit.com/r/mechanicalkeyboards', 'This page is blocked' ],
+            [ 'reddit.com/r', 'This part of reddit.com is blocked' ]
+        ] )( 'should let the heading alone say what a block of %s covers', async ( entry, heading ) => {
+            await open( { matches: [ entry ] } );
+            expect( getText( 'h1' ) ).toBe( heading );
+            expect( getText( '#detail' ) ).toBe( 'You were opening reddit.com/r/mechanicalkeyboards.' );
+        } );
+
+        it.each( [
             [ 'reddit', 'reddit.com is blocked', 'You blocked every site with \u201creddit\u201d in its name.' ],
             [ '/r/mech', 'This part of reddit.com is blocked', 'You blocked every address with \u201c/r/mech\u201d in it.' ]
         ] )( 'should say what a block of %s covers', async ( entry, heading, reason ) => {

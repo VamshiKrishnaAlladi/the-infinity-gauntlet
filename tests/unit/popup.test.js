@@ -284,14 +284,14 @@ describe( 'Popup', () => {
                 { name: 'Fun', balanceMs: -252000, loanMs: 0 }
             ] } };
             await openPopup( YOUTUBE );
-            expect( getStatus( 'Blocking' ) ).toBe( 'Earn site for Fun \u00b7 \u22124:12 owed' );
+            expect( getStatus( 'Blocking' ) ).toBe( '\u22124:12 owed \u00b7 Earning for Fun' );
             expect( getRow( 'Blocking' ).querySelector( '.ctl' ).textContent ).toBe( 'Open' );
         } );
 
         it( 'should show the balance an Earn site adds to', async () => {
             answers.getBlockingStatus = { ...FREE, earnedTime: { role: 'earn', balanceMs: 600000, groups: [ { name: 'Fun', balanceMs: 600000, loanMs: 0 } ] } };
             await openPopup( LESSON );
-            expect( getStatus( 'Blocking' ) ).toBe( 'Earn site for Fun \u00b7 10:00 balance' );
+            expect( getStatus( 'Blocking' ) ).toBe( '10:00 \u00b7 Earning for Fun' );
         } );
 
         it( 'should undo the entry that was just added', async () => {

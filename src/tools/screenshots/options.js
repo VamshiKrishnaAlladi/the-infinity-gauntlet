@@ -18,26 +18,14 @@ const EXAMPLE_TITLE = 'How gauntlets were made';
 const EXAMPLE_DATE = new Date( 2026, 11, 24, 18, 42, 10 );
 const SAVE_FAILED = 'Couldn\u2019t save it.';
 
-// The details describe the option in force, followed by the setting's own note.
+// The pill labels say what each option does, so the only details are the setting's own note.
 function createOptionRow( { title, note, options, problem, save } ) {
-    const details = createRowDetails();
     const control = createElement( 'div' );
-    const describe = value => {
-        const { hint } = options.find( option => option.value === value );
-        details.textContent = note ? `${hint}. ${note}` : hint;
-        details.title = details.textContent;
-    };
-
-    async function select( value ) {
-        const isSaved = await problem.guard( () => save( value ), SAVE_FAILED );
-        if ( isSaved ) describe( value );
-        return isSaved;
-    }
+    const select = value => problem.guard( () => save( value ), SAVE_FAILED );
 
     return {
-        row: createChoiceRow( { title, details: [ details ], control } ),
+        row: createChoiceRow( { title, details: note, control } ),
         show( selected ) {
-            describe( selected );
             // Drawing it again would take the focus away from the person using it.
             if ( control.contains( document.activeElement ) ) return;
             control.replaceChildren( createPillChoice( { label: title, options, selected, onSelect: select } ) );
@@ -72,7 +60,7 @@ function createNewScreenshotsSection() {
 function createExportSection() {
     const title = 'Add the capture time to the file name';
     const problem = createProblemLine();
-    const example = createElement( 'span' );
+    const example = createRowDetails();
     const showExample = includeTimestamp => {
         example.textContent = getScreenshotFilename( EXAMPLE_TITLE, { date: EXAMPLE_DATE, includeTimestamp } );
     };
@@ -88,7 +76,6 @@ function createExportSection() {
     const row = createSettingRow( { title, description: example, control } );
     const element = createSection( {
         title: 'Exported files',
-        description: 'Used by both the editor and the library.',
         children: [ createRowsBox( { rows: [ row ] } ), problem.element ]
     } );
     return {

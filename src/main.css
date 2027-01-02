@@ -214,6 +214,12 @@ main {
     display: flex;
     align-items: center;
     gap: var(--s4);
+    min-height: var(--page-head);
+}
+
+/* A page without a line under its name keeps its name where every other page has it. */
+.phead > .grow {
+    align-self: stretch;
 }
 
 .phead .stone {
@@ -294,22 +300,9 @@ main {
     --r-inner: calc(var(--r-box) - 1px);
 }
 
-.rows > .joined {
-    flex-wrap: wrap;
-    padding: 0 var(--s4) var(--s4) 46px;
-    border-top: 0;
-}
-
-.joined > * {
-    width: 150px;
-}
 
 .rows h3 a {
     color: inherit;
-}
-
-.detail {
-    display: block;
 }
 
 .site-mark.small-mark {
@@ -370,6 +363,32 @@ main {
 
 .pick {
     cursor: pointer;
+}
+
+/* The At night row: its label, then the hours at the far end. */
+.pick-row > .pick {
+    display: flex;
+    flex: 1;
+    align-self: stretch;
+    align-items: center;
+    gap: var(--s3);
+    min-width: 0;
+}
+
+.time-range {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--s2);
+    color: var(--text-2);
+    font-size: var(--text-detail);
+}
+
+.time-range .field {
+    width: 116px;
+    min-height: var(--pill-height);
+    padding: 0 10px;
+    font-size: var(--text-small);
 }
 
 .pick input {
@@ -455,7 +474,31 @@ main {
     white-space: nowrap;
 }
 
-.choice-middle > .row-details {
+/* A row's text: the name, its details right after it, then anything else on its line. The details are cut short
+   first; whole details stay in full while the name gives way. */
+.row-text {
+    display: flex;
+    flex: 1;
+    align-items: baseline;
+    gap: var(--s3);
+    min-width: 0;
+}
+
+.row-text > .row-name {
+    flex: none;
+    max-width: 100%;
+}
+
+.row-text > .row-details {
+    flex: 0 1 auto;
+    min-width: 0;
+}
+
+.row-text > .row-details.whole {
+    flex: none;
+}
+
+.row-text:has(> .row-details.whole) > .row-name {
     flex: 0 1 auto;
 }
 
@@ -812,16 +855,9 @@ main {
     margin-top: var(--s1);
 }
 
-/* A choice on one line: its name, its details in the room left, and a filled pill. */
+/* A choice on one line: its name and details, and a filled pill. */
 .rows > .choice-row {
     gap: var(--s4);
-}
-
-.choice-middle {
-    display: flex;
-    flex: 1;
-    align-items: center;
-    min-width: 0;
 }
 
 .seg.filled {
@@ -1159,14 +1195,11 @@ main {
         rotate: 90deg;
     }
 
-    .formline,
-    .rows > .stacks,
-    .rows > .choice-row {
+    .formline {
         flex-wrap: wrap;
     }
 
-    .formline > .grow,
-    .rows > .stacks > .grow {
+    .formline > .grow {
         flex-basis: 148px;
     }
 

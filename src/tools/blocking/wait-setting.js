@@ -92,7 +92,7 @@ export function createWaitSetting( { signal, announce } ) {
         },
         returnFocus: () => choice.querySelector( '[aria-pressed="true"]' ).focus()
     } );
-    const row = createChoiceRow( { title: TITLE, details: [ details, pending ], control: choice } );
+    const row = createChoiceRow( { title: TITLE, details, after: [ pending ], control: choice } );
     const element = createSection( {
         title: 'Getting past a block',
         children: [ createRowsBox( { rows: [ row ] } ), problem.element ]

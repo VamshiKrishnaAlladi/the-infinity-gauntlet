@@ -9,8 +9,8 @@ import { getToolList } from '../tools/tool-list.js';
 import { createToolSwitch } from '../tools/tool-switch.js';
 import { createElement, createStone } from '../ui/elements.js';
 import {
-    createEmptyRow, createProblemLine, createRefresher, createRow, createRowsBox, createSection, createSiteMark,
-    createSiteText, createTextBlock, replaceRows
+    createEmptyRow, createProblemLine, createRefresher, createRow, createRowText, createRowsBox, createSection,
+    createSiteMark, replaceRows
 } from '../ui/page-parts.js';
 import { getSiteInitial } from '../utils/page-context.js';
 import { watchStorage } from '../utils/settings-store.js';
@@ -32,7 +32,7 @@ function createAllowedSection( { signal, announce } ) {
         const clock = createClock( allowance, { signal: countdowns.signal, onEnded } );
         return createRow( key, [
             createSiteMark( getSiteInitial( getEntryHostname( entry ) || title ), { isLarge: true } ),
-            createSiteText( title, [ 'Blocked again in ', clock ] ),
+            createRowText( { title, details: [ 'Blocked again in ', clock ], isWhole: true } ),
             createEndButton( title, allowance, { problem, announce, onEnded } )
         ] );
     }
@@ -61,8 +61,8 @@ function createToolsSection( { signal, announce } ) {
         if ( rows.has( tool.id ) ) return rows.get( tool.id );
         const stone = createStone( tool );
         const link = createElement( 'a', { attributes: { href: `#/${tool.id}` }, children: [ tool.name ] } );
-        const text = createTextBlock( link, ' ' );
-        const status = text.querySelector( 'p' );
+        const text = createRowText( { title: link, details: '' } );
+        const status = text.querySelector( '.row-details' );
         const toolSwitch = createToolSwitch( tool, { problem, announce, signal, onPending: isPending => { status.hidden = isPending; } } );
         const row = { element: createRow( tool.id, [ stone, text, toolSwitch.pending, toolSwitch.input ] ), stone, toolSwitch, status };
         rows.set( tool.id, row );

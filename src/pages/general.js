@@ -2,7 +2,7 @@ import { getToolList, isToolListKey, saveToolOrder } from '../tools/tool-list.js
 import { createButton, createIconButton } from '../ui/controls.js';
 import { createStone } from '../ui/elements.js';
 import {
-    createActionRow, createProblemLine, createRow, createRowsBox, createSection, createTextBlock, replaceRows
+    createActionRow, createProblemLine, createRow, createRowText, createRowsBox, createSection, replaceRows
 } from '../ui/page-parts.js';
 import { watchStorage } from '../utils/settings-store.js';
 
@@ -27,7 +27,7 @@ function createOrderSection( announce ) {
             stone.classList.toggle( 'is-off', !isOn );
             return createRow( tool.id, [
                 stone,
-                createTextBlock( tool.name, isOn ? null : 'Off' ),
+                createRowText( { title: tool.name, details: isOn ? null : 'Off' } ),
                 createMoveButton( index, -1 ),
                 createMoveButton( index, 1 )
             ] );

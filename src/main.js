@@ -15,8 +15,8 @@ const PEEK_CLOSE_MS = 250;
 const APP_NAME = 'The Infinity Gauntlet';
 const HOME = 'overview';
 const PLAIN_PAGES = [
-    { id: 'overview', name: 'Overview', icon: 'home', description: 'What your tools are doing right now.', mountPage: overview.mountPage },
-    { id: 'general', name: 'General', icon: 'sliders', description: 'Settings for the whole extension.', mountPage: general.mountPage }
+    { id: 'overview', name: 'Overview', icon: 'home', mountPage: overview.mountPage },
+    { id: 'general', name: 'General', icon: 'sliders', mountPage: general.mountPage }
 ];
 const PAGES = new Map( [ ...PLAIN_PAGES, ...TOOLS ].map( page => [ page.id, page ] ) );
 const menuLinks = new Map();
@@ -145,7 +145,7 @@ function createDescription( page ) {
 }
 
 function createPlainHeader( page ) {
-    return createPageHeader( { mark: createPageMark( page.icon ), title: page.name, description: createDescription( page ) } );
+    return createPageHeader( { mark: createPageMark( page.icon ), title: page.name } );
 }
 
 function createToolHeader( tool ) {

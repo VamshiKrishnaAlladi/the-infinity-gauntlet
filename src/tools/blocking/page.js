@@ -5,8 +5,8 @@ import { askInDialog } from '../../ui/dialog.js';
 import { createPendingChip, formatCountdown } from '../../ui/pending-chip.js';
 import { createElement } from '../../ui/elements.js';
 import {
-    createEmptyRow, createField, createProblemLine, createRefresher, createRow, createRowsBox, createSection,
-    createSiteMark, createSiteText, replaceRows
+    createEmptyRow, createField, createProblemLine, createRefresher, createRow, createRowText, createRowsBox,
+    createSection, createSiteMark, replaceRows
 } from '../../ui/page-parts.js';
 import { getSiteInitial } from '../../utils/page-context.js';
 import { readSettings, watchStorage } from '../../utils/settings-store.js';
@@ -184,7 +184,7 @@ function createBlockedSites( { signal, announce } ) {
             : [ 'Removing in ', count ] );
         return createRow( entry, [
             createSiteMark( getSiteInitial( siteRules.getEntryHostname( entry.trim() ) || title ) ),
-            createSiteText( title ),
+            createRowText( { title } ),
             chip.element
         ] );
     }
@@ -201,7 +201,7 @@ function createBlockedSites( { signal, announce } ) {
         const edit = createElement( 'button', {
             className: 'entry-edit',
             attributes: { type: 'button', 'aria-label': `Edit ${title}`, title: 'Click to edit' },
-            children: [ createSiteText( title, status ) ]
+            children: [ createRowText( { title, details: status, isWhole: true } ) ]
         } );
         edit.addEventListener( 'click', () => {
             startEdit( entry ).catch( error => console.error( 'Main page: Error opening a blocked site:', error ) );

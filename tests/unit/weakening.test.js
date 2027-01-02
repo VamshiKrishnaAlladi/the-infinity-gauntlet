@@ -138,7 +138,7 @@ describe( 'Weakening a block on the main page', () => {
             expect( getBar() ).toBe( 'Blocking turns off in 1:00Keep as it is' );
             expect( document.querySelector( '.pending-chip:not([hidden]) b' ).textContent ).toBe( 'Blocking' );
             expect( named( 'Keep Blocking on' ).className ).toBe( 'chip-keep' );
-            expect( named( 'Keep Blocking on' ).closest( 'header, li' ).querySelector( '.grow > p' ).hidden ).toBe( true );
+            expect( named( 'Keep Blocking on' ).closest( 'header, li' ).querySelector( '.row-details, .grow > p' ).hidden ).toBe( true );
             expect( named( 'Blocking' ).checked ).toBe( true );
             await pass( 59 );
             expect( isOn() ).toBeUndefined();
@@ -154,7 +154,7 @@ describe( 'Weakening a block on the main page', () => {
             await press( named( 'Blocking' ) );
             await press( named( 'Keep Blocking on' ) );
             expect( getBar() ).toBeUndefined();
-            expect( named( 'Blocking' ).closest( 'header, li' ).querySelector( '.grow > p' ).hidden ).toBe( false );
+            expect( named( 'Blocking' ).closest( 'header, li' ).querySelector( '.row-details, .grow > p' ).hidden ).toBe( false );
             expect( document.activeElement ).toBe( named( 'Blocking' ) );
             await pass( 60 );
             expect( isOn() ).toBeUndefined();
@@ -201,7 +201,7 @@ describe( 'Weakening a block on the main page', () => {
             expect( getChosen() ).toBe( 'Standard' );
             expect( [ ...document.querySelectorAll( '.pending-choice' ) ].map( button => button.textContent ) ).toEqual( [ 'Short' ] );
             expect( document.querySelector( '.row-details' ).hidden ).toBe( true );
-            expect( named( 'Keep the wait as it is' ).closest( '.choice-middle' ) ).not.toBeNull();
+            expect( named( 'Keep the wait as it is' ).closest( '.row-text' ) ).not.toBeNull();
             await pass( 59 );
             expect( getSaved() ).toBeUndefined();
             await pass( 1 );

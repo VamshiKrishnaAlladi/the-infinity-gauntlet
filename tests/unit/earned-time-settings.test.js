@@ -404,8 +404,17 @@ describe( 'Earned time settings', () => {
         expect( document.activeElement ).toBe( document.getElementById( 'group-name' ) );
 
         await fillGroup( { name: 'Books', earn: 'read.example', spend: 'reddit.com' } );
-        expect( groupForm().closest( 'li' ) ).toBe( named( 'Earning groups' ).children[ 1 ] );
+        expect( savedGroups().map( group => group.name ) ).toEqual( [ 'Fun', 'Books' ] );
+        expect( groupForm().closest( 'li' ) ).toBe( cards[ 0 ] );
+        expect( named( 'Earning groups' ).children[ 0 ] ).toBe( cards[ 0 ] );
         expect( groupRow( 'Books' ).getAttribute( 'aria-expanded' ) ).toBe( 'true' );
+        extension.write( extension.state.local, 'local', { earnedTime: {} } );
+        await settle();
+        expect( named( 'Earning groups' ).children[ 0 ] ).toBe( cards[ 0 ] );
+
+        await click( groupRow( 'Books' ) );
+        expect( [ ...named( 'Earning groups' ).children ].map( row => row.dataset.key ) ).toEqual( [ 'fun', savedGroups()[ 1 ].id ] );
+        expect( document.activeElement ).toBe( groupRow( 'Books' ) );
     } );
 
     it( 'should keep the open card, its fields and the focus while the list is drawn again', async () => {

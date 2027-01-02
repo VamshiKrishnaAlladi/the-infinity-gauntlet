@@ -691,6 +691,8 @@ export function createEarnedTimeSection( { signal, announce } ) {
     let focusAfterLoad = null;
     // The open group's card. It is kept, not drawn again, so typing in the editor is never interrupted.
     let openRow = null;
+    // A group added from the card at the top stays there until its card closes, so saving doesn't move it.
+    let pinnedId = null;
 
     function getPendingIds() {
         return getSlowChangeIds().filter( id => id.startsWith( EDIT_PREFIX ) || id.startsWith( DELETE_PREFIX ) );
@@ -900,7 +902,10 @@ export function createEarnedTimeSection( { signal, announce } ) {
     }
 
     function placeEditor( id ) {
-        const row = [ ...list.children ].find( ( { dataset } ) => dataset.key === id ) || createDraftCard( id );
+        const listed = [ ...list.children ].find( ( { dataset } ) => dataset.key === id );
+        const row = listed || createDraftCard( id );
+        if ( !listed ) pinnedId = id;
+        else if ( id !== pinnedId ) pinnedId = null;
         if ( openRow && openRow !== row ) {
             openRow.classList.remove( 'open' );
             if ( !isListed( openRow.dataset.key ) ) openRow.remove();
@@ -1013,6 +1018,8 @@ export function createEarnedTimeSection( { signal, announce } ) {
         }
         const rows = [ ...groups.map( createGroupRow ), ...findWaitingNewGroups().map( createNewGroupRow ) ];
         if ( openRow && !rows.includes( openRow ) ) rows.unshift( createDraftCard( openRow.dataset.key ) );
+        const pinned = rows.findIndex( row => row.dataset.key === pinnedId );
+        if ( pinned > 0 ) rows.unshift( ...rows.splice( pinned, 1 ) );
         replaceRows( list, rows.length > 0 ? rows : [ createEmptyRow(
             'No groups yet.'
         ) ] );
@@ -1056,9 +1063,11 @@ export function createEarnedTimeSection( { signal, announce } ) {
             editor.element.remove();
             openRow?.classList.remove( 'open' );
             openRow = null;
+            const wasPinned = pinnedId === id;
+            pinnedId = null;
             refreshExpanded();
             const row = isListed( id ) ? [ ...list.children ].find( ( { dataset } ) => dataset.key === id ) : null;
-            if ( !row ) refresh();
+            if ( !row || wasPinned ) refresh();
             if ( hadFocus ) ( row?.querySelector( '.row-open' ) || newGroup ).focus();
         },
         getWaitSeconds: id => getSlowChange( `${EDIT_PREFIX}${id}` )?.remaining

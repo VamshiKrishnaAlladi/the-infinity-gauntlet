@@ -12,14 +12,14 @@ const CONTENT_SCRIPTS = [ 'src/utils/tool-state.js', 'src/dark-mode.js', 'src/da
 
 export function describeSitePreference( settings, preference, date = new Date() ) {
     if ( preference === 'on' ) return 'Always dark here';
-    if ( preference === 'off' ) return 'Never dark here';
+    if ( preference === 'off' ) return 'Always light here';
 
     const schedule = getSchedule( settings );
-    if ( !schedule ) return 'Dark mode is off';
-    if ( schedule.isAlways ) return 'Dark on every site';
+    if ( !schedule ) return 'Default \u00b7 light';
+    if ( schedule.isAlways ) return 'Default \u00b7 dark';
     return darkMode.shouldUseAutomaticDarkMode( settings, date )
-        ? `Dark until ${schedule.end}`
-        : `Dark from ${schedule.start}`;
+        ? `Default \u00b7 dark until ${schedule.end}`
+        : `Default \u00b7 dark from ${schedule.start}`;
 }
 
 // A tab opened before the extension was installed or reloaded has no working dark mode script. Once

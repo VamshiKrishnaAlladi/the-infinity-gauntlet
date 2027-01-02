@@ -148,6 +148,13 @@ describe( 'Shared settings parts', () => {
         expect( found ).toEqual( [] );
     } );
 
+    // The Appearance Default reads Light, Dark or Scheduled, and a site's own choice Default, Light or Dark.
+    it( 'should call the dark mode schedule Scheduled and a site\u2019s own choice an override everywhere', () => {
+        const sources = [ ...listFiles( 'tools' ), ...listFiles( 'pages' ), 'popup.js', 'main.js' ].filter( file => file.endsWith( '.js' ) );
+        const found = sources.filter( file => /At night|at night|Only when (I|you) turn|set differently|'Auto'|Never dark/.test( read( file ) ) );
+        expect( found ).toEqual( [] );
+    } );
+
     it( 'should take every colour from a token', () => {
         for ( const file of [ 'main.css', 'ui/components.css' ] ) {
             const css = read( file ).replace( /url\("data:[^"]*"\)/g, '' );
@@ -173,6 +180,14 @@ describe( 'Shared settings parts', () => {
         expect( rule( '.row-details' ) ).toMatch( /white-space: nowrap;/ );
         expect( css.match( /\.rows > [^{]*\{[^}]*flex-wrap: wrap/g ) ).toBeNull();
         expect( css ).not.toMatch( /\.rows[^{]*\{[^}]*flex-direction: column/ );
+    } );
+
+    it( 'should let only a schedule\u2019s hours take a second line, and only in a narrow window', () => {
+        const css = read( 'main.css' );
+        const narrowStart = css.indexOf( '@media (max-width: 760px)' );
+        const twoLineRows = [ ...css.matchAll( /\n\s*(\.rows > [^{]*)\{[^}]*display: grid;/g ) ]
+            .map( match => [ match[ 1 ].trim(), match.index > narrowStart ] );
+        expect( twoLineRows ).toEqual( [ [ '.rows > .choice-row:has(> .time-range:not([hidden]))', true ] ] );
     } );
 
     // jsdom can't measure, so this pins what makes every page's name and content start at the same height: a header

@@ -160,7 +160,7 @@ A Blocked Entry is a hard block, opened only through a Wait. A Spend Site is blo
 
 ### Main Page
 
-`src/main.html`, one page for every setting, also used as Chrome's Options page. Its address names the page inside it, such as `#/blocking`. An address without one opens the page used last on this device, kept in Chrome local storage under `lastPage`, or Overview. Every page, the Screenshot Library too, sits in one centred column of the same width (`--page-width`), so moving between pages never shifts the layout. Every page is built from the same parts in `src/ui/page-parts.js` and `src/ui/controls.js`, with sizes and colours from `src/ui/tokens.css`: a header with a mark, the page's name and a line about it (`createPageHeader`), sections whose action sits on the line of their name so it never pushes the first row down (`createSection`), and rows in one kind of box (`createRowsBox`), so the first heading and the first row are at the same place on every page; `tests/unit/settings-layout.test.js` keeps pages on these parts. A setting that picks one of a few options is one line: its name, details for the option in force, and a filled pill. The sidebar can collapse to icons only; that choice is kept in Chrome local storage under `isSidebarCollapsed`. A collapsed sidebar opens over the page while the pointer rests on it, without moving the page. Across the extension, every remove or delete action shows the trash icon, and × only closes something, such as an open group.
+`src/main.html`, one page for every setting, also used as Chrome's Options page. Its address names the page inside it, such as `#/blocking`. An address without one opens the page used last on this device, kept in Chrome local storage under `lastPage`, or Overview. Every page, the Screenshot Library too, sits in one centred column of the same width (`--page-width`), so moving between pages never shifts the layout. Every page is built from the same parts in `src/ui/page-parts.js` and `src/ui/controls.js`, with sizes and colours from `src/ui/tokens.css`: a header with a mark and the page's name, the same height on every page (`createPageHeader`), sections whose action sits on the line of their name so it never pushes the first row down (`createSection`), and rows in one kind of box (`createRowsBox`), so the first heading and the first row are at the same place on every page; `tests/unit/settings-layout.test.js` keeps pages on these parts. A setting that picks one of a few options is one line: its name, details for the option in force, and a filled pill. The sidebar can collapse to icons only; that choice is kept in Chrome local storage under `isSidebarCollapsed`. A collapsed sidebar opens over the page while the pointer rests on it, without moving the page. Across the extension, every remove or delete action shows the trash icon, and × only closes something, such as an open group.
 
 ### Tool
 
@@ -170,9 +170,13 @@ One feature area with a row in the popup and a page on the Main Page: Blocking, 
 
 A tool with `toolEnabled:<id>` set to false in Chrome sync storage. It leaves the popup and stops working on websites right away, and its saved data stays. A missing value means on.
 
-### Site Dark Mode Choice
+### Dark Mode Default
 
-Auto, On, or Off for one hostname, set from the popup or the Appearance page. On and Off are stored in Chrome sync storage under `darkModeSite:<hostname>` and win over the all-sites settings. Auto stores nothing.
+What every site without an override gets: Light, Dark, or Scheduled (dark between two times, any hours). It is stored as two switches in Chrome sync storage: `alwaysDarkMode` for Dark and `darkModeScheduleEnabled` with `darkModeStartTime` and `darkModeEndTime` for Scheduled; both off is Light. A schedule that starts when it ends can't be entered, and one saved by an older version becomes Dark when the service worker starts. The Appearance switch in the page header turns dark mode off everywhere, overrides too.
+
+### Dark Mode Override
+
+Light or Dark for one hostname, fixed whatever the Default is. Set from the Appearance page or from the popup, whose choice is Default, Light or Dark: Default removes the override. Stored in Chrome sync storage under `darkModeSite:<hostname>` as `off` for Light and `on` for Dark; a site that follows the Default stores nothing.
 
 ### Hiding Shorts
 

@@ -373,20 +373,7 @@ main {
     background: var(--accent-soft);
 }
 
-.pick {
-    cursor: pointer;
-}
-
-/* The At night row: its label, then the hours at the far end. */
-.pick-row > .pick {
-    display: flex;
-    flex: 1;
-    align-self: stretch;
-    align-items: center;
-    gap: var(--s3);
-    min-width: 0;
-}
-
+/* A schedule's hours, at the end of its row just before the pill. */
 .time-range {
     display: flex;
     flex: none;
@@ -401,23 +388,6 @@ main {
     min-height: var(--pill-height);
     padding: 0 10px;
     font-size: var(--text-small);
-}
-
-.pick input {
-    appearance: none;
-    flex: none;
-    width: 18px;
-    height: 18px;
-    margin: 0;
-    border: 1.5px solid var(--control-line);
-    border-radius: 50%;
-    background: var(--sunken);
-    cursor: pointer;
-}
-
-.pick input:checked {
-    border-color: var(--on);
-    background: radial-gradient(circle, var(--on) 4.5px, var(--sunken) 5px);
 }
 
 .seg {
@@ -1216,6 +1186,19 @@ main {
 
     .formline > .grow {
         flex-basis: 148px;
+    }
+
+    /* The one row allowed a second line: a schedule's hours don't fit beside its name and pill in a narrow window. */
+    .rows > .choice-row:has(> .time-range:not([hidden])) {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        row-gap: var(--s3);
+        padding-block: var(--s3);
+    }
+
+    .choice-row > .time-range {
+        grid-row: 2;
+        grid-column: 1 / -1;
     }
 
     .finder p {

@@ -12,11 +12,28 @@ export const DEFAULT_SETTINGS = {
     [ darkMode.DARK_MODE_START_TIME_KEY ]: darkMode.DEFAULT_DARK_MODE_START_TIME,
     [ darkMode.DARK_MODE_END_TIME_KEY ]: darkMode.DEFAULT_DARK_MODE_END_TIME
 };
-export const PREFERENCE_OPTIONS = [
-    { value: 'auto', label: 'Auto' },
-    { value: 'on', label: 'On' },
-    { value: 'off', label: 'Off' }
+// What every site without an override gets.
+export const DEFAULT_CHOICES = [
+    { value: 'light', label: 'Light' },
+    { value: 'dark', label: 'Dark' },
+    { value: 'scheduled', label: 'Scheduled' }
 ];
+// A site's own choice. 'auto' follows the Default and is never stored; 'on' and 'off' are the saved values.
+export const PREFERENCE_OPTIONS = [
+    { value: 'auto', label: 'Default' },
+    { value: 'off', label: 'Light' },
+    { value: 'on', label: 'Dark' }
+];
+export const OVERRIDE_OPTIONS = PREFERENCE_OPTIONS.filter( ( { value } ) => value !== 'auto' );
+
+export function getDefaultChoice( settings ) {
+    if ( settings[ darkMode.ALWAYS_DARK_MODE_KEY ] === true ) return 'dark';
+    return settings[ darkMode.DARK_MODE_SCHEDULE_KEY ] === true ? 'scheduled' : 'light';
+}
+
+export function getDefaultChanges( choice ) {
+    return { [ darkMode.ALWAYS_DARK_MODE_KEY ]: choice === 'dark', [ darkMode.DARK_MODE_SCHEDULE_KEY ]: choice === 'scheduled' };
+}
 
 export function getScheduleTimes( settings ) {
     return {
@@ -35,8 +52,8 @@ export function getSchedule( settings ) {
 
 export function describeAllSites( settings ) {
     const schedule = getSchedule( settings );
-    if ( !schedule ) return 'Only when you turn it on';
-    return schedule.isAlways ? 'Dark on every site' : `Dark from ${schedule.start} to ${schedule.end}`;
+    if ( !schedule ) return 'Light';
+    return schedule.isAlways ? 'Dark' : `Scheduled ${schedule.start} to ${schedule.end}`;
 }
 
 export function savePreference( key, preference ) {
@@ -47,7 +64,7 @@ export function isAppearanceKey( key ) {
     return key in DEFAULT_SETTINGS || key.startsWith( SITE_PREFIX );
 }
 
-// Every site set to On or Off, as pairs of its storage key and its choice.
+// Every override, as pairs of its storage key and its choice.
 export async function readSitePreferences() {
     return Object.entries( await readSettingsWithPrefix( SITE_PREFIX ) )
         .map( ( [ key, value ] ) => [ key, darkMode.normalizeSitePreference( value ) ] )
@@ -56,6 +73,6 @@ export async function readSitePreferences() {
 
 export async function describeStatus() {
     const [ settings, sites ] = await Promise.all( [ readSettings( DEFAULT_SETTINGS ), readSitePreferences() ] );
-    const count = sites.length === 0 ? '' : `, ${sites.length} site${sites.length === 1 ? '' : 's'} set differently`;
+    const count = sites.length === 0 ? '' : ` \u00b7 ${sites.length} override${sites.length === 1 ? '' : 's'}`;
     return `${describeAllSites( settings )}${count}`;
 }

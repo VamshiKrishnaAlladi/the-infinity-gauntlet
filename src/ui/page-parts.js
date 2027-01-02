@@ -28,8 +28,8 @@ export function createSection( { title, description, action, children } ) {
 }
 
 // The box every list and group of settings sits in.
-export function createRowsBox( { tag = 'div', label, role, rows = [] } = {} ) {
-    const attributes = { ...( role && { role } ), ...( label && { 'aria-label': label } ) };
+export function createRowsBox( { tag = 'div', label, rows = [] } = {} ) {
+    const attributes = label ? { 'aria-label': label } : {};
     return createElement( tag, { className: 'box rows', attributes, children: rows } );
 }
 
@@ -63,11 +63,12 @@ export function createRowText( { title, details, isWhole = false, after = [], ta
     return createElement( 'div', { className: 'row-text', children: [ ...parts, ...after ] } );
 }
 
-// One line: a setting's name, its details beside it, and its choice as a filled pill on the right.
+// One line: a setting's name, its details beside it, and its choice as a filled pill on the right. Anything the
+// choice needs, such as the hours of a schedule, comes before the pill at the far end.
 export function createChoiceRow( { title, details, after, control } ) {
     return createElement( 'div', {
         className: 'choice-row',
-        children: [ createRowText( { title, details, after } ), control ]
+        children: [ createRowText( { title, details, after } ), ...[ control ].flat() ]
     } );
 }
 
@@ -93,9 +94,9 @@ export function createSwitch( { label, checked, onChange } ) {
     return input;
 }
 
-export function createSettingRow( { lead, title, description, control, className } ) {
+export function createSettingRow( { lead, title, description, control } ) {
     const text = createRowText( { title, details: description, tag: 'span' } );
-    return createElement( 'label', { className, children: [ ...( lead ? [ lead ] : [] ), text, ...( control ? [ control ] : [] ) ] } );
+    return createElement( 'label', { children: [ ...( lead ? [ lead ] : [] ), text, ...( control ? [ control ] : [] ) ] } );
 }
 
 // A row whose text sits beside a button, so it can't be a label: pressing the text would press the button.

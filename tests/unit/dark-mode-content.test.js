@@ -79,6 +79,16 @@ describe( 'Automatic Dark Mode', () => {
         ) ).toBe( false );
     } );
 
+    it.each( [
+        [ { darkModeScheduleEnabled: true, darkModeStartTime: '09:00', darkModeEndTime: '09:00' }, { alwaysDarkMode: true, darkModeScheduleEnabled: false } ],
+        [ { darkModeScheduleEnabled: true }, null ],
+        [ { darkModeScheduleEnabled: true, darkModeStartTime: '09:00', darkModeEndTime: '18:00' }, null ],
+        [ { alwaysDarkMode: true, darkModeScheduleEnabled: true, darkModeStartTime: '09:00', darkModeEndTime: '09:00' }, null ],
+        [ { darkModeStartTime: '09:00', darkModeEndTime: '09:00' }, null ]
+    ] )( 'should turn a schedule that ends when it starts into Dark, and leave %j otherwise', ( settings, changes ) => {
+        expect( globalThis.InfinityGauntletDarkMode.getScheduleConversion( settings ) ).toEqual( changes );
+    } );
+
     it( 'should calculate the next schedule boundary', () => {
         const now = new Date( 2026, 6, 24, 18, 30 );
         const delay = globalThis.InfinityGauntletDarkMode.getNextScheduleBoundaryDelay( {

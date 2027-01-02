@@ -97,7 +97,7 @@ describe( 'Popup', () => {
             expect( document.querySelector( 'h1' ).textContent ).toBe( 'en.wikipedia.org' );
             expect( document.querySelector( 'header p' ).textContent ).toBe( 'Gauntlet (glove)' );
             expect( getRowNames() ).toEqual( [ 'Blocking', 'Appearance', 'Screenshots' ] );
-            expect( getRowNames().map( getStatus ) ).toEqual( [ 'Not blocked', 'Dark from 7 PM', 'No screenshots yet' ] );
+            expect( getRowNames().map( getStatus ) ).toEqual( [ 'Not blocked', 'Default \u00b7 dark from 7 PM', 'No screenshots yet' ] );
         } );
 
         it( 'should show every tool with an Open link on a browser page', async () => {
@@ -105,7 +105,7 @@ describe( 'Popup', () => {
 
             expect( document.querySelector( 'h1' ).textContent ).toBe( 'Browser page' );
             expect( getRowNames().map( getStatus ) ).toEqual( [
-                '1 site, 1 page blocked', 'Dark from 7 PM to 7 AM', 'No screenshots yet', 'No Shorts on Home'
+                '1 site, 1 page blocked', 'Scheduled 7 PM to 7 AM', 'No screenshots yet', 'No Shorts on Home'
             ] );
             expect( [ ...document.querySelectorAll( '.ctl a' ) ].map( link => link.getAttribute( 'href' ) ) ).toEqual( [
                 'chrome-extension://test/src/main.html#/blocking',
@@ -129,7 +129,7 @@ describe( 'Popup', () => {
             await openPopup( ARTICLE );
 
             expect( getRow( 'Blocking' ).querySelector( '[role="alert"]' ).title ).toBe( 'Worker is gone' );
-            expect( getStatus( 'Appearance' ) ).toBe( 'Dark from 7 PM' );
+            expect( getStatus( 'Appearance' ) ).toBe( 'Default \u00b7 dark from 7 PM' );
 
             answers.getBlockingStatus = FREE;
             await click( getButton( 'Blocking', 'Try again' ) );
@@ -352,26 +352,29 @@ describe( 'Popup', () => {
     describe( 'Appearance', () => {
         const getPressed = () => getRow( 'Appearance' ).querySelector( '[aria-pressed="true"]' ).textContent;
 
-        it( 'should remember On and Off for the site, and forget it on Auto', async () => {
+        it( 'should show Default, Light and Dark, save Light and Dark as overrides, and drop it on Default', async () => {
             await openPopup( REDDIT );
-            expect( getPressed() ).toBe( 'Auto' );
+            expect( [ ...getRow( 'Appearance' ).querySelectorAll( 'button' ) ].map( button => button.textContent ) ).toEqual( [ 'Default', 'Light', 'Dark' ] );
+            expect( getRow( 'Appearance' ).querySelector( '[role="group"]' ).getAttribute( 'aria-label' ) ).toBe( 'Dark mode on this site' );
+            expect( getPressed() ).toBe( 'Default' );
 
-            await click( getButton( 'Appearance', 'On' ) );
+            await click( getButton( 'Appearance', 'Dark' ) );
             expect( synced[ 'darkModeSite:reddit.com' ] ).toBe( 'on' );
-            expect( [ getPressed(), getStatus( 'Appearance' ) ] ).toEqual( [ 'On', 'Always dark here' ] );
+            expect( [ getPressed(), getStatus( 'Appearance' ) ] ).toEqual( [ 'Dark', 'Always dark here' ] );
 
-            await click( getButton( 'Appearance', 'Off' ) );
+            await click( getButton( 'Appearance', 'Light' ) );
             expect( synced[ 'darkModeSite:reddit.com' ] ).toBe( 'off' );
+            expect( [ getPressed(), getStatus( 'Appearance' ) ] ).toEqual( [ 'Light', 'Always light here' ] );
 
-            await click( getButton( 'Appearance', 'Auto' ) );
+            await click( getButton( 'Appearance', 'Default' ) );
             expect( synced ).not.toHaveProperty( 'darkModeSite:reddit.com' );
-            expect( getStatus( 'Appearance' ) ).toBe( 'Dark from 7 PM' );
+            expect( getStatus( 'Appearance' ) ).toBe( 'Default \u00b7 dark from 7 PM' );
         } );
 
         it( 'should add the script to a tab that was open before the extension loaded', async () => {
             chrome.scripting.executeScript.mockResolvedValue( [ { result: false } ] );
             await openPopup( REDDIT );
-            await click( getButton( 'Appearance', 'On' ) );
+            await click( getButton( 'Appearance', 'Dark' ) );
             expect( chrome.scripting.executeScript ).toHaveBeenLastCalledWith( expect.objectContaining( {
                 target: { tabId: 7 },
                 files: [ 'src/utils/tool-state.js', 'src/dark-mode.js', 'src/dark-mode-content.js' ]
@@ -380,7 +383,7 @@ describe( 'Popup', () => {
 
         it( 'should not touch the blocked page itself', async () => {
             await openPopup( BLOCKED_REDDIT );
-            await click( getButton( 'Appearance', 'On' ) );
+            await click( getButton( 'Appearance', 'Dark' ) );
             expect( synced[ 'darkModeSite:reddit.com' ] ).toBe( 'on' );
             expect( chrome.scripting.executeScript ).not.toHaveBeenCalled();
         } );
@@ -388,8 +391,8 @@ describe( 'Popup', () => {
         it( 'should keep the old choice selected when saving fails', async () => {
             await openPopup( REDDIT );
             chrome.storage.sync.set.mockRejectedValue( new Error( 'Quota reached' ) );
-            await click( getButton( 'Appearance', 'On' ) );
-            expect( getPressed() ).toBe( 'Auto' );
+            await click( getButton( 'Appearance', 'Dark' ) );
+            expect( getPressed() ).toBe( 'Default' );
             expect( getRow( 'Appearance' ).querySelector( '[role="alert"]' ).title ).toBe( 'Quota reached' );
         } );
     } );

@@ -218,6 +218,14 @@ html[${DARK_MODE_ATTRIBUTE}="enabled"] canvas {
         return preference === 'auto' ? shouldUseAutomaticDarkMode( settings, date ) : preference === 'on';
     }
 
+    // A schedule that starts when it ends is dark all day, so it is saved as Dark instead. Null when nothing changes.
+    function getScheduleConversion( settings ) {
+        if ( settings?.[ ALWAYS_DARK_MODE_KEY ] === true || settings?.[ DARK_MODE_SCHEDULE_KEY ] !== true ) return null;
+        const start = timeToMinutes( settings[ DARK_MODE_START_TIME_KEY ], DEFAULT_DARK_MODE_START_TIME );
+        const end = timeToMinutes( settings[ DARK_MODE_END_TIME_KEY ], DEFAULT_DARK_MODE_END_TIME );
+        return start === end ? { [ ALWAYS_DARK_MODE_KEY ]: true, [ DARK_MODE_SCHEDULE_KEY ]: false } : null;
+    }
+
     function getNextScheduleBoundaryDelay( settings, date = new Date() ) {
         if ( settings?.[ ALWAYS_DARK_MODE_KEY ] === true ||
             settings?.[ DARK_MODE_SCHEDULE_KEY ] !== true ) {
@@ -276,6 +284,7 @@ html[${DARK_MODE_ATTRIBUTE}="enabled"] canvas {
         getSitePreferenceKey,
         normalizeSitePreference,
         shouldUseDarkMode,
+        getScheduleConversion,
         getNextScheduleBoundaryDelay
     };
 } );

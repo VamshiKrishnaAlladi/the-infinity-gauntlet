@@ -106,6 +106,17 @@ if ( !blockWaits && typeof require !== 'undefined' ) {
     blockWaits = require( './utils/block-waits' );
 }
 
+let darkMode = typeof globalThis !== 'undefined' ? globalThis.InfinityGauntletDarkMode : undefined;
+
+if ( !darkMode && typeof importScripts === 'function' ) {
+    importScripts( 'dark-mode.js' );
+    darkMode = globalThis.InfinityGauntletDarkMode;
+}
+
+if ( !darkMode && typeof require !== 'undefined' ) {
+    darkMode = require( './dark-mode' );
+}
+
 let earnedTime = typeof globalThis !== 'undefined' ? globalThis.InfinityGauntletEarnedTime : undefined;
 
 if ( !earnedTime && typeof importScripts === 'function' ) {
@@ -1729,10 +1740,22 @@ chrome.commands.onCommand.addListener( async command => {
 // Starts the worker with the browser, so `initialize` runs before anything else needs it.
 chrome.runtime.onStartup.addListener( () => { } );
 
+// Older versions let a schedule start when it ends, which is dark all day. It becomes the Default Dark once.
+async function convertDarkModeSchedule() {
+    try {
+        const settings = await chrome.storage.sync.get( darkMode.AUTOMATIC_DARK_MODE_KEYS );
+        const changes = darkMode.getScheduleConversion( settings );
+        if ( changes ) await chrome.storage.sync.set( changes );
+    } catch ( error ) {
+        console.error( 'Service Worker: Error converting an all-day dark mode schedule:', error );
+    }
+}
+
 async function initialize() {
     await bypassesReady;
     await resumeBypasses();
     await getBlockedUrls();
+    await convertDarkModeSchedule();
 }
 
 const bypassesReady = loadBypasses();
@@ -1751,6 +1774,7 @@ if ( typeof module !== 'undefined' && module.exports ) {
         handleNavigation,
         handleNavigationStart,
         initialize,
+        convertDarkModeSchedule,
         endLostCapture,
         watchCaptureFromPage,
         addBypass,

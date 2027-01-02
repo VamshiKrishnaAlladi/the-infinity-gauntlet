@@ -139,7 +139,7 @@ describe( 'Main page', () => {
         it.each( [
             [ 'overview', [ 'Allowed right now', 'Tools', 'Recent screenshots' ] ],
             [ 'blocking', [ 'Blocked sites', 'Earning groups', 'Getting past a block' ] ],
-            [ 'appearance', [ 'Dark mode', 'Sites set differently' ] ],
+            [ 'appearance', [ 'All sites', 'Overrides' ] ],
             [ 'screenshots/options', [ 'New screenshots', 'Exported files' ] ],
             [ 'youtube', [ 'Mini player', 'YouTube Shorts' ] ],
             [ 'general', [ 'Popup', 'Keyboard shortcuts' ] ]
@@ -308,7 +308,7 @@ describe( 'Main page', () => {
             } );
             expect( rowsOf( 'Tools' ).map( row => row.querySelector( '.row-details' ).textContent ) ).toEqual( [
                 '2 sites and 1 page blocked',
-                'Dark from 7 PM to 7 AM, 1 site set differently',
+                'Scheduled 7 PM to 7 AM \u00b7 1 override',
                 '1 saved, less than 1 MB on this computer',
                 'Off'
             ] );
@@ -512,30 +512,46 @@ describe( 'Main page', () => {
     } );
 
     describe( 'Appearance', () => {
-        const chosen = () => document.querySelector( 'input[type="radio"]:checked' ).value;
-        const mode = value => document.querySelector( `input[value="${value}"]` );
+        const pillOf = name => [ ...named( name ).querySelectorAll( 'button' ) ];
+        const pressed = name => named( name ).querySelector( '[aria-pressed="true"]' ).textContent;
+        const press = ( name, label ) => click( pillOf( name ).find( button => button.textContent === label ) );
         const areTimesShown = () => !document.querySelector( '.time-range' ).hidden;
+        const overrides = () => rowsOf( 'Overrides' ).map( row => row.querySelector( 'h3' )?.textContent ?? row.textContent );
 
         it.each( [
-            [ {}, 'manual' ],
-            [ { alwaysDarkMode: true, darkModeScheduleEnabled: true }, 'always' ],
-            [ { darkModeScheduleEnabled: true }, 'night' ]
-        ] )( 'should read the saved switches %j as "%s"', async ( synced, value ) => {
+            [ {}, 'Light' ],
+            [ { alwaysDarkMode: true, darkModeScheduleEnabled: true }, 'Dark' ],
+            [ { darkModeScheduleEnabled: true }, 'Scheduled' ]
+        ] )( 'should read the saved switches %j as the Default "%s"', async ( synced, label ) => {
             await openMainPage( { hash: '#/appearance', synced } );
-            expect( chosen() ).toBe( value );
-            expect( areTimesShown() ).toBe( value === 'night' );
+            expect( pillOf( 'Default for all sites' ).map( button => button.textContent ) ).toEqual( [ 'Light', 'Dark', 'Scheduled' ] );
+            expect( pressed( 'Default for all sites' ) ).toBe( label );
+            expect( areTimesShown() ).toBe( label === 'Scheduled' );
         } );
 
-        it( 'should save a choice at once and keep the hours', async () => {
+        it( 'should show the hours on the Default row itself, before its pill', async () => {
+            await openMainPage( { hash: '#/appearance', synced: { darkModeScheduleEnabled: true, darkModeStartTime: '09:00', darkModeEndTime: '18:00' } } );
+            const row = document.querySelector( '.choice-row' );
+            expect( [ ...row.children ].map( part => part.className ) ).toEqual( [ 'row-text', 'time-range', 'seg filled' ] );
+            expect( row.querySelector( '.row-name' ).textContent ).toBe( 'Default' );
+            expect( [ 'dark-mode-start', 'dark-mode-end' ].map( id => document.getElementById( id ).value ) ).toEqual( [ '09:00', '18:00' ] );
+        } );
+
+        it( 'should save a choice at once, keep the hours and keep the focus on the pill', async () => {
             await openMainPage( { hash: '#/appearance', synced: { alwaysDarkMode: true, darkModeStartTime: '20:30' } } );
-            await change( mode( 'night' ) );
+            await press( 'Default for all sites', 'Scheduled' );
             expect( extension.state.synced ).toMatchObject( {
                 alwaysDarkMode: false, darkModeScheduleEnabled: true, darkModeStartTime: '20:30'
             } );
-            expect( document.getElementById( 'dark-mode-start' ).value ).toBe( '20:30' );
+            expect( document.activeElement.textContent ).toBe( 'Scheduled' );
+            expect( areTimesShown() ).toBe( true );
 
             await change( document.getElementById( 'dark-mode-end' ), '06:15' );
             expect( extension.state.synced.darkModeEndTime ).toBe( '06:15' );
+
+            await press( 'Default for all sites', 'Light' );
+            expect( extension.state.synced ).toMatchObject( { alwaysDarkMode: false, darkModeScheduleEnabled: false, darkModeEndTime: '06:15' } );
+            expect( areTimesShown() ).toBe( false );
         } );
 
         it( 'should put back an empty time instead of saving it', async () => {
@@ -545,33 +561,102 @@ describe( 'Main page', () => {
             expect( chrome.storage.sync.set ).not.toHaveBeenCalled();
         } );
 
+        it( 'should refuse a schedule that ends when it starts', async () => {
+            await openMainPage( { hash: '#/appearance', synced: { darkModeScheduleEnabled: true } } );
+            await change( document.getElementById( 'dark-mode-end' ), '19:00' );
+            expect( document.getElementById( 'dark-mode-end' ).value ).toBe( '07:00' );
+            expect( chrome.storage.sync.set ).not.toHaveBeenCalled();
+            expect( problem() ).toContain( 'Pick an end time that differs from the start, or choose Dark.' );
+        } );
+
         it( 'should go back to the saved choice when saving fails', async () => {
             await openMainPage( { hash: '#/appearance' } );
             chrome.storage.sync.set.mockRejectedValue( new Error( 'Quota reached' ) );
-            await change( mode( 'always' ) );
-            expect( chosen() ).toBe( 'manual' );
+            await press( 'Default for all sites', 'Dark' );
+            expect( pressed( 'Default for all sites' ) ).toBe( 'Light' );
             expect( problem() ).toContain( 'Quota reached' );
         } );
 
-        it( 'should change a site, and keep it in the list when set to Auto', async () => {
+        it( 'should follow a Default changed in the popup or on another device', async () => {
+            await openMainPage( { hash: '#/appearance' } );
+            extension.write( extension.state.synced, 'sync', { darkModeScheduleEnabled: true } );
+            await settle();
+            expect( pressed( 'Default for all sites' ) ).toBe( 'Scheduled' );
+            expect( areTimesShown() ).toBe( true );
+        } );
+
+        it( 'should list overrides with Light and Dark, change one, and hand a removed one back to the Default', async () => {
             await openMainPage( {
                 hash: '#/appearance',
                 synced: { 'darkModeSite:github.com': 'off', 'darkModeSite:en.wikipedia.org': 'on', 'darkModeSite:file:': 'on' }
             } );
-            const names = () => rowsOf( 'Sites set differently' ).map( row => row.querySelector( 'h3' ).textContent );
-            expect( names() ).toEqual( [ 'en.wikipedia.org', 'github.com', 'Local files' ] );
+            expect( overrides() ).toEqual( [ 'en.wikipedia.org', 'github.com', 'Local files' ] );
+            expect( pillOf( 'Dark mode on github.com' ).map( button => button.textContent ) ).toEqual( [ 'Light', 'Dark' ] );
+            expect( pressed( 'Dark mode on github.com' ) ).toBe( 'Light' );
 
-            const group = () => named( 'Dark mode on github.com' );
-            await click( [ ...group().children ].find( button => button.textContent === 'Auto' ) );
+            await press( 'Dark mode on github.com', 'Dark' );
+            expect( extension.state.synced[ 'darkModeSite:github.com' ] ).toBe( 'on' );
+            expect( document.activeElement.textContent ).toBe( 'Dark' );
+
+            await click( named( 'Remove github.com' ) );
             expect( extension.state.synced ).not.toHaveProperty( 'darkModeSite:github.com' );
-            expect( names() ).toHaveLength( 3 );
-            expect( group().querySelector( '[aria-pressed="true"]' ).textContent ).toBe( 'Auto' );
-            expect( document.activeElement.textContent ).toBe( 'Auto' );
+            expect( overrides() ).toEqual( [ 'en.wikipedia.org', 'Local files' ] );
+            expect( document.activeElement ).toBe( named( 'Add override' ) );
         } );
 
-        it( 'should say when no site is set differently', async () => {
+        it( 'should keep an override whatever the Default is', async () => {
+            await openMainPage( { hash: '#/appearance', synced: { 'darkModeSite:github.com': 'off' } } );
+            await press( 'Default for all sites', 'Dark' );
+            await press( 'Default for all sites', 'Scheduled' );
+            expect( extension.state.synced[ 'darkModeSite:github.com' ] ).toBe( 'off' );
+            expect( pressed( 'Dark mode on github.com' ) ).toBe( 'Light' );
+        } );
+
+        it( 'should show one muted row when there are no overrides', async () => {
             await openMainPage( { hash: '#/appearance' } );
-            expect( named( 'Sites set differently' ).textContent ).toBe( 'Every site is set to Auto.' );
+            const rows = rowsOf( 'Overrides' );
+            expect( rows.map( row => [ row.textContent, row.firstElementChild.className ] ) ).toEqual( [ [ 'No overrides', 'muted' ] ] );
+        } );
+
+        it( 'should add an override from an address, starting at the opposite of the Default', async () => {
+            await openMainPage( { hash: '#/appearance' } );
+            await click( named( 'Add override' ) );
+            const card = named( 'New override' );
+            expect( document.activeElement ).toBe( document.getElementById( 'override-address' ) );
+            expect( pressed( 'New override' ) ).toBe( 'Dark' );
+
+            document.getElementById( 'override-address' ).value = 'not an address';
+            card.requestSubmit();
+            await settle();
+            expect( problem() ).toContain( 'Enter an address such as example.com.' );
+            expect( chrome.storage.sync.set ).not.toHaveBeenCalled();
+
+            document.getElementById( 'override-address' ).value = 'https://www.Example.com/some/page';
+            card.requestSubmit();
+            await settle();
+            expect( extension.state.synced[ 'darkModeSite:example.com' ] ).toBe( 'on' );
+            expect( named( 'New override' ) ).toBeNull();
+            expect( overrides() ).toEqual( [ 'example.com' ] );
+            expect( document.activeElement.textContent ).toBe( 'Dark' );
+        } );
+
+        it( 'should start a new override at Light when the Default is Dark, and close it with Escape', async () => {
+            await openMainPage( { hash: '#/appearance', synced: { alwaysDarkMode: true } } );
+            await click( named( 'Add override' ) );
+            expect( pressed( 'New override' ) ).toBe( 'Light' );
+            document.getElementById( 'override-address' ).dispatchEvent( new KeyboardEvent( 'keydown', { key: 'Escape', bubbles: true } ) );
+            await settle();
+            expect( named( 'New override' ) ).toBeNull();
+            expect( document.activeElement ).toBe( named( 'Add override' ) );
+        } );
+
+        it( 'should have no subtitles and none of the old words', async () => {
+            await openMainPage( {
+                hash: '#/appearance', synced: { darkModeScheduleEnabled: true, 'darkModeSite:github.com': 'on' }
+            } );
+            const page = document.getElementById( 'page' );
+            expect( page.querySelectorAll( '.shead-text p, .row-details, p:not(.error)' ) ).toHaveLength( 0 );
+            expect( page.textContent ).not.toMatch( /At night|Auto|Only when|set differently|Dark mode/ );
         } );
     } );
 

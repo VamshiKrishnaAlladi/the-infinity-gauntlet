@@ -55,11 +55,10 @@ describe( 'Shared page parts', () => {
     } );
 
 
-    it( 'should build a rows box with its tag, name and role', () => {
+    it( 'should build a rows box with its tag and name', () => {
         const row = createElement( 'li' );
-        const box = createRowsBox( { tag: 'ul', label: 'Sites', role: 'radiogroup', rows: [ row ] } );
-        expect( [ box.tagName, box.className, box.getAttribute( 'aria-label' ), box.getAttribute( 'role' ) ] )
-            .toEqual( [ 'UL', 'box rows', 'Sites', 'radiogroup' ] );
+        const box = createRowsBox( { tag: 'ul', label: 'Sites', rows: [ row ] } );
+        expect( [ box.tagName, box.className, box.getAttribute( 'aria-label' ) ] ).toEqual( [ 'UL', 'box rows', 'Sites' ] );
         expect( box.firstChild ).toBe( row );
         expect( createRowsBox().getAttributeNames() ).toEqual( [ 'class' ] );
     } );
@@ -71,10 +70,10 @@ describe( 'Shared page parts', () => {
         expect( [ details.className, details.textContent ] ).toEqual( [ 'row-details', 'Earned 5 min' ] );
     } );
 
-    it( 'should mark a setting row with a class only when asked', () => {
-        const input = createElement( 'input', { attributes: { type: 'radio' } } );
-        const row = createSettingRow( { lead: input, title: 'Always', description: 'Every page.', className: 'pick' } );
-        expect( [ row.tagName, row.className, row.firstChild ] ).toEqual( [ 'LABEL', 'pick', input ] );
+    it( 'should build a setting row as a label around its lead, text and control', () => {
+        const input = createElement( 'input', { attributes: { type: 'checkbox' } } );
+        const row = createSettingRow( { lead: input, title: 'Always', description: 'Every page.' } );
+        expect( [ row.tagName, row.className, row.firstChild ] ).toEqual( [ 'LABEL', '', input ] );
         expect( [ ...row.querySelector( '.row-text' ).children ].map( part => [ part.className, part.textContent ] ) ).toEqual( [
             [ 'row-name', 'Always' ], [ 'row-details', 'Every page.' ]
         ] );
@@ -112,6 +111,13 @@ describe( 'Shared page parts', () => {
         const control = createElement( 'div' );
         const row = createChoiceRow( { title: 'Redaction style', details: 'Solid is safest.', control } );
         expect( [ row.className, row.firstChild.className, row.lastChild ] ).toEqual( [ 'choice-row', 'row-text', control ] );
+    } );
+
+    it( 'should put what a choice needs, such as a schedule\u2019s hours, before its pill at the end of the row', () => {
+        const hours = createElement( 'div' );
+        const pill = createElement( 'div' );
+        const row = createChoiceRow( { title: 'Default', control: [ hours, pill ] } );
+        expect( [ ...row.children ].slice( 1 ) ).toEqual( [ hours, pill ] );
     } );
 
     it( 'should keep an action row\u2019s text apart from its button', () => {

@@ -67,21 +67,21 @@ describe( 'Tool registry', () => {
     const evening = new Date( 2026, 0, 1, 22, 0 );
 
     it.each( [
-        [ night, 'auto', day, 'Dark from 7 PM' ],
-        [ night, 'auto', evening, 'Dark until 7:30 AM' ],
-        [ { alwaysDarkMode: true }, 'auto', day, 'Dark on every site' ],
-        [ {}, 'auto', day, 'Dark mode is off' ],
+        [ night, 'auto', day, 'Default \u00b7 dark from 7 PM' ],
+        [ night, 'auto', evening, 'Default \u00b7 dark until 7:30 AM' ],
+        [ { alwaysDarkMode: true }, 'auto', day, 'Default \u00b7 dark' ],
+        [ {}, 'auto', day, 'Default \u00b7 light' ],
         [ night, 'on', day, 'Always dark here' ],
-        [ night, 'off', evening, 'Never dark here' ]
+        [ night, 'off', evening, 'Always light here' ]
     ] )( 'should describe %j with %s at %s as "%s"', ( settings, preference, date, text ) => {
         expect( describeSitePreference( settings, preference, date ) ).toBe( text );
     } );
 
     it( 'should describe dark mode for all sites', () => {
-        expect( describeAllSites( night ) ).toBe( 'Dark from 7 PM to 7:30 AM' );
-        expect( describeAllSites( { alwaysDarkMode: true } ) ).toBe( 'Dark on every site' );
-        expect( describeAllSites( { ...night, darkModeEndTime: '19:00' } ) ).toBe( 'Dark on every site' );
-        expect( describeAllSites( {} ) ).toBe( 'Only when you turn it on' );
+        expect( describeAllSites( night ) ).toBe( 'Scheduled 7 PM to 7:30 AM' );
+        expect( describeAllSites( { alwaysDarkMode: true } ) ).toBe( 'Dark' );
+        expect( describeAllSites( { ...night, darkModeEndTime: '19:00' } ) ).toBe( 'Dark' );
+        expect( describeAllSites( {} ) ).toBe( 'Light' );
     } );
 
     it( 'should describe the library and the video switches', () => {

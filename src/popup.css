@@ -50,6 +50,15 @@ header {
     display: block;
 }
 
+/* A site's dark mode choice: Default is the longest word, so each column fits its own. */
+.trow .seg {
+    grid-auto-columns: auto;
+}
+
+.trow .seg button {
+    font-size: var(--text-small);
+}
+
 .trow .status .skeleton {
     margin-top: 2px;
 }

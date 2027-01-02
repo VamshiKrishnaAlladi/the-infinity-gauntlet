@@ -3,6 +3,7 @@ const {
     saveBlockedUrls,
     handleMessage,
     initialize,
+    convertDarkModeSchedule,
     endLostCapture,
     watchCaptureFromPage,
     buildScrollPositions,
@@ -937,6 +938,26 @@ describe( 'Service Worker Module', () => {
             chrome.storage.sync.get.mockRejectedValue( new Error( 'Storage unavailable' ) );
 
             await expect( initialize() ).resolves.not.toThrow();
+        } );
+
+        it( 'should save an all-day schedule as Dark once, and leave a real schedule alone', async () => {
+            chrome.storage.sync.get.mockResolvedValue( { darkModeScheduleEnabled: true, darkModeStartTime: '08:00', darkModeEndTime: '08:00' } );
+            await convertDarkModeSchedule();
+            expect( chrome.storage.sync.get ).toHaveBeenCalledWith( [ 'alwaysDarkMode', 'darkModeScheduleEnabled', 'darkModeStartTime', 'darkModeEndTime' ] );
+            expect( chrome.storage.sync.set ).toHaveBeenCalledWith( { alwaysDarkMode: true, darkModeScheduleEnabled: false } );
+
+            chrome.storage.sync.set.mockClear();
+            chrome.storage.sync.get.mockResolvedValue( { alwaysDarkMode: true, darkModeScheduleEnabled: false, darkModeStartTime: '08:00', darkModeEndTime: '08:00' } );
+            await convertDarkModeSchedule();
+            chrome.storage.sync.get.mockResolvedValue( { darkModeScheduleEnabled: true, darkModeStartTime: '09:00', darkModeEndTime: '18:00' } );
+            await convertDarkModeSchedule();
+            expect( chrome.storage.sync.set ).not.toHaveBeenCalled();
+        } );
+
+        it( 'should log a failed conversion and carry on', async () => {
+            chrome.storage.sync.get.mockRejectedValue( new Error( 'Storage unavailable' ) );
+            await expect( convertDarkModeSchedule() ).resolves.toBeUndefined();
+            expect( console.error ).toHaveBeenCalledWith( 'Service Worker: Error converting an all-day dark mode schedule:', expect.any( Error ) );
         } );
 
         it( 'should populate cache after successful initialization', async () => {

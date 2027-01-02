@@ -1,60 +1,61 @@
 import '../../dark-mode.js';
-import { createPillChoice } from '../../ui/controls.js';
+import { createAddButton, createButton, createIconButton, createPillChoice } from '../../ui/controls.js';
 import { createElement } from '../../ui/elements.js';
 import {
-    createEmptyRow, createProblemLine, createRow, createRowText, createRowsBox, createSection, createSettingRow,
-    createSiteMark, replaceRows
+    createChoiceRow, createEmptyRow, createField, createProblemLine, createRow, createRowText, createRowsBox,
+    createSection, createSiteMark, replaceRows
 } from '../../ui/page-parts.js';
 import { getSiteInitial } from '../../utils/page-context.js';
 import { readSettings, saveSettings, watchStorage } from '../../utils/settings-store.js';
 import {
-    DEFAULT_SETTINGS, PREFERENCE_OPTIONS, getScheduleTimes, isAppearanceKey, readSitePreferences, savePreference
+    DEFAULT_CHOICES, DEFAULT_SETTINGS, OVERRIDE_OPTIONS, getDefaultChanges, getDefaultChoice, getScheduleTimes,
+    isAppearanceKey, readSitePreferences, savePreference
 } from './settings.js';
 
 const darkMode = globalThis.InfinityGauntletDarkMode;
-const {
-    ALWAYS_DARK_MODE_KEY, DARK_MODE_SCHEDULE_KEY, DARK_MODE_START_TIME_KEY, DARK_MODE_END_TIME_KEY
-} = darkMode;
-const MODES = [
-    { value: 'manual', title: 'Only when I turn it on', description: 'Use On for a site in the popup.' },
-    { value: 'always', title: 'Always' },
-    { value: 'night', title: 'At night' }
-];
-
-function getMode( settings ) {
-    if ( settings[ ALWAYS_DARK_MODE_KEY ] === true ) return 'always';
-    return settings[ DARK_MODE_SCHEDULE_KEY ] === true ? 'night' : 'manual';
-}
-
-function createModeOption( { value, title, description } ) {
-    const input = createElement( 'input', { attributes: { type: 'radio', name: 'dark-mode', value } } );
-    return { element: createSettingRow( { lead: input, title, description, className: 'pick' } ), input };
-}
+const { DARK_MODE_START_TIME_KEY, DARK_MODE_END_TIME_KEY } = darkMode;
+// Not a storage key, so no override can share the new override card's key.
+const NEW_SITE_KEY = ':new-site';
 
 function createTimeField( id, label ) {
     return createElement( 'input', { className: 'field', attributes: { id, type: 'time', 'aria-label': label } } );
 }
 
-// The hours sit at the end of the At night row. They are outside its label, so they aren't read as part of its name.
-function createDarkModeSection() {
+// The Default row. Scheduled shows its hours on the same row, just before the pill.
+function createAllSitesSection() {
     const problem = createProblemLine();
-    const options = MODES.map( createModeOption );
-    const start = createTimeField( 'dark-mode-start', 'Starts' );
-    const end = createTimeField( 'dark-mode-end', 'Ends' );
+    const start = createTimeField( 'dark-mode-start', 'Dark from' );
+    const end = createTimeField( 'dark-mode-end', 'Dark until' );
     const times = createElement( 'div', { className: 'time-range', children: [ start, 'to', end ] } );
-    const night = options.find( ( { input } ) => input.value === 'night' );
-    const rows = options.map( ( { element } ) => element === night.element
-        ? createElement( 'div', { className: 'pick-row', children: [ element, times ] } )
-        : element );
     let settings = DEFAULT_SETTINGS;
+    let shown = getDefaultChoice( settings );
+    let pill = createDefaultPill();
+    const row = createChoiceRow( { title: 'Default', control: [ times, pill ] } );
 
+    function createDefaultPill() {
+        return createPillChoice( {
+            label: 'Default for all sites',
+            options: DEFAULT_CHOICES,
+            selected: shown,
+            onSelect: value => {
+                shown = value;
+                return save( getDefaultChanges( value ) );
+            }
+        } );
+    }
+
+    // The pill marks a press by itself, so it is only built again when the choice changed somewhere else.
     function show() {
-        const mode = getMode( settings );
+        const choice = getDefaultChoice( settings );
         const schedule = getScheduleTimes( settings );
-        for ( const { input } of options ) input.checked = input.value === mode;
         start.value = schedule.start;
         end.value = schedule.end;
-        times.hidden = mode !== 'night';
+        times.hidden = choice !== 'scheduled';
+        if ( choice === shown ) return;
+        shown = choice;
+        const next = createDefaultPill();
+        pill.replaceWith( next );
+        pill = next;
     }
 
     async function load() {
@@ -63,34 +64,32 @@ function createDarkModeSection() {
     }
 
     async function save( changes ) {
-        if ( await problem.guard( () => saveSettings( changes ), 'Couldn\u2019t save it.' ) ) {
-            settings = { ...settings, ...changes };
-        }
+        const isSaved = await problem.guard( () => saveSettings( changes ), 'Couldn\u2019t save it.' );
+        if ( isSaved ) settings = { ...settings, ...changes };
         show();
+        return isSaved;
     }
 
-    // A half-typed time reads as empty, and is put back to the saved one.
+    // A half-typed time reads as empty and is put back. A schedule that ends when it starts would be dark all day,
+    // which is what Dark is for.
     function saveTime( key, input ) {
-        if ( input.value ) save( { [ key ]: input.value } );
-        else show();
+        const other = key === DARK_MODE_START_TIME_KEY ? end : start;
+        if ( input.value && input.value === other.value ) {
+            problem.show( 'Pick an end time that differs from the start, or choose Dark.' );
+            show();
+        } else if ( input.value ) {
+            save( { [ key ]: input.value } );
+        } else {
+            show();
+        }
     }
 
-    for ( const { input } of options ) {
-        input.addEventListener( 'change', () => save( {
-            [ ALWAYS_DARK_MODE_KEY ]: input.value === 'always',
-            [ DARK_MODE_SCHEDULE_KEY ]: input.value === 'night'
-        } ) );
-    }
     start.addEventListener( 'change', () => saveTime( DARK_MODE_START_TIME_KEY, start ) );
     end.addEventListener( 'change', () => saveTime( DARK_MODE_END_TIME_KEY, end ) );
 
     const element = createSection( {
-        title: 'Dark mode',
-        description: 'What happens on sites set to Auto.',
-        children: [
-            createRowsBox( { role: 'radiogroup', label: 'Dark mode', rows } ),
-            problem.element
-        ]
+        title: 'All sites',
+        children: [ createRowsBox( { rows: [ row ] } ), problem.element ]
     } );
     return { element, load };
 }
@@ -100,50 +99,186 @@ function getSiteName( key ) {
     return hostname === 'file:' ? 'Local files' : hostname;
 }
 
-function createSitesSection() {
-    const problem = createProblemLine();
-    const list = createRowsBox( { tag: 'ul', label: 'Sites set differently' } );
-    const choices = new Map();
+// The storage key of a typed address, or null when it isn't one.
+function readSiteKey( text ) {
+    const trimmed = text.trim();
+    if ( !trimmed ) return null;
+    try {
+        const url = new URL( /^[a-z][a-z\d+.-]*:\/\//i.test( trimmed ) ? trimmed : `https://${trimmed}` );
+        const isSite = [ 'http:', 'https:' ].includes( url.protocol ) &&
+            ( url.hostname.includes( '.' ) || url.hostname === 'localhost' );
+        return isSite ? darkMode.getSitePreferenceKey( url.href ) : null;
+    } catch {
+        return null;
+    }
+}
 
-    function createSiteRow( key ) {
+// A card at the top of the list for a new override. Add or Enter saves it; × or Escape closes it.
+function createAddCard( { onSubmit, onClose } ) {
+    const problem = createProblemLine( 'override-address-problem' );
+    const address = createField( {
+        id: 'override-address',
+        label: 'Site address',
+        attributes: {
+            placeholder: 'example.com', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false',
+            'aria-describedby': 'override-address-problem'
+        }
+    } );
+    address.element.className = 'grow';
+    let choice = 'on';
+    let pill = createChoicePill();
+    const close = createIconButton( { label: 'Close new override', icon: 'close', onClick: onClose } );
+    close.title = 'Close';
+    const add = createButton( { label: 'Add', variant: 'primary' } );
+    add.type = 'submit';
+    const form = createElement( 'form', {
+        className: 'editor',
+        attributes: { novalidate: '', 'aria-label': 'New override' },
+        children: [
+            createElement( 'div', { className: 'editor-top', children: [
+                createElement( 'span', { className: 'card-title', children: [ 'New override' ] } ), close
+            ] } ),
+            createElement( 'div', { className: 'formline', children: [ address.element, pill ] } ),
+            problem.element,
+            createElement( 'div', { className: 'editor-foot', children: [ add ] } )
+        ]
+    } );
+    const element = createRow( NEW_SITE_KEY, [ form ] );
+    element.classList.add( 'site-card' );
+
+    function createChoicePill() {
+        return createPillChoice( {
+            label: 'New override',
+            options: OVERRIDE_OPTIONS,
+            selected: choice,
+            onSelect: value => {
+                choice = value;
+                return true;
+            }
+        } );
+    }
+
+    form.addEventListener( 'submit', event => {
+        event.preventDefault();
+        onSubmit();
+    } );
+    form.addEventListener( 'input', () => {
+        address.input.setAttribute( 'aria-invalid', 'false' );
+        problem.clear();
+    } );
+    element.addEventListener( 'keydown', event => {
+        if ( event.key !== 'Escape' ) return;
+        event.preventDefault();
+        onClose();
+    } );
+
+    return {
+        element, problem,
+        input: address.input,
+        readKey: () => readSiteKey( address.input.value ),
+        readChoice: () => choice,
+        markInvalid: isInvalid => address.input.setAttribute( 'aria-invalid', String( isInvalid ) ),
+        // A new override starts as the opposite of what the Default gives most of the time.
+        reset( defaultChoice ) {
+            address.input.value = '';
+            choice = defaultChoice === 'dark' ? 'off' : 'on';
+            address.input.setAttribute( 'aria-invalid', 'false' );
+            problem.clear();
+            const next = createChoicePill();
+            pill.replaceWith( next );
+            pill = next;
+        }
+    };
+}
+
+// Each override is fixed: the site stays light or dark whatever the Default is. Removing one hands the site back
+// to the Default.
+function createOverridesSection() {
+    const problem = createProblemLine();
+    const list = createRowsBox( { tag: 'ul', label: 'Overrides' } );
+    const card = createAddCard( { onSubmit: submitCard, onClose: () => closeCard() } );
+    const addSite = createAddButton( { label: 'Add site', ariaLabel: 'Add override', onClick: openCard } );
+    let overrides = [];
+    let defaultChoice = 'light';
+    let isAdding = false;
+    let focusAfterDraw = null;
+
+    function createSiteRow( [ key, preference ] ) {
         const name = getSiteName( key );
         return createRow( key, [
             createSiteMark( getSiteInitial( name ) ),
             createRowText( { title: name } ),
             createPillChoice( {
                 label: `Dark mode on ${name}`,
-                options: PREFERENCE_OPTIONS,
-                selected: choices.get( key ),
-                async onSelect( preference ) {
-                    const isSaved = await problem.guard( () => savePreference( key, preference ), 'Couldn\u2019t save it.' );
-                    if ( isSaved ) choices.set( key, preference );
-                    return isSaved;
+                options: OVERRIDE_OPTIONS,
+                selected: preference,
+                onSelect: value => problem.guard( () => savePreference( key, value ), 'Couldn\u2019t save it.' )
+            } ),
+            createIconButton( {
+                label: `Remove ${name}`,
+                icon: 'trash',
+                async onClick() {
+                    focusAfterDraw = addSite;
+                    await problem.guard( () => savePreference( key, 'auto' ), 'Couldn\u2019t remove it.' );
                 }
             } )
         ] );
     }
 
-    // A site set to Auto here stays in the list until the page is opened again, so a slip is easy to undo.
-    async function load() {
-        const stored = new Map( await readSitePreferences() );
-        for ( const key of choices.keys() ) choices.set( key, stored.get( key ) || 'auto' );
-        for ( const [ key, preference ] of stored ) choices.set( key, preference );
-
-        const keys = [ ...choices.keys() ].sort( ( a, b ) => getSiteName( a ).localeCompare( getSiteName( b ) ) );
-        const empty = createEmptyRow( 'Every site is set to Auto.' );
-        replaceRows( list, keys.length > 0 ? keys.map( createSiteRow ) : [ empty ] );
+    function draw() {
+        const rows = overrides.map( createSiteRow );
+        const siteRows = rows.length > 0 ? rows : [ createEmptyRow( 'No overrides' ) ];
+        replaceRows( list, isAdding ? [ card.element, ...siteRows ] : siteRows );
+        const target = typeof focusAfterDraw === 'string'
+            ? rows.find( row => row.dataset.key === focusAfterDraw )?.querySelector( '[aria-pressed="true"]' )
+            : focusAfterDraw;
+        focusAfterDraw = null;
+        target?.focus();
     }
 
-    const element = createSection( {
-        title: 'Sites set differently',
-        description: 'Set these from the popup, or change them here.',
-        children: [ list, problem.element ]
-    } );
+    async function load() {
+        const [ stored, settings ] = await Promise.all( [ readSitePreferences(), readSettings( DEFAULT_SETTINGS ) ] );
+        overrides = stored.sort( ( [ a ], [ b ] ) => getSiteName( a ).localeCompare( getSiteName( b ) ) );
+        defaultChoice = getDefaultChoice( settings );
+        draw();
+    }
+
+    function openCard() {
+        if ( !isAdding ) {
+            isAdding = true;
+            card.reset( defaultChoice );
+            draw();
+        }
+        card.input.focus();
+    }
+
+    function closeCard() {
+        isAdding = false;
+        focusAfterDraw = addSite;
+        draw();
+    }
+
+    async function submitCard() {
+        const key = card.readKey();
+        if ( !key ) {
+            card.markInvalid( true );
+            card.problem.show( 'Enter an address such as example.com.' );
+            card.input.focus();
+            return;
+        }
+        if ( await card.problem.guard( () => savePreference( key, card.readChoice() ), 'Couldn\u2019t save it.' ) ) {
+            isAdding = false;
+            focusAfterDraw = key;
+            await load();
+        }
+    }
+
+    const element = createSection( { title: 'Overrides', action: addSite, children: [ list, problem.element ] } );
     return { element, load };
 }
 
 export async function mountPage( container, { signal } ) {
-    const sections = [ createDarkModeSection(), createSitesSection() ];
+    const sections = [ createAllSitesSection(), createOverridesSection() ];
     const load = () => Promise.all( sections.map( section => section.load() ) );
     await load();
     watchStorage( {

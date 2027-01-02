@@ -31,9 +31,9 @@ describe( 'Tool registry', () => {
         }
     } );
 
-    it( 'should give every tool a description, a status and a page', () => {
+    it( 'should give every tool a status and a page, and no line under its name', () => {
         for ( const tool of TOOLS ) {
-            expect( tool.description ).toMatch( /\.$/ );
+            expect( tool ).not.toHaveProperty( 'description' );
             expect( typeof tool.describeStatus ).toBe( 'function' );
             for ( const page of tool.tabs || [ tool ] ) expect( typeof page.mountPage ).toBe( 'function' );
         }

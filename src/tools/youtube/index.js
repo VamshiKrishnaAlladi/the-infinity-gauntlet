@@ -80,7 +80,6 @@ export const youtube = {
     stone: 'red',
     shapes: '<path class="solid" d="M7 4.500v15L20 12z"/>',
     page: 'src/main.html#/youtube',
-    description: 'Hide YouTube Shorts and open videos in a small window on top.',
     contentScripts: [
         { matches: [ 'https://www.youtube.com/*' ], js: [ ...SHARED_SCRIPTS, 'src/youtube-shorts.js' ] },
         {

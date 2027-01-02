@@ -15,8 +15,6 @@ function listFiles( directory ) {
 
 // Every address of the settings page: the pages that aren't tools, each tool, and each tab of a tool.
 const ROUTES = [ '#/overview', '#/general', '#/blocking', '#/appearance', '#/youtube', '#/screenshots', '#/screenshots/options' ];
-// The pages that aren't tools say nothing under their name.
-const PLAIN_ROUTES = [ '#/overview', '#/general' ];
 
 describe( 'Settings page layout', () => {
     async function openRoute( hash ) {
@@ -55,13 +53,14 @@ describe( 'Settings page layout', () => {
             tag: header.tagName,
             mark: mark.classList.contains( 'stone' ),
             title: text.firstElementChild.tagName,
-            description: Boolean( text.children[ 1 ]?.matches( 'p.muted.cut' ) && text.children[ 1 ].textContent.length > 0 )
+            underName: [ ...text.children ].slice( 1 ).filter( part => !part.matches( '.pending-chip' ) ).length,
+            lines: header.querySelectorAll( 'p:not([role="alert"])' ).length
         };
     };
 
     it.each( ROUTES )( 'should start %s with the shared page header', async hash => {
         await openRoute( hash );
-        expect( describeHeader() ).toEqual( { tag: 'HEADER', mark: true, title: 'H1', description: !PLAIN_ROUTES.includes( hash ) } );
+        expect( describeHeader() ).toEqual( { tag: 'HEADER', mark: true, title: 'H1', underName: 0, lines: 0 } );
     } );
 
     it.each( ROUTES )( 'should build every section head of %s the shared way', async hash => {
@@ -166,6 +165,19 @@ describe( 'Shared settings parts', () => {
         expect( rule( '.row-details' ) ).toMatch( /white-space: nowrap;/ );
         expect( css.match( /\.rows > [^{]*\{[^}]*flex-wrap: wrap/g ) ).toBeNull();
         expect( css ).not.toMatch( /\.rows[^{]*\{[^}]*flex-direction: column/ );
+    } );
+
+    // jsdom can't measure, so this pins what makes every page's name and content start at the same height: a header
+    // of one fixed height with its name centred on the mark, and a waiting change's chip that takes no room.
+    it( 'should give every page header the same height, whatever it holds', () => {
+        const css = read( 'main.css' );
+        const phead = css.match( /\n\.phead \{([^}]*)\}/ )[ 1 ];
+        expect( phead ).toMatch( /align-items: center;/ );
+        expect( phead ).toMatch( /\bheight: var\(--page-head\);/ );
+        expect( phead ).not.toMatch( /min-height/ );
+        expect( css ).not.toMatch( /\.phead > \.grow \{[^}]*align-self/ );
+        expect( css ).toMatch( /\n\.phead \.grow > \.pending-chip \{[^}]*position: absolute;[^}]*top: 100%;/ );
+        expect( read( 'ui/page-parts.js' ) ).not.toMatch( /createPageHeader\( \{[^}]*description/ );
     } );
 
     it( 'should keep a section\u2019s description on its name\u2019s line, giving way before the name', () => {

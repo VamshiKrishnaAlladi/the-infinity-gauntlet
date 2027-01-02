@@ -1,21 +1,17 @@
 import '../utils/earned-time.js';
 import { createElement, createIcon } from './elements.js';
 
-// Every page starts the same way: its mark, its name with any line about it, and its control on the right.
-export function createPageHeader( { mark, title, description, pending, control, problem } ) {
+// Every page starts the same way: its mark, its name and its control on the right. A waiting change's chip hangs
+// under the name without moving it, so the page below starts at the same height either way.
+export function createPageHeader( { mark, title, pending, control, problem } ) {
     const heading = createElement( 'h1', { attributes: { tabindex: '-1' }, children: [ title ] } );
-    const text = createElement( 'div', { className: 'grow', children: [ heading, ...[ description, pending ].filter( Boolean ) ] } );
+    const text = createElement( 'div', { className: 'grow', children: [ heading, ...( pending ? [ pending ] : [] ) ] } );
     return createElement( 'header', {
         children: [
             createElement( 'div', { className: 'phead', children: [ mark, text, ...( control ? [ control ] : [] ) ] } ),
             ...( problem ? [ problem ] : [] )
         ]
     } );
-}
-
-// The line under a page's name stays one line: on a narrow window it's cut short, with all of it on hover.
-export function createPageLine( text ) {
-    return showWholeWhenCut( createElement( 'p', { className: 'muted cut', children: [ text ] } ) );
 }
 
 // A section's description sits on its name's line, like a row's details, and is cut short before the name is.

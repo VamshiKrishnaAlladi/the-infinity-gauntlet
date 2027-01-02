@@ -149,7 +149,6 @@ export const blocking = {
     stone: 'orchid',
     shapes: '<path class="faint" d="M12 2.500l8 3v5.700c0 5-3.300 8.500-8 10.300-4.700-1.800-8-5.300-8-10.300V5.500z"/><path stroke-width="3" d="M8.700 12h6.600"/>',
     page: 'src/main.html#/blocking',
-    description: 'Keep yourself off sites you don\u2019t want to visit.',
     turnOffSeconds: WEAKENING_SECONDS,
     contentScripts: [ {
         matches: [ '<all_urls>' ],

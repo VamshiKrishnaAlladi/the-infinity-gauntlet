@@ -139,7 +139,6 @@ export const screenshots = {
     stone: 'turquoise',
     shapes: '<path class="faint" d="M8.500 4.500h7L17.300 7H20a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h2.700z"/><circle class="solid" cx="12" cy="13" r="3" stroke="none"/>',
     page: 'src/main.html#/screenshots',
-    description: 'Capture pages, hide private details and keep them on this computer.',
     isAvailable: () => true,
     mountPopupRow,
     describeStatus,

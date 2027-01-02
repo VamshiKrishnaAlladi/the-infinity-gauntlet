@@ -214,12 +214,11 @@ main {
     display: flex;
     align-items: center;
     gap: var(--s4);
-    min-height: var(--page-head);
+    height: var(--page-head);
 }
 
-/* A page without a line under its name keeps its name where every other page has it. */
 .phead > .grow {
-    align-self: stretch;
+    position: relative;
 }
 
 .phead .stone {
@@ -863,8 +862,11 @@ main {
     margin-left: var(--s3);
 }
 
-/* A waiting change stands in for a page's description. In a row it sits on the row's own line. */
+/* Hangs under the page's name without moving it. In a row it sits on the row's own line. */
 .phead .grow > .pending-chip {
+    position: absolute;
+    top: 100%;
+    left: 0;
     margin-top: var(--s1);
 }
 

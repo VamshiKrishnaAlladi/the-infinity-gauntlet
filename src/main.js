@@ -5,7 +5,7 @@ import { getToolList, isToolListKey } from './tools/tool-list.js';
 import { createToolSwitch } from './tools/tool-switch.js';
 import { createButton } from './ui/controls.js';
 import { createElement, createIcon, createPageMark, createStone } from './ui/elements.js';
-import { createPageHeader, createPageLine, createProblemLine, createRefresher } from './ui/page-parts.js';
+import { createPageHeader, createProblemLine, createRefresher } from './ui/page-parts.js';
 import { watchStorage } from './utils/settings-store.js';
 
 const LAST_PAGE_KEY = 'lastPage';
@@ -149,9 +149,8 @@ function createToolHeader( tool ) {
     const stone = createStone( tool );
     const label = createElement( 'span' );
     const controller = new AbortController();
-    const description = createPageLine( tool.description );
     const toolSwitch = createToolSwitch( tool, {
-        problem, announce, signal: controller.signal, onPending: isPending => { description.hidden = isPending; }
+        problem, announce, signal: controller.signal
     } );
     header = {
         close: () => controller.abort(),
@@ -167,7 +166,6 @@ function createToolHeader( tool ) {
     return createPageHeader( {
         mark: stone,
         title: tool.name,
-        description,
         pending: toolSwitch.pending,
         control: createElement( 'label', { className: 'on', children: [ label, toolSwitch.input ] } ),
         problem: problem.element

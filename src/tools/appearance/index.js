@@ -81,7 +81,6 @@ export const appearance = {
     stone: 'azure',
     shapes: '<path class="solid" d="M20.500 14.300A9 9 0 1 1 9.700 3.500a7.200 7.200 0 0 0 10.800 10.800z"/><circle class="solid" cx="18" cy="6" r="1.500" stroke="none" opacity=".6"/>',
     page: 'src/main.html#/appearance',
-    description: 'Turn light pages dark.',
     contentScripts: [ { matches: [ '<all_urls>' ], js: CONTENT_SCRIPTS } ],
     isAvailable: () => true,
     mountPopupRow,

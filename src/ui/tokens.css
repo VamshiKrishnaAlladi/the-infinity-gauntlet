@@ -59,7 +59,7 @@
 
     --mark-small: 24px;
     --page-mark: 44px;
-    /* A page's name and the line under it, so every page's content starts at the same height. */
+    /* Every page header is this tall, so every page's name and content start at the same height. */
     --page-head: 54px;
 
     --r-control: 6px;

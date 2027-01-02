@@ -131,6 +131,9 @@ describe( 'Weakening a block on the main page', () => {
 
     describe.each( [ [ 'Overview', '#/overview' ], [ 'its own page', '#/blocking' ] ] )( 'turning Blocking off from %s', ( name, hash ) => {
         const isOn = () => extension.state.synced[ 'toolEnabled:blocking' ];
+        // The chip stands in for the row's details on Overview. A page header has nothing for it to hide.
+        const standInHidden = element => [ ...element.closest( 'header, li' ).querySelectorAll( '.row-details' ) ].map( details => details.hidden );
+        const onOverview = hidden => name === 'Overview' ? [ hidden ] : [];
 
         it( 'should take 60 seconds, with the switch on until then', async () => {
             await openMainPage( hash );
@@ -138,7 +141,7 @@ describe( 'Weakening a block on the main page', () => {
             expect( getBar() ).toBe( 'Blocking turns off in 1:00Keep as it is' );
             expect( document.querySelector( '.pending-chip:not([hidden]) b' ).textContent ).toBe( 'Blocking' );
             expect( named( 'Keep Blocking on' ).className ).toBe( 'chip-keep' );
-            expect( named( 'Keep Blocking on' ).closest( 'header, li' ).querySelector( '.row-details, .grow > p' ).hidden ).toBe( true );
+            expect( standInHidden( named( 'Keep Blocking on' ) ) ).toEqual( onOverview( true ) );
             expect( named( 'Blocking' ).checked ).toBe( true );
             await pass( 59 );
             expect( isOn() ).toBeUndefined();
@@ -154,7 +157,7 @@ describe( 'Weakening a block on the main page', () => {
             await press( named( 'Blocking' ) );
             await press( named( 'Keep Blocking on' ) );
             expect( getBar() ).toBeUndefined();
-            expect( named( 'Blocking' ).closest( 'header, li' ).querySelector( '.row-details, .grow > p' ).hidden ).toBe( false );
+            expect( standInHidden( named( 'Blocking' ) ) ).toEqual( onOverview( false ) );
             expect( document.activeElement ).toBe( named( 'Blocking' ) );
             await pass( 60 );
             expect( isOn() ).toBeUndefined();

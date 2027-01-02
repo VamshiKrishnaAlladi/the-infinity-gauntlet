@@ -17,7 +17,7 @@ const { LABELS, GROUPS_KEY, BLOCK_LIST_KEY, LIMITS } = earnedTime;
 const EDIT_PREFIX = 'group-edit:';
 const DELETE_PREFIX = 'group-delete:';
 const SAVED_SHOWN_MS = 2000;
-const CAP_UNITS = [ { value: 'min', minutes: 1 }, { value: 'h', minutes: 60 } ];
+const CAP_UNITS = [ { value: 'min', minutes: 1, step: 5 }, { value: 'h', minutes: 60, step: 0.5 } ];
 
 export const EARNED_TIME_KEYS = [ GROUPS_KEY, earnedTime.BALANCES_KEY ];
 
@@ -250,37 +250,72 @@ function createRateField( { onChange, onInvalid } ) {
     return { element, set, read };
 }
 
+// − and + step a number field to the next multiple of the step, within its range; the field can still be typed in.
+// `getStep` gives { size, unit, lowest, highest }, which can change with the cap's unit. `after` joins the same capsule.
+function createStepper( input, getStep, after = [] ) {
+    const less = createButton( { variant: 'quiet', children: [ '\u2212' ], onClick: () => step( -1 ) } );
+    const more = createButton( { variant: 'quiet', children: [ '+' ], onClick: () => step( 1 ) } );
+    for ( const button of [ less, more ] ) button.classList.add( 'step' );
+    const element = createElement( 'span', { className: 'stepper', children: [ less, input, more, ...after ] } );
+
+    function step( direction ) {
+        const { size, lowest, highest } = getStep();
+        const value = Number( input.value );
+        const start = input.value.trim() && Number.isFinite( value ) ? value : lowest;
+        const next = direction > 0 ? Math.floor( start / size + 1e-9 ) * size + size : Math.ceil( start / size - 1e-9 ) * size - size;
+        input.value = String( Number( Math.min( highest, Math.max( lowest, next ) ).toFixed( 2 ) ) );
+        input.dispatchEvent( new Event( 'input', { bubbles: true } ) );
+    }
+
+    function update() {
+        const { size, unit, lowest, highest } = getStep();
+        const value = Number( input.value );
+        const isNumber = Boolean( input.value.trim() ) && Number.isFinite( value );
+        less.disabled = isNumber && value <= lowest;
+        more.disabled = isNumber && value >= highest;
+        less.setAttribute( 'aria-label', `${size} ${unit} less` );
+        more.setAttribute( 'aria-label', `${size} ${unit} more` );
+    }
+
+    input.addEventListener( 'input', update );
+    return { element, update };
+}
+
 // The cap is kept in minutes and entered in minutes or hours. A cap of whole hours shows in hours; any other shows
 // in minutes, with the hours beside it.
 function createLimitFields() {
     const [ lowestDays, highestDays ] = LIMITS.expiryDays;
     const [ lowestCap, highestCap ] = LIMITS.capMinutes;
     const expiry = createElement( 'input', {
-        className: 'field number',
+        className: 'field',
         attributes: {
             id: 'group-expiryDays', type: 'number', min: String( lowestDays ), max: String( highestDays ), step: '1',
             inputmode: 'numeric', 'aria-describedby': 'group-problem'
         }
     } );
     const cap = createElement( 'input', {
-        className: 'field number',
+        className: 'field',
         attributes: {
             id: 'group-capAmount', type: 'number', min: '0', step: 'any', inputmode: 'decimal',
             'aria-describedby': 'group-cap-total group-problem'
         }
     } );
     const unit = createElement( 'select', {
-        className: 'field cap-unit',
+        className: 'field',
         attributes: { id: 'group-capUnit', 'aria-label': 'Unit of the balance cap' },
         children: CAP_UNITS.map( ( { value } ) => createElement( 'option', { attributes: { value }, children: [ value ] } ) )
     } );
-    const total = createElement( 'span', { className: 'small muted', attributes: { id: 'group-cap-total' } } );
-    const label = ( input, text ) => createElement( 'label', { className: 'small muted', attributes: { for: input.id }, children: [ text ] } );
-    const element = createElement( 'div', { className: 'group-limits', children: [
-        createElement( 'div', { className: 'inline-field', children: [
-            label( expiry, 'Earned time expires after' ), expiry, createElement( 'span', { className: 'small muted', children: [ 'days' ] } )
-        ] } ),
-        createElement( 'div', { className: 'inline-field', children: [ label( cap, 'Balance holds at most' ), cap, unit, total ] } )
+    const total = createElement( 'span', { attributes: { id: 'group-cap-total' } } );
+    const expirySteps = createStepper( expiry, () => ( { size: 1, unit: 'day', lowest: lowestDays, highest: highestDays } ) );
+    const capSteps = createStepper( cap, () => {
+        const { minutes, step } = CAP_UNITS.find( ( { value } ) => value === unit.value );
+        return { size: step, unit: unit.value, lowest: Math.max( lowestCap / minutes, step === 0.5 ? 0.5 : lowestCap ), highest: highestCap / minutes };
+    }, [ createElement( 'span', { className: 'stepper-line', attributes: { 'aria-hidden': 'true' } } ), unit ] );
+    const label = ( input, text ) => createElement( 'label', { attributes: { for: input.id }, children: [ text ] } );
+    const element = createElement( 'fieldset', { className: 'group-limits', children: [
+        createElement( 'legend', { className: 'role-tag', children: [ 'Limits' ] } ),
+        createElement( 'div', { className: 'limit-line', children: [ label( expiry, 'Expires after' ), expirySteps.element, 'days' ] } ),
+        createElement( 'div', { className: 'limit-line', children: [ label( cap, 'Holds at most' ), capSteps.element, total ] } )
     ] } );
 
     // Whole minutes, or null.
@@ -295,7 +330,8 @@ function createLimitFields() {
     function showTotal() {
         const minutes = readCap();
         const isShownAlready = unit.value === 'min' ? minutes < 60 : Number.isInteger( Number( cap.value ) );
-        total.textContent = minutes > 0 && !isShownAlready ? `= ${earnedTime.formatMinutes( minutes )}` : '';
+        total.textContent = minutes > 0 && !isShownAlready ? `\u2192 ${earnedTime.formatMinutes( minutes )}` : '';
+        capSteps.update();
     }
 
     function set( { expiryDays, capMinutes } ) {
@@ -303,6 +339,7 @@ function createLimitFields() {
         const isHours = capMinutes > 0 && capMinutes % 60 === 0;
         cap.value = String( isHours ? capMinutes / 60 : capMinutes );
         unit.value = isHours ? 'h' : 'min';
+        expirySteps.update();
         showTotal();
     }
 

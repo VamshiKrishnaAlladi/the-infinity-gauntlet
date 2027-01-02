@@ -581,15 +581,110 @@ main {
     justify-content: flex-end;
 }
 
+/* Two lines, always stacked: each setting is plain text around one filled capsule. */
 .group-limits {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--s2) var(--s5);
+    display: grid;
+    gap: var(--s2);
+    margin: 0;
+    padding: 0;
+    border: 0;
 }
 
-.group-limits .cap-unit {
-    width: auto;
+.group-limits legend {
+    margin-bottom: var(--s2);
+    padding: 0;
+    color: var(--text-2);
+}
+
+.limit-line {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s2);
+    align-items: center;
     min-height: 32px;
+    color: var(--text-2);
+    font-size: 13px;
+}
+
+.stepper {
+    display: inline-flex;
+    align-items: center;
+    height: 28px;
+    border-radius: 999px;
+    background: var(--sunken);
+}
+
+.stepper:focus-within {
+    outline: 2px solid var(--focus);
+    outline-offset: 1px;
+}
+
+.stepper:has([aria-invalid="true"]) {
+    box-shadow: 0 0 0 1px var(--danger);
+}
+
+.stepper > .btn.step {
+    width: 28px;
+    min-height: 28px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background: none;
+    color: var(--text-2);
+    font-size: 15px;
+    font-weight: 400;
+}
+
+.stepper > .btn.step:hover:enabled {
+    background: var(--line);
+    color: var(--text);
+}
+
+.stepper > .btn.step:focus-visible,
+.stepper > .field:focus-visible {
+    outline: none;
+}
+
+.stepper > .field {
+    width: auto;
+    min-width: 2ch;
+    min-height: 0;
+    height: 28px;
+    padding: 0 4px;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+    color: var(--text);
+    font: 700 13px var(--font);
+    text-align: center;
+    field-sizing: content;
+}
+
+.stepper > input.field {
+    appearance: textfield;
+}
+
+.stepper > input.field::-webkit-inner-spin-button,
+.stepper > input.field::-webkit-outer-spin-button {
+    appearance: none;
+    margin: 0;
+}
+
+.stepper-line {
+    width: 1px;
+    height: 16px;
+    background: #3d4350;
+}
+
+/* The unit ends the capsule with the same chevron as every dropdown, without its own divider. */
+.stepper > select.field {
+    padding: 0 26px 0 10px;
+    border-radius: 0 999px 999px 0;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23eceef2' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 10l5 5 5-5'/%3E%3C/svg%3E") no-repeat right 8px center / 16px;
+    font-weight: 400;
+    text-align: left;
 }
 
 .save-status {

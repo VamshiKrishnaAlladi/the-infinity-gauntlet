@@ -400,8 +400,8 @@ describe( 'Earned time settings', () => {
             await openBlocking();
             await click( button( 'New group' ) );
             expect( groupForm().querySelector( 'details' ) ).toBeNull();
-            expect( document.querySelector( 'label[for="group-expiryDays"]' ).textContent ).toBe( 'Earned time expires after' );
-            expect( document.querySelector( 'label[for="group-capAmount"]' ).textContent ).toBe( 'Balance holds at most' );
+            expect( document.querySelector( 'label[for="group-expiryDays"]' ).textContent ).toBe( 'Expires after' );
+            expect( document.querySelector( 'label[for="group-capAmount"]' ).textContent ).toBe( 'Holds at most' );
             expect( capUnit().tagName ).toBe( 'SELECT' );
             expect( capUnit().classList.contains( 'field' ) ).toBe( true );
             expect( [ ...capUnit().options ].map( option => option.value ) ).toEqual( [ 'min', 'h' ] );
@@ -417,11 +417,52 @@ describe( 'Earned time settings', () => {
             await click( groupRow( 'Fun' ) );
             expect( [ capAmount().value, capUnit().value, capTotal() ] ).toEqual( [ '2', 'h', '' ] );
             await click( groupRow( 'Long' ) );
-            expect( [ capAmount().value, capUnit().value, capTotal() ] ).toEqual( [ '150', 'min', '= 2 h 30 min' ] );
+            expect( [ capAmount().value, capUnit().value, capTotal() ] ).toEqual( [ '150', 'min', '\u2192 2 h 30 min' ] );
             setCap( '45', 'min' );
             expect( capTotal() ).toBe( '' );
             setCap( '1.5', 'h' );
-            expect( capTotal() ).toBe( '= 1 h 30 min' );
+            expect( capTotal() ).toBe( '\u2192 1 h 30 min' );
+        } );
+
+        it( 'should show them as two lines under LIMITS, the cap\u2019s unit inside its stepper', async () => {
+            await openBlocking();
+            await click( button( 'New group' ) );
+            const limits = groupForm().querySelector( '.group-limits' );
+            expect( limits.querySelector( 'legend' ).textContent ).toBe( 'Limits' );
+            const lines = [ ...limits.querySelectorAll( '.limit-line' ) ];
+            expect( lines.map( line => line.textContent ) ).toEqual( [ 'Expires after\u2212+days', 'Holds at most\u2212+minh' ] );
+            expect( capUnit().closest( '.stepper' ) ).toBe( capAmount().closest( '.stepper' ) );
+        } );
+
+        it( 'should step the expiry by a day, and the cap by 5 min or half an hour, within their limits', async () => {
+            await openBlocking( { synced: { earnedTimeGroups: [ { ...FUN, expiryDays: 2, capMinutes: 7 } ] } } );
+            await click( groupRow( 'Fun' ) );
+            const expiry = document.getElementById( 'group-expiryDays' );
+            await click( named( '1 day less' ) );
+            expect( expiry.value ).toBe( '1' );
+            expect( named( '1 day less' ).disabled ).toBe( true );
+            await click( named( '1 day more' ) );
+            await click( named( '1 day more' ) );
+            expect( expiry.value ).toBe( '3' );
+
+            await click( named( '5 min more' ) );
+            expect( capAmount().value ).toBe( '10' );
+            await click( named( '5 min less' ) );
+            await click( named( '5 min less' ) );
+            await click( named( '5 min less' ) );
+            expect( capAmount().value ).toBe( '1' );
+            expect( named( '5 min less' ).disabled ).toBe( true );
+
+            setCap( '23.5', 'h' );
+            await click( named( '0.5 h more' ) );
+            expect( [ capAmount().value, named( '0.5 h more' ).disabled ] ).toEqual( [ '24', true ] );
+            await click( named( '0.5 h less' ) );
+            expect( [ capAmount().value, capTotal() ] ).toEqual( [ '23.5', '\u2192 23 h 30 min' ] );
+            expect( savedGroups()[ 0 ].capMinutes ).toBe( 7 );
+
+            await save();
+            expect( named( 'Earned time groups' ).textContent ).toContain( 'Changes apply in' );
+            expect( status() ).toBe( 'Applies in 1:00' );
         } );
 
         it( 'should take the cap in minutes or hours, and keep it in minutes', async () => {

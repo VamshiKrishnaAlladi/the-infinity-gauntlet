@@ -13,6 +13,7 @@ import { exportCanvas, exportOriginal } from './tools/screenshots/export.js';
 import { findScreenshots } from './tools/screenshots/finding.js';
 import { readScreenshotSettings, saveIncludeCaptureTime } from './tools/screenshots/settings.js';
 import { createButton } from './ui/controls.js';
+import { askToDelete } from './ui/dialog.js';
 import { createElement, createIcon } from './ui/elements.js';
 import { createProblemLine, createRefresher } from './ui/page-parts.js';
 import { watchStorage } from './utils/settings-store.js';
@@ -132,7 +133,7 @@ function createActions( { item, content, draft, problem, canvas, edits } ) {
             if ( await exportOriginal( getExported() ) ) announce( 'Original image exported.' );
         }, 'Couldn\u2019t export the image.' ),
         onDelete: () => problem.guard( async () => {
-            if ( !window.confirm( `Delete \u201c${content.title}\u201d? This can\u2019t be undone.` ) ) return;
+            if ( !await askToDelete( { title: `Delete \u201c${content.title}\u201d?`, text: 'This can\u2019t be undone.' } ) ) return;
             await screenshotStore.deleteScreenshotLibraryItem( item.id );
             await draft.discard();
             replaceWith( getLibraryAddress() );

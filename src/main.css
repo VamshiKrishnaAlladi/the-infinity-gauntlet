@@ -602,10 +602,6 @@ main {
     outline: none;
 }
 
-.btn.danger {
-    color: var(--danger);
-}
-
 /* As wide as the site fields above it, not under their delete buttons. */
 .site-list > .add-site.btn {
     justify-self: start;

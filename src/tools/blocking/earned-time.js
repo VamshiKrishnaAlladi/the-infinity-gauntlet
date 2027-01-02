@@ -1,7 +1,7 @@
 import '../../utils/site-rules.js';
 import '../../utils/earned-time.js';
 import { createButton } from '../../ui/controls.js';
-import { askInDialog } from '../../ui/dialog.js';
+import { askInDialog, askToDelete } from '../../ui/dialog.js';
 import { createElement, createIcon } from '../../ui/elements.js';
 import {
     createEmptyRow, createProblemLine, createRefresher, createRow, createSection, replaceRows
@@ -795,17 +795,15 @@ export function createEarnedTimeSection( { signal, announce } ) {
         if ( isDeleted ) announce( `${group.name} deleted.` );
     }
 
-    async function askToDelete( group ) {
+    async function askToDeleteGroup( group ) {
         const balanceMs = getGroupBalance( group );
         const kind = !earnedTime.isOwing( balanceMs ) ? 'earned' : isBorrowing( group ) ? LABELS.borrowed : LABELS.owed;
         const amount = earnedTime.formatDurationWords( balanceMs );
-        const choice = await askInDialog( {
+        const isDeleting = await askToDelete( {
             title: `Delete \u201c${group.name}\u201d?`,
-            text: amount === '0 min' ? '' : `Its ${amount} ${kind} will be discarded.`,
-            choices: [ { value: 'cancel', label: 'Cancel' }, { value: 'delete', label: 'Delete', variant: 'danger' } ],
-            focusValue: 'cancel'
+            text: amount === '0 min' ? '' : `Its ${amount} ${kind} will be discarded.`
         } );
-        if ( choice !== 'delete' || !groups.some( other => other.id === group.id ) ) return;
+        if ( !isDeleting || !groups.some( other => other.id === group.id ) ) return;
         if ( editor.getEditingId() === group.id ) editor.close( { isAsking: false } );
         // Without Spend sites, deleting a group can't open anything, so it needn't wait.
         if ( group.spendSites.length === 0 ) {
@@ -954,7 +952,7 @@ export function createEarnedTimeSection( { signal, announce } ) {
             children: [ createIcon( 'trash' ) ],
             onClick() {
                 const latest = groups.find( other => other.id === group.id );
-                if ( latest ) askToDelete( latest );
+                if ( latest ) askToDeleteGroup( latest );
             }
         } );
         button.classList.add( 'danger', 'group-delete' );

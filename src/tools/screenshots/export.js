@@ -1,5 +1,6 @@
 import '../../screenshot-store.js';
 import '../../utils/time-format.js';
+import { askInDialog } from '../../ui/dialog.js';
 import { canvasToBlob, renderEditedCanvas } from './drawing.js';
 
 const screenshotStore = globalThis.InfinityGauntletScreenshotStore;
@@ -31,7 +32,12 @@ export async function exportEdited( item ) {
 // Resolves to whether it was exported. The file name says "original", so it can't be mistaken for the covered one.
 export async function exportOriginal( item ) {
     const hasEdits = item.edits.length > 0;
-    if ( hasEdits && !window.confirm( 'Export the original image? It shows everything you covered.' ) ) return false;
+    if ( hasEdits && await askInDialog( {
+        title: 'Export the original image?',
+        text: 'It shows everything you covered.',
+        choices: [ { value: 'cancel', label: 'Cancel' }, { value: 'export', label: 'Export original' } ],
+        focusValue: 'cancel'
+    } ) !== 'export' ) return false;
     await downloadImage( item.originalBlob, item, 'original' );
     return true;
 }

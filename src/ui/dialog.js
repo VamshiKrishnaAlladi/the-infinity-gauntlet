@@ -60,3 +60,14 @@ export function askInDialog( { title, text, choices, focusValue } ) {
         ( buttons.find( button => button.dataset.value === focusValue ) || buttons[ 0 ] ).focus();
     } );
 }
+
+// Resolves to whether Delete was chosen. Cancel has focus first, so Enter alone never deletes.
+export async function askToDelete( { title, text } ) {
+    const choice = await askInDialog( {
+        title,
+        text,
+        choices: [ { value: 'cancel', label: 'Cancel' }, { value: 'delete', label: 'Delete', variant: 'danger' } ],
+        focusValue: 'cancel'
+    } );
+    return choice === 'delete';
+}

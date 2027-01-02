@@ -1,6 +1,7 @@
 const { BODY, createExtension, settle } = require( '../helpers/main-page' );
 const { installCanvas } = require( '../helpers/canvas' );
 const { getHiddenFocusable } = require( '../helpers/hidden-focus' );
+const { autoAnswerDialogs } = require( '../helpers/dialog' );
 
 const PICTURE = new Blob( [ 'picture' ], { type: 'image/png' } );
 const COVERED = [ { id: 'e1', kind: 'rect', tool: 'redact', mode: 'solid', rect: { x: 0, y: 0, width: 9, height: 9 } } ];
@@ -10,6 +11,7 @@ describe( 'Screenshots page', () => {
     let store;
     let canvas;
     let addedListeners;
+    let dialogs;
 
     async function openPage( { hash = '#/screenshots', items = [], before = () => { }, ...saved } = {} ) {
         history.replaceState( null, '', `/${hash}` );
@@ -68,13 +70,15 @@ describe( 'Screenshots page', () => {
         jest.spyOn( console, 'error' ).mockImplementation( () => { } );
         canvas = installCanvas();
         window.scrollTo = jest.fn();
-        window.confirm = jest.fn( () => true );
+        dialogs = autoAnswerDialogs();
         URL.createObjectURL = jest.fn( () => 'blob:picture' );
         URL.revokeObjectURL = jest.fn();
         chrome.downloads.download.mockResolvedValue( 1 );
     } );
 
     afterEach( () => expect( getHiddenFocusable() ).toEqual( [] ) );
+
+    afterEach( () => dialogs.stop() );
 
     afterEach( () => {
         store.__clearMemoryScreenshotLibrary();
@@ -165,9 +169,10 @@ describe( 'Screenshots page', () => {
 
         it( 'should delete only after asking', async () => {
             await openPage( { items: THREE } );
-            window.confirm.mockReturnValueOnce( false );
+            dialogs.answerNext( 'Cancel' );
             await choose( 'Map', 'Delete' );
             expect( titles() ).toHaveLength( 3 );
+            expect( dialogs.asked ).toEqual( [ [ 'Delete \u201cMap\u201d?', 'This can\u2019t be undone.' ] ] );
 
             await click( named( 'Actions for Map' ) );
             const remove = button( 'Delete', named( 'Actions for Map' ).parentElement );
@@ -182,9 +187,9 @@ describe( 'Screenshots page', () => {
             await openPage( { items: [ { ...THREE[ 0 ], edits: COVERED } ] } );
             await choose( 'Budget', 'Export' );
             expect( canvas.called( 'fillRect' ) ).toHaveLength( 1 );
-            expect( window.confirm ).not.toHaveBeenCalled();
+            expect( dialogs.asked ).toEqual( [] );
             await choose( 'Budget', 'Export original' );
-            expect( window.confirm ).toHaveBeenCalledTimes( 1 );
+            expect( dialogs.asked ).toHaveLength( 1 );
             expect( chrome.downloads.download.mock.calls.map( ( [ { filename } ] ) => filename ) )
                 .toEqual( [ '[2024-01-01 09.00.00 AM] Budget.png', '[2024-01-01 09.00.00 AM] Budget - original.png' ] );
         } );

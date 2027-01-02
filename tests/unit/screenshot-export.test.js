@@ -1,4 +1,5 @@
 const { installCanvas } = require( '../helpers/canvas' );
+const { autoAnswerDialogs } = require( '../helpers/dialog' );
 const { exportCanvas, exportEdited, exportOriginal } = require( '../../src/tools/screenshots/export' );
 
 describe( 'Screenshot export', () => {
@@ -8,6 +9,7 @@ describe( 'Screenshot export', () => {
         originalBlob: new Blob( [ 'original' ] ),
         edits: [ { kind: 'rect', tool: 'redact', mode: 'solid', rect: { x: 0, y: 0, width: 9, height: 9 } } ]
     };
+    let dialogs;
     const savedNames = () => chrome.downloads.download.mock.calls.map( ( [ { filename } ] ) => filename );
 
     beforeEach( () => {
@@ -15,12 +17,13 @@ describe( 'Screenshot export', () => {
         installCanvas();
         URL.createObjectURL = jest.fn( () => 'blob:image' );
         URL.revokeObjectURL = jest.fn();
-        window.confirm = jest.fn( () => true );
+        dialogs = autoAnswerDialogs();
         chrome.storage.local.get.mockResolvedValue( {} );
         chrome.downloads.download.mockResolvedValue( 1 );
     } );
 
     afterEach( () => {
+        dialogs.stop();
         jest.useRealTimers();
         jest.restoreAllMocks();
     } );
@@ -46,18 +49,21 @@ describe( 'Screenshot export', () => {
     } );
 
     it( 'should export the original only after a warning', async () => {
-        window.confirm.mockReturnValueOnce( false );
+        dialogs.answerNext( 'Cancel' );
         await expect( exportOriginal( item ) ).resolves.toBe( false );
         expect( chrome.downloads.download ).not.toHaveBeenCalled();
 
         await expect( exportOriginal( item ) ).resolves.toBe( true );
-        expect( window.confirm ).toHaveBeenCalledWith( expect.stringContaining( 'shows everything you covered' ) );
+        expect( dialogs.asked ).toEqual( [
+            [ 'Export the original image?', 'It shows everything you covered.' ],
+            [ 'Export the original image?', 'It shows everything you covered.' ]
+        ] );
         expect( URL.createObjectURL ).toHaveBeenCalledWith( item.originalBlob );
     } );
 
     it( 'should not warn when nothing was covered', async () => {
         await expect( exportOriginal( { ...item, edits: [] } ) ).resolves.toBe( true );
-        expect( window.confirm ).not.toHaveBeenCalled();
+        expect( dialogs.asked ).toEqual( [] );
     } );
 
     it( 'should free the image after the download has had time to start', async () => {

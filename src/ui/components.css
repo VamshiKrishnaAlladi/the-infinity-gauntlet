@@ -257,6 +257,20 @@ button {
     min-height: 36px;
 }
 
+.btn.danger {
+    color: var(--danger);
+}
+
+/* A destructive answer in a dialog is red through and through, so it can't pass for the safe one. */
+.ask-dialog .btn.danger {
+    border-color: var(--danger);
+    background: var(--danger-soft);
+}
+
+.ask-dialog .btn.danger:hover {
+    background: color-mix(in srgb, var(--danger) 22%, var(--surface));
+}
+
 .split > .btn.primary + .btn.primary:enabled {
     border-left-color: color-mix(in srgb, var(--on-accent) 30%, var(--accent));
 }

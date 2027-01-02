@@ -1,4 +1,6 @@
-const { askInDialog } = require( '../../src/ui/dialog' );
+const fs = require( 'fs' );
+const path = require( 'path' );
+const { askInDialog, askToDelete } = require( '../../src/ui/dialog' );
 
 describe( 'askInDialog', () => {
     const CHOICES = [
@@ -57,5 +59,24 @@ describe( 'askInDialog', () => {
         expect( document.activeElement.textContent ).toBe( 'Save' );
         press( 'Tab', { shiftKey: true } );
         expect( document.activeElement.textContent ).toBe( 'Discard' );
+    } );
+
+    it( 'should ask to delete with a red Delete after Cancel, which has focus first', async () => {
+        const answer = askToDelete( { title: 'Delete \u201cMap\u201d?', text: 'This can\u2019t be undone.' } );
+        expect( buttons().map( button => [ button.textContent, button.className ] ) ).toEqual( [ [ 'Cancel', 'btn' ], [ 'Delete', 'btn danger' ] ] );
+        expect( document.activeElement.textContent ).toBe( 'Cancel' );
+        buttons()[ 1 ].click();
+        await expect( answer ).resolves.toBe( true );
+
+        const cancelled = askToDelete( { title: 'Delete \u201cMap\u201d?' } );
+        press( 'Escape' );
+        await expect( cancelled ).resolves.toBe( false );
+    } );
+
+    it( 'should be what every page asks with, instead of the browser’s confirm, alert or prompt', () => {
+        const root = path.join( __dirname, '../../src' );
+        const files = fs.readdirSync( root, { recursive: true } ).filter( file => file.endsWith( '.js' ) && !file.startsWith( 'vendor' ) );
+        const native = files.filter( file => /\b(?:window\.)?(?:confirm|alert|prompt)\s*\(/.test( fs.readFileSync( path.join( root, file ), 'utf8' ) ) );
+        expect( native ).toEqual( [] );
     } );
 } );

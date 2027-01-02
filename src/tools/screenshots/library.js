@@ -1,6 +1,7 @@
 import '../../screenshot-store.js';
 import '../../utils/time-format.js';
 import { createButton, createMenuButton } from '../../ui/controls.js';
+import { askToDelete } from '../../ui/dialog.js';
 import { createElement, createIcon, createStone } from '../../ui/elements.js';
 import { createField, createProblemLine, createRefresher, replaceRows } from '../../ui/page-parts.js';
 import { getEditorAddress } from './addresses.js';
@@ -144,7 +145,7 @@ function createActions( { problem, announce, onRemoved } ) {
             if ( await exportOriginal( item ) ) announce( `Original of ${item.title} exported.` );
         }, 'Couldn\u2019t export it.' ),
         remove: ( { id, title } ) => run( async () => {
-            if ( !window.confirm( `Delete \u201c${title}\u201d? This can\u2019t be undone.` ) ) return;
+            if ( !await askToDelete( { title: `Delete \u201c${title}\u201d?`, text: 'This can\u2019t be undone.' } ) ) return;
             await screenshotStore.deleteScreenshotLibraryItem( id );
             announce( `${title} deleted.` );
             await onRemoved();

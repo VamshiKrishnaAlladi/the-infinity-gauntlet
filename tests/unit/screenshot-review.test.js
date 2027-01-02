@@ -4,6 +4,7 @@ const fs = require( 'fs' );
 const path = require( 'path' );
 const { installCanvas } = require( '../helpers/canvas' );
 const { getHiddenFocusable } = require( '../helpers/hidden-focus' );
+const { autoAnswerDialogs } = require( '../helpers/dialog' );
 
 const BODY = fs.readFileSync( path.join( __dirname, '../../src/screenshot-review.html' ), 'utf8' )
     .match( /<body>([\s\S]*)<\/body>/ )[ 1 ]
@@ -15,6 +16,7 @@ const REDACTION = { id: 'r1', kind: 'rect', tool: 'redact', mode: 'solid', rect:
 
 describe( 'Screenshot editor', () => {
     let store;
+    let dialogs;
     let navigation;
     let canvas;
     let addedListeners;
@@ -93,11 +95,13 @@ describe( 'Screenshot editor', () => {
         jest.spyOn( HTMLCanvasElement.prototype, 'getBoundingClientRect' ).mockReturnValue( { left: 0, top: 0, width: 500, height: 1000 } );
         URL.createObjectURL = jest.fn( () => 'blob:image' );
         URL.revokeObjectURL = jest.fn();
-        window.confirm = jest.fn( () => true );
+        dialogs = autoAnswerDialogs();
         chrome.downloads.download.mockResolvedValue( 1 );
     } );
 
     afterEach( () => expect( getHiddenFocusable() ).toEqual( [] ) );
+
+    afterEach( () => dialogs.stop() );
 
     afterEach( () => {
         store.__clearMemoryScreenshotLibrary();
@@ -526,9 +530,10 @@ describe( 'Screenshot editor', () => {
 
         it( 'should delete only after asking, then return to the library', async () => {
             await openEditor();
-            window.confirm.mockReturnValueOnce( false );
+            dialogs.answerNext( 'Cancel' );
             await click( byLabel( 'Delete screenshot' ) );
             expect( await saved() ).not.toBeNull();
+            expect( dialogs.asked[ 0 ] ).toEqual( [ expect.stringMatching( /^Delete \u201c.*\u201d\?$/ ), 'This can\u2019t be undone.' ] );
             await drag( { x: 100, y: 100 }, { x: 400, y: 300 } );
             await click( byLabel( 'Delete screenshot' ) );
             await waitForSave();
@@ -565,9 +570,9 @@ describe( 'Screenshot editor', () => {
             title.dispatchEvent( new Event( 'change' ) );
             await click( button( 'Export' ) );
             await click( byLabel( 'More export options' ) );
-            window.confirm.mockReturnValueOnce( false );
+            dialogs.answerNext( 'Cancel' );
             await click( button( 'Original image' ) );
-            expect( window.confirm ).toHaveBeenCalledWith( expect.stringContaining( 'shows everything you covered' ) );
+            expect( dialogs.asked ).toEqual( [ [ 'Export the original image?', 'It shows everything you covered.' ] ] );
             await click( byLabel( 'More export options' ) );
             await click( button( 'Original image' ) );
             expect( chrome.downloads.download.mock.calls.map( ( [ { filename } ] ) => filename ) )

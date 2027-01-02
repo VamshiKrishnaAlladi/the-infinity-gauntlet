@@ -395,12 +395,12 @@ describe( 'Earned time settings', () => {
         expect( cards()[ 1 ].classList.contains( 'open' ) ).toBe( false );
     } );
 
-    it( 'should open a new group in a card at the end of the list', async () => {
+    it( 'should open a new group in a card at the top of the list, and list it after the others once saved', async () => {
         await openBlocking( { synced: { earnedTimeGroups: [ FUN ] } } );
         await click( button( 'Add group' ) );
         const cards = [ ...named( 'Earning groups' ).children ];
         expect( cards ).toHaveLength( 2 );
-        expect( groupForm().closest( 'li' ) ).toBe( cards[ 1 ] );
+        expect( groupForm().closest( 'li' ) ).toBe( cards[ 0 ] );
         expect( document.activeElement ).toBe( document.getElementById( 'group-name' ) );
 
         await fillGroup( { name: 'Books', earn: 'read.example', spend: 'reddit.com' } );

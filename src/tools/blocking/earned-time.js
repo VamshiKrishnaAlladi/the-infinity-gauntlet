@@ -888,7 +888,7 @@ export function createEarnedTimeSection( { signal, announce } ) {
         if ( focusedName ) [ ...head.querySelectorAll( 'button' ) ].find( button => button.getAttribute( 'aria-label' ) === focusedName )?.focus();
     }
 
-    // A new group has no row yet, so it opens in a card of its own at the end of the list.
+    // A new group has no row yet, so it opens in a card of its own at the top of the list.
     function createDraftCard( id ) {
         const button = createElement( 'button', {
             className: 'row-open',
@@ -910,7 +910,7 @@ export function createEarnedTimeSection( { signal, announce } ) {
         row.append( editor.element );
         if ( !row.isConnected ) {
             list.querySelector( 'li:not([data-key])' )?.remove();
-            list.append( row );
+            list.prepend( row );
         }
         refreshExpanded();
     }
@@ -1012,7 +1012,7 @@ export function createEarnedTimeSection( { signal, announce } ) {
             if ( id.startsWith( DELETE_PREFIX ) && !groups.some( group => id === `${DELETE_PREFIX}${group.id}` ) ) cancelSlowChange( id );
         }
         const rows = [ ...groups.map( createGroupRow ), ...findWaitingNewGroups().map( createNewGroupRow ) ];
-        if ( openRow && !rows.includes( openRow ) ) rows.push( createDraftCard( openRow.dataset.key ) );
+        if ( openRow && !rows.includes( openRow ) ) rows.unshift( createDraftCard( openRow.dataset.key ) );
         replaceRows( list, rows.length > 0 ? rows : [ createEmptyRow(
             'No groups yet.'
         ) ] );

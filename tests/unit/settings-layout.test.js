@@ -55,7 +55,7 @@ describe( 'Settings page layout', () => {
             tag: header.tagName,
             mark: mark.classList.contains( 'stone' ),
             title: text.firstElementChild.tagName,
-            description: Boolean( text.children[ 1 ]?.matches( 'p.muted' ) && text.children[ 1 ].textContent.length > 0 )
+            description: Boolean( text.children[ 1 ]?.matches( 'p.muted.cut' ) && text.children[ 1 ].textContent.length > 0 )
         };
     };
 
@@ -69,12 +69,22 @@ describe( 'Settings page layout', () => {
         const heads = [ ...document.querySelectorAll( '#page .shead' ) ];
         for ( const head of heads ) {
             const [ text, action, ...rest ] = head.children;
+            const [ name, description, ...more ] = text.children;
             expect( {
                 parent: head.parentElement.className,
-                name: text.firstElementChild.tagName,
+                text: text.className,
+                name: name.tagName,
+                description: description ? description.className : 'none',
                 action: action ? action.className : 'none',
-                rest: rest.length
-            } ).toEqual( { parent: 'sec', name: 'H2', action: action ? 'shead-action' : 'none', rest: 0 } );
+                rest: rest.length + more.length
+            } ).toEqual( {
+                parent: 'sec',
+                text: 'shead-text',
+                name: 'H2',
+                description: description ? 'muted cut' : 'none',
+                action: action ? 'shead-action' : 'none',
+                rest: 0
+            } );
         }
     } );
 
@@ -120,7 +130,7 @@ describe( 'Shared settings parts', () => {
         [ 'filled pill choice', /variant:\s*'filled'/ ],
         [ 'icon-only button', /icon-only/ ],
         [ 'add button', /'add-item'/ ],
-        [ 'section', /className:\s*'(sec|shead|shead-action)'/ ],
+        [ 'section', /className:\s*'(sec|shead|shead-text|shead-action)'/ ],
         [ 'page header', /className:\s*'phead'|createElement\(\s*'h1'/ ],
         [ 'row name or details', /className:\s*'(row-name|row-details|row-text|choice-row)'/ ],
         [ 'switch', /className:\s*'switch'/ ]
@@ -156,6 +166,13 @@ describe( 'Shared settings parts', () => {
         expect( rule( '.row-details' ) ).toMatch( /white-space: nowrap;/ );
         expect( css.match( /\.rows > [^{]*\{[^}]*flex-wrap: wrap/g ) ).toBeNull();
         expect( css ).not.toMatch( /\.rows[^{]*\{[^}]*flex-direction: column/ );
+    } );
+
+    it( 'should keep a section\u2019s description on its name\u2019s line, giving way before the name', () => {
+        const css = read( 'main.css' );
+        expect( css ).toMatch( /\n\.shead-text \{[^}]*display: flex;[^}]*align-items: baseline;[^}]*min-width: 0;/ );
+        expect( css ).toMatch( /\n\.shead-text > h2 \{[^}]*flex: none;/ );
+        expect( read( 'ui/components.css' ) ).toMatch( /\n\.cut \{[^}]*white-space: nowrap;/ );
     } );
 
     it( 'should centre a section\u2019s action on the line of its name', () => {

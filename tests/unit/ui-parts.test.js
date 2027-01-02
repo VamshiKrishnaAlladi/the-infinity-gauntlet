@@ -1,7 +1,7 @@
 const { createAddButton, createIconButton, createPillChoice } = require( '../../src/ui/controls' );
 const { createElement, createPageMark } = require( '../../src/ui/elements' );
 const {
-    createActionRow, createChoiceRow, createPageHeader, createRowDetails, createRowName, createRowText, createRowsBox, createSection,
+    createActionRow, createChoiceRow, createPageHeader, createPageLine, createRowDetails, createRowName, createRowText, createRowsBox, createSection,
     createSettingRow
 } = require( '../../src/ui/page-parts' );
 
@@ -44,6 +44,21 @@ describe( 'Shared page parts', () => {
         const section = createSection( { title: 'Blocked sites', action: button, children: [ createRowsBox() ] } );
         expect( section.querySelector( '.shead > .shead-action' ).firstChild ).toBe( button );
         expect( createSection( { title: 'Plain', children: [] } ).querySelector( '.shead-action' ) ).toBeNull();
+    } );
+
+    it( 'should put a section\u2019s description on its name\u2019s line', () => {
+        const section = createSection( { title: 'Dark mode', description: 'What happens on sites set to Auto.', children: [] } );
+        expect( [ ...section.querySelector( '.shead > .shead-text' ).children ].map( part => [ part.tagName, part.className, part.textContent ] ) )
+            .toEqual( [ [ 'H2', '', 'Dark mode' ], [ 'P', 'muted cut', 'What happens on sites set to Auto.' ] ] );
+        expect( createSection( { title: 'Plain', children: [] } ).querySelector( '.shead-text' ).children ).toHaveLength( 1 );
+    } );
+
+    it( 'should keep the line under a page\u2019s name to one line, whole on hover when cut', () => {
+        const line = createPageLine( 'Capture pages, hide private details and keep them on this computer.' );
+        expect( [ line.tagName, line.className ] ).toEqual( [ 'P', 'muted cut' ] );
+        Object.defineProperties( line, { scrollWidth: { value: 300 }, clientWidth: { value: 200 } } );
+        line.dispatchEvent( new Event( 'pointerenter' ) );
+        expect( line.title ).toBe( line.textContent );
     } );
 
     it( 'should build a rows box with its tag, name and role', () => {

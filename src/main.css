@@ -258,6 +258,19 @@ main {
     gap: var(--s4);
 }
 
+/* The name keeps its room; the description beside it gives way first. */
+.shead-text {
+    display: flex;
+    flex: 1;
+    align-items: baseline;
+    gap: var(--s3);
+    min-width: 0;
+}
+
+.shead-text > h2 {
+    flex: none;
+}
+
 /* Centred on the name's line and overflowing it, so a button never pushes the section's first row down. */
 .shead-action {
     display: flex;

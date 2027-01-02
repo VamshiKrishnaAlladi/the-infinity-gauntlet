@@ -5,7 +5,7 @@ import { getToolList, isToolListKey } from './tools/tool-list.js';
 import { createToolSwitch } from './tools/tool-switch.js';
 import { createButton } from './ui/controls.js';
 import { createElement, createIcon, createPageMark, createStone } from './ui/elements.js';
-import { createPageHeader, createProblemLine, createRefresher } from './ui/page-parts.js';
+import { createPageHeader, createPageLine, createProblemLine, createRefresher } from './ui/page-parts.js';
 import { watchStorage } from './utils/settings-store.js';
 
 const LAST_PAGE_KEY = 'lastPage';
@@ -140,10 +140,6 @@ async function toggleSidebar() {
 
 // ---------- pages ----------
 
-function createDescription( page ) {
-    return createElement( 'p', { className: 'muted', children: [ page.description ] } );
-}
-
 function createPlainHeader( page ) {
     return createPageHeader( { mark: createPageMark( page.icon ), title: page.name } );
 }
@@ -153,7 +149,7 @@ function createToolHeader( tool ) {
     const stone = createStone( tool );
     const label = createElement( 'span' );
     const controller = new AbortController();
-    const description = createDescription( tool );
+    const description = createPageLine( tool.description );
     const toolSwitch = createToolSwitch( tool, {
         problem, announce, signal: controller.signal, onPending: isPending => { description.hidden = isPending; }
     } );

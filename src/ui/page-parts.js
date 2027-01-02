@@ -13,10 +13,17 @@ export function createPageHeader( { mark, title, description, pending, control, 
     } );
 }
 
-// An action beside a section's name takes no more height than the name, so every first row lines up.
+// The line under a page's name stays one line: on a narrow window it's cut short, with all of it on hover.
+export function createPageLine( text ) {
+    return showWholeWhenCut( createElement( 'p', { className: 'muted cut', children: [ text ] } ) );
+}
+
+// A section's description sits on its name's line, like a row's details, and is cut short before the name is.
+// An action beside the name takes no more height than the name, so every first row lines up.
 export function createSection( { title, description, action, children } ) {
-    const heading = createElement( 'div', { children: [ createElement( 'h2', { children: [ title ] } ) ] } );
-    if ( description ) heading.append( createElement( 'p', { className: 'muted', children: [ description ] } ) );
+    const parts = [ createElement( 'h2', { children: [ title ] } ) ];
+    if ( description ) parts.push( showWholeWhenCut( createElement( 'p', { className: 'muted cut', children: [ description ] } ) ) );
+    const heading = createElement( 'div', { className: 'shead-text', children: parts } );
     const actions = action ? [ createElement( 'div', { className: 'shead-action', children: [ action ] } ) ] : [];
     return createElement( 'section', {
         className: 'sec',

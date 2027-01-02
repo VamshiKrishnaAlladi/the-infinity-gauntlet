@@ -126,7 +126,7 @@ function showChoices( block, waitLength ) {
             attributes: { type: 'button' },
             children: [
                 createElement( 'b', { children: [ earnedTime.formatMinutes( minutes ) ] } ),
-                createElement( 'span', { className: 'small muted', children: [ `${seconds} s wait` ] } )
+                createElement( 'span', { className: 'small muted', children: [ `${earnedTime.formatSeconds( seconds )} wait` ] } )
             ]
         } );
         button.addEventListener( 'click', () => showWait( block, { minutes, seconds } ) );
@@ -284,7 +284,9 @@ function createBorrowing( earned ) {
     }
     const more = lender.loanMs > 0 ? ' more' : '';
     const buttons = earned.borrowMinutes.map( minutes => {
-        const button = createButton( { label: `Borrow ${minutes}${more} min`, onClick: () => borrow( minutes, button ) } );
+        const button = createButton( {
+            label: `Borrow ${earnedTime.formatMinutes( minutes )}${more}`, onClick: () => borrow( minutes, button )
+        } );
         return button;
     } );
     return [

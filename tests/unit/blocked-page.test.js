@@ -48,7 +48,7 @@ describe( 'Blocked page', () => {
             expect( getText( 'h1' ) ).toBe( 'reddit.com is blocked' );
             expect( document.title ).toBe( 'reddit.com is blocked' );
             expect( getText( '#detail' ) ).toBe( 'You were opening reddit.com/r/mechanicalkeyboards.' );
-            expect( getChoices() ).toEqual( [ '10 s wait', '20 s wait', '60 s wait' ] );
+            expect( getChoices() ).toEqual( [ '10 secs wait', '20 secs wait', '1 min wait' ] );
             expect( document.getElementById( 'card' ).hidden ).toBe( false );
         } );
 
@@ -85,7 +85,7 @@ describe( 'Blocked page', () => {
         } );
 
         it.each( [
-            [ 900, '15 min is up' ], [ 60, 'Your time is up' ], [ 45, 'Your time is up' ]
+            [ 900, '15 mins is up' ], [ 60, 'Your time is up' ], [ 45, 'Your time is up' ]
         ] )( 'should say that the time is up after %i seconds of access', async ( seconds, heading ) => {
             await open( { search: `${SEARCH}&ended=${seconds}` } );
             expect( getText( 'h1' ) ).toBe( heading );
@@ -102,10 +102,10 @@ describe( 'Blocked page', () => {
 
         it( 'should use the chosen length of the wait, and the standard one for an unknown value', async () => {
             await open( { synced: { blockWaitLength: 'long' } } );
-            expect( getChoices() ).toEqual( [ '30 s wait', '60 s wait', '120 s wait' ] );
+            expect( getChoices() ).toEqual( [ '30 secs wait', '1 min wait', '2 mins wait' ] );
 
             await open( { synced: { blockWaitLength: 'none' } } );
-            expect( getChoices() ).toEqual( [ '10 s wait', '20 s wait', '60 s wait' ] );
+            expect( getChoices() ).toEqual( [ '10 secs wait', '20 secs wait', '1 min wait' ] );
         } );
 
         it( 'should ignore the old allowed time in seconds', async () => {
@@ -117,8 +117,8 @@ describe( 'Blocked page', () => {
     describe( 'the wait', () => {
         it( 'should count down and only then offer to open the site', async () => {
             await open();
-            await press( '15 min' );
-            expect( getText( 'h2' ) ).toBe( 'Allow for 15 min' );
+            await press( '15 mins' );
+            expect( getText( 'h2' ) ).toBe( 'Allow for 15 mins' );
             expect( getText( '.count' ) ).toBe( '20' );
             expect( document.activeElement ).toBe( document.querySelector( 'h2' ) );
 
@@ -130,7 +130,7 @@ describe( 'Blocked page', () => {
 
             await pass( 14 );
             expect( getText( 'h2' ) ).toBe( 'Still want to open it?' );
-            await press( 'Open reddit.com for 15 min' );
+            await press( 'Open reddit.com for 15 mins' );
             expect( getSent( 'addBypass' ) ).toEqual( [ { type: 'addBypass', url: ADDRESS, minutes: 15 } ] );
             expect( page.openInPlace ).toHaveBeenCalledTimes( 1 );
             expect( page.openInPlace ).toHaveBeenCalledWith( ADDRESS );
@@ -138,7 +138,7 @@ describe( 'Blocked page', () => {
 
         it( 'should pause while the page is out of view', async () => {
             await open();
-            await press( '5 min' );
+            await press( '5 mins' );
             await pass( 4 );
             setVisibility( 'hidden' );
             await pass( 60 );
@@ -151,7 +151,7 @@ describe( 'Blocked page', () => {
 
         it( 'should not count a changed clock or time asleep', async () => {
             await open();
-            await press( '1 h' );
+            await press( '1 hr' );
             await pass( 1 );
             jest.setSystemTime( Date.now() + 3600000 );
             await pass( 1 );
@@ -166,20 +166,20 @@ describe( 'Blocked page', () => {
 
         it( 'should start from the beginning after choosing a different time', async () => {
             await open();
-            await press( '15 min' );
+            await press( '15 mins' );
             await pass( 15 );
             await press( 'Choose a different time' );
             expect( getChoices() ).toHaveLength( 3 );
             await pass( 30 );
             expect( getChoices() ).toHaveLength( 3 );
 
-            await press( '15 min' );
+            await press( '15 mins' );
             expect( getText( '.count' ) ).toBe( '20' );
         } );
 
         it( 'should ask for a new wait when a finished one goes unused for five minutes', async () => {
             await open();
-            await press( '5 min' );
+            await press( '5 mins' );
             await pass( 10 );
             await pass( 299 );
             expect( getButton( 'Open reddit.com' ) ).toBeDefined();
@@ -189,7 +189,7 @@ describe( 'Blocked page', () => {
 
         it( 'should ask for a new wait when Back returns to a finished one', async () => {
             await open();
-            await press( '5 min' );
+            await press( '5 mins' );
             await pass( 10 );
             const event = new Event( 'pageshow' );
             Object.defineProperty( event, 'persisted', { value: true } );
@@ -200,7 +200,7 @@ describe( 'Blocked page', () => {
 
         it( 'should stay ready and say so when opening fails', async () => {
             await open();
-            await press( '5 min' );
+            await press( '5 mins' );
             await pass( 10 );
             page.answers.addBypass = async () => ( { success: false, error: 'Storage full' } );
             await press( 'Open reddit.com' );
@@ -247,7 +247,7 @@ describe( 'Blocked page', () => {
 
         it( 'should not restart a wait when something else changes', async () => {
             await open();
-            await press( '15 min' );
+            await press( '15 mins' );
             await pass( 5 );
             await page.change( { blockedUrls: {} } );
             await page.change( { allowedUntil: {} }, 'local' );

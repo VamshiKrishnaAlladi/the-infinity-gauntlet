@@ -593,7 +593,8 @@ describe( 'Earned time tracker', () => {
                 await Promise.resolve();
                 expect( question().parentNode ).toBe( document.documentElement );
                 expect( part( 'h2' ).textContent ).toBe( 'youtube.com' );
-                expect( part( '.time' ).textContent ).toBe( '12:34' );
+                expect( part( '.time' ).textContent ).toBe( '12 mins 34 secs' );
+                expect( [ ...part( '.time' ).querySelectorAll( '.unit' ) ].map( unit => unit.textContent ) ).toEqual( [ ' mins', ' secs' ] );
                 expect( part( 'ul' ).hidden ).toBe( true );
                 expect( part( '[role="dialog"]' ).getAttribute( 'aria-modal' ) ).toBe( 'true' );
                 expect( indicator() ).toBeNull();
@@ -606,8 +607,8 @@ describe( 'Earned time tracker', () => {
                 send.mockResolvedValue( { ...ASKING, remainingMs: 90000, groups: [ { name: 'Fun', balanceMs: 60000 }, { name: 'Books', balanceMs: 30000 } ] } );
                 const tracker = await track( makePage() );
                 await Promise.resolve();
-                expect( part( '.time' ).textContent ).toBe( '1:30' );
-                expect( [ ...question().shadowRoot.querySelectorAll( 'li' ) ].map( item => item.textContent ) ).toEqual( [ 'Fun1:00', 'Books0:30' ] );
+                expect( part( '.time' ).textContent ).toBe( '1 min 30 secs' );
+                expect( [ ...question().shadowRoot.querySelectorAll( 'li' ) ].map( item => item.textContent ) ).toEqual( [ 'Fun1 min', 'Books30 secs' ] );
                 tracker.stop();
             } );
 
@@ -615,21 +616,22 @@ describe( 'Earned time tracker', () => {
                 send.mockResolvedValue( { ...ASKING, remainingMs: 180000, balanceMs: -120000, groups: [ { name: 'Fun', balanceMs: -120000, loanMs: 300000 } ] } );
                 const tracker = await track( makePage() );
                 await Promise.resolve();
-                expect( part( '.time' ).textContent ).toBe( '\u22122:00' );
+                expect( part( '.time' ).textContent ).toBe( '2 mins' );
                 expect( part( '.time' ).classList.contains( 'borrowed' ) ).toBe( true );
-                expect( part( '.time' ).nextElementSibling.textContent ).toBe( 'borrowed \u00b7 limit \u22125:00' );
+                expect( part( '.time' ).nextElementSibling.textContent ).toBe( 'borrowed \u00b7 limit 5 mins' );
                 expect( part( 'ul' ).hidden ).toBe( true );
                 tracker.stop();
             } );
 
-            it( 'splits by group in the same signed figures', async () => {
+            it( 'splits by group, saying which groups owe, as their headers do', async () => {
                 send.mockResolvedValue( { ...ASKING, remainingMs: 90000, balanceMs: 60000, groups: [
                     { name: 'Fun', balanceMs: 90000, loanMs: 0 }, { name: 'Books', balanceMs: -30000, loanMs: 0 }
                 ] } );
                 const tracker = await track( makePage() );
                 await Promise.resolve();
-                expect( part( '.time' ).textContent ).toBe( '1:00' );
-                expect( [ ...question().shadowRoot.querySelectorAll( 'li' ) ].map( item => item.textContent ) ).toEqual( [ 'Fun1:30', 'Books\u22120:30' ] );
+                expect( part( '.time' ).textContent ).toBe( '1 min' );
+                expect( [ ...question().shadowRoot.querySelectorAll( 'li' ) ].map( item => item.textContent ) ).toEqual( [ 'Fun1 min 30 secs', 'BooksOwes 30 secs' ] );
+                expect( question().shadowRoot.querySelector( 'li:last-child b' ).className ).toBe( 'owed' );
                 tracker.stop();
             } );
 

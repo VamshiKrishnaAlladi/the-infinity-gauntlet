@@ -21,7 +21,7 @@ const EDIT_PREFIX = 'group-edit:';
 const DELETE_PREFIX = 'group-delete:';
 const SAVED_SHOWN_MS = 2000;
 const NAME_MAX = 30;
-const CAP_UNITS = [ { value: 'min', minutes: 1, step: 5 }, { value: 'h', minutes: 60, step: 0.5 } ];
+const CAP_UNITS = [ { value: 'minutes', minutes: 1, step: 5 }, { value: 'hours', minutes: 60, step: 0.5 } ];
 
 export const EARNED_TIME_KEYS = [ GROUPS_KEY, earnedTime.BALANCES_KEY ];
 
@@ -264,7 +264,8 @@ function createRateField( { onChange, onInvalid } ) {
 }
 
 // − and + step a number field to the next multiple of the step, within its range; the field can still be typed in.
-// `getStep` gives { size, unit, lowest, highest }, which can change with the cap's unit. `after` joins the same capsule.
+// `getStep` gives { size, label, lowest, highest }, where `label` names one step, such as "30 mins"; all can change
+// with the cap's unit. `after` joins the same capsule.
 function createStepper( input, getStep, after = [] ) {
     const less = createButton( { variant: 'quiet', children: [ '\u2212' ], onClick: () => step( -1 ) } );
     const more = createButton( { variant: 'quiet', children: [ '+' ], onClick: () => step( 1 ) } );
@@ -281,13 +282,13 @@ function createStepper( input, getStep, after = [] ) {
     }
 
     function update() {
-        const { size, unit, lowest, highest } = getStep();
+        const { label, lowest, highest } = getStep();
         const value = Number( input.value );
         const isNumber = Boolean( input.value.trim() ) && Number.isFinite( value );
         less.disabled = isNumber && value <= lowest;
         more.disabled = isNumber && value >= highest;
-        less.setAttribute( 'aria-label', `${size} ${unit} less` );
-        more.setAttribute( 'aria-label', `${size} ${unit} more` );
+        less.setAttribute( 'aria-label', `${label} less` );
+        more.setAttribute( 'aria-label', `${label} more` );
     }
 
     input.addEventListener( 'input', update );
@@ -296,6 +297,8 @@ function createStepper( input, getStep, after = [] ) {
 
 // The cap is kept in minutes and entered in minutes or hours. A cap of whole hours shows in hours; any other shows
 // in minutes. The amount it comes to always shows beside it, since stepping makes the number itself less clear.
+// The unit list names units, not durations, in the same words durations use: "mins" and "hrs", or "min" and "hr"
+// beside a 1.
 function createLimitFields() {
     const [ lowestDays, highestDays ] = LIMITS.expiryDays;
     const [ lowestCap, highestCap ] = LIMITS.capMinutes;
@@ -316,13 +319,18 @@ function createLimitFields() {
     const unit = createElement( 'select', {
         className: 'field',
         attributes: { id: 'group-capUnit', 'aria-label': 'Unit of the balance cap' },
-        children: CAP_UNITS.map( ( { value } ) => createElement( 'option', { attributes: { value }, children: [ value ] } ) )
+        children: CAP_UNITS.map( ( { value } ) => createElement( 'option', { attributes: { value } } ) )
     } );
     const total = createElement( 'span', { attributes: { id: 'group-cap-total' } } );
-    const expirySteps = createStepper( expiry, () => ( { size: 1, unit: 'day', lowest: lowestDays, highest: highestDays } ) );
+    const expirySteps = createStepper( expiry, () => ( { size: 1, label: '1 day', lowest: lowestDays, highest: highestDays } ) );
     const capSteps = createStepper( cap, () => {
         const { minutes, step } = CAP_UNITS.find( ( { value } ) => value === unit.value );
-        return { size: step, unit: unit.value, lowest: Math.max( lowestCap / minutes, step === 0.5 ? 0.5 : lowestCap ), highest: highestCap / minutes };
+        return {
+            size: step,
+            label: earnedTime.formatMinutes( step * minutes ),
+            lowest: Math.max( lowestCap / minutes, step === 0.5 ? 0.5 : lowestCap ),
+            highest: highestCap / minutes
+        };
     }, [ createElement( 'span', { className: 'stepper-line', attributes: { 'aria-hidden': 'true' } } ), unit ] );
     const label = ( input, text ) => createElement( 'label', { attributes: { for: input.id }, children: [ text ] } );
     const element = createElement( 'fieldset', { className: 'group-limits', children: [
@@ -340,7 +348,12 @@ function createLimitFields() {
         return Math.abs( minutes - whole ) < 1e-9 ? whole : null;
     }
 
+    function nameUnits() {
+        for ( const option of unit.options ) option.textContent = earnedTime.nameDurationUnit( option.value, Number( cap.value ) );
+    }
+
     function showTotal() {
+        nameUnits();
         const minutes = readCap();
         total.textContent = minutes > 0 ? `\u2192 ${earnedTime.formatMinutes( minutes )}` : '';
         capSteps.update();
@@ -350,7 +363,7 @@ function createLimitFields() {
         expiry.value = String( expiryDays );
         const isHours = capMinutes > 0 && capMinutes % 60 === 0;
         cap.value = String( isHours ? capMinutes / 60 : capMinutes );
-        unit.value = isHours ? 'h' : 'min';
+        unit.value = isHours ? 'hours' : 'minutes';
         expirySteps.update();
         showTotal();
     }
@@ -378,6 +391,7 @@ function createLimitFields() {
     return { element, set, read, readLoose };
 }
 
+// A countdown that ticks every second stays a clock, such as 0:57, so its width doesn't jump as words change.
 function formatWait( seconds ) {
     return earnedTime.formatBalance( seconds * 1000 );
 }
@@ -790,7 +804,7 @@ export function createEarnedTimeSection( { signal, announce } ) {
         const amount = earnedTime.formatDurationWords( balanceMs );
         const isDeleting = await askToDelete( {
             title: `Delete \u201c${group.name}\u201d?`,
-            text: amount === '0 min' ? '' : `Its ${amount} ${kind} will be discarded.`
+            text: Math.floor( Math.abs( balanceMs ) / 1000 ) > 0 ? `Its ${amount} ${kind} will be discarded.` : ''
         } );
         if ( !isDeleting || !groups.some( other => other.id === group.id ) ) return;
         if ( editor.getEditingId() === group.id ) editor.close( { isAsking: false } );
@@ -813,21 +827,14 @@ export function createEarnedTimeSection( { signal, announce } ) {
         return loans[ group.id ] > 0;
     }
 
-    // The balance in words, such as "Earned 14 min 34 s" or "Owes 6 min", with only the amount stressed.
+    // The balance in words, such as "Earned 14 mins 34 secs" or "Owes 6 mins", with only the amount stressed.
     function createBalance( group ) {
-        const balanceMs = getGroupBalance( group );
+        const { word, amount, tone } = earnedTime.describeBalanceWords( getGroupBalance( group ), { isBorrowing: isBorrowing( group ) } );
         const balance = createElement( 'span', { className: 'head-balance' } );
-        let word = 'Earned';
-        if ( earnedTime.isOwing( balanceMs ) && isBorrowing( group ) ) {
-            word = 'Borrowed';
-            balance.classList.add( 'borrowed' );
-            balance.title = 'Borrowed: spending below zero, up to the loan';
-        } else if ( earnedTime.isOwing( balanceMs ) ) {
-            word = 'Owes';
-            balance.classList.add( 'owed' );
-            balance.title = 'Owed: earned time fills this first, and Spend sites wait until nothing is owed';
-        }
-        balance.append( `${word} `, createElement( 'b', { children: [ earnedTime.formatDurationWords( balanceMs ) ] } ) );
+        if ( tone ) balance.classList.add( tone );
+        if ( tone === 'borrowed' ) balance.title = 'Borrowed: spending below zero, up to the loan';
+        if ( tone === 'owed' ) balance.title = 'Owed: earned time fills this first, and Spend sites wait until nothing is owed';
+        balance.append( `${word} `, createElement( 'b', { children: [ amount ] } ) );
         return balance;
     }
 

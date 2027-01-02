@@ -417,20 +417,45 @@
         return Math.floor( -ms / 1000 ) > 0;
     }
 
-    function formatMinutes( minutes ) {
-        const hours = Math.floor( minutes / 60 );
-        const rest = minutes % 60;
-        if ( hours === 0 ) return `${rest} min`;
-        return rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
+    const DURATION_UNITS = { hours: [ 'hr', 'hrs' ], minutes: [ 'min', 'mins' ], seconds: [ 'sec', 'secs' ] };
+
+    // "hr" for exactly 1, "hrs" for any other amount, including 0 and 0.5.
+    function nameDurationUnit( unit, amount ) {
+        return DURATION_UNITS[ unit ][ amount === 1 ? 0 : 1 ];
     }
 
-    // "14 min 34 s" below an hour and "1 h 5 min" from one on, without a sign, so the words around it can say which.
-    function formatDurationWords( ms ) {
+    // Every time shown in words is built here, so they all read alike: its hours, minutes and seconds, leaving out
+    // the ones at zero. No sign, so the words around it can say which way it goes.
+    function getDurationParts( ms ) {
         const totalSeconds = Math.floor( Math.abs( ms ) / 1000 );
-        const minutes = Math.floor( totalSeconds / 60 );
-        const seconds = totalSeconds % 60;
-        if ( minutes >= 60 || seconds === 0 ) return formatMinutes( minutes );
-        return minutes === 0 ? `${seconds} s` : `${minutes} min ${seconds} s`;
+        const parts = [
+            { value: Math.floor( totalSeconds / 3600 ), unit: 'hours' },
+            { value: Math.floor( totalSeconds / 60 ) % 60, unit: 'minutes' },
+            { value: totalSeconds % 60, unit: 'seconds' }
+        ].filter( part => part.value > 0 );
+        const shown = parts.length > 0 ? parts : [ { value: 0, unit: 'minutes' } ];
+        return shown.map( ( { value, unit } ) => ( { value, unit: nameDurationUnit( unit, value ) } ) );
+    }
+
+    // "2 hrs 35 mins 5 secs", "1 hr 1 min 1 sec", "45 secs" or "0 mins".
+    function formatDurationWords( ms ) {
+        return getDurationParts( ms ).map( ( { value, unit } ) => `${value} ${unit}` ).join( ' ' );
+    }
+
+    function formatMinutes( minutes ) {
+        return formatDurationWords( minutes * 60000 );
+    }
+
+    function formatSeconds( seconds ) {
+        return formatDurationWords( seconds * 1000 );
+    }
+
+    // A balance as a word and an amount: "Earned 14 mins 34 secs", "Borrowed 2 mins" while a loan is being spent, or
+    // "Owes 6 mins", which earnings fill first. `tone` is null at or above zero.
+    function describeBalanceWords( ms, { isBorrowing = false } = {} ) {
+        const tone = !isOwing( ms ) ? null : isBorrowing ? 'borrowed' : 'owed';
+        const word = { borrowed: 'Borrowed', owed: 'Owes' }[ tone ] || 'Earned';
+        return { word, amount: formatDurationWords( ms ), tone };
     }
 
     function getGreatestDivisor( a, b ) {
@@ -501,6 +526,10 @@
         isOwing,
         formatMinutes,
         formatDurationWords,
+        getDurationParts,
+        nameDurationUnit,
+        formatSeconds,
+        describeBalanceWords,
         describeRate,
         RATE_FACTOR_LIMITS,
         parseRateFactor,

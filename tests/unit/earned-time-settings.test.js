@@ -116,11 +116,11 @@ describe( 'Earned time settings', () => {
         const head = row.querySelector( '.row-open' );
         expect( [ ...head.children ].map( child => [ child.className, child.textContent ] ) ).toEqual( [
             [ 'row-name', 'Fun' ],
-            [ 'row-details', '1 Earn · 1 Spend · 1 : 1 · Holds 2 h' ],
-            [ 'head-balance', 'Earned 1 min 30 s' ]
+            [ 'row-details', '1 Earn · 1 Spend · 1 : 1 · Holds 2 hrs' ],
+            [ 'head-balance', 'Earned 1 min 30 secs' ]
         ] );
         expect( head.querySelector( '.row-name' ).title ).toBe( 'Fun' );
-        expect( head.querySelector( '.head-balance b' ).textContent ).toBe( '1 min 30 s' );
+        expect( head.querySelector( '.head-balance b' ).textContent ).toBe( '1 min 30 secs' );
         expect( named( 'Earning groups' ).closest( 'section' ).textContent ).not.toContain( 'pays for' );
         const section = named( 'Earning groups' ).closest( 'section' );
         expect( section.querySelector( 'h2' ).textContent ).toBe( 'Earning groups' );
@@ -132,20 +132,20 @@ describe( 'Earned time settings', () => {
     it( 'should list a group below zero as owed once its loan is closed', async () => {
         await openBlocking( { synced: { earnedTimeGroups: [ FUN ] } }, { balances: { fun: -300000 }, loans: { fun: 0 } } );
         const row = named( 'Earning groups' ).children[ 0 ];
-        expect( row.querySelector( '.head-balance.owed' ).textContent ).toBe( 'Owes 5 min' );
-        expect( row.querySelector( '.head-balance.owed b' ).textContent ).toBe( '5 min' );
+        expect( row.querySelector( '.head-balance.owed' ).textContent ).toBe( 'Owes 5 mins' );
+        expect( row.querySelector( '.head-balance.owed b' ).textContent ).toBe( '5 mins' );
         expect( row.querySelector( '.head-balance' ).title ).toMatch( /^Owed: earned time fills this first/ );
     } );
 
     it( 'should list a group spending a loan as borrowed', async () => {
         await openBlocking( { synced: { earnedTimeGroups: [ FUN ] } }, { balances: { fun: -120000 }, loans: { fun: 300000 } } );
         const row = named( 'Earning groups' ).children[ 0 ];
-        expect( row.querySelector( '.head-balance.borrowed' ).textContent ).toBe( 'Borrowed 2 min' );
+        expect( row.querySelector( '.head-balance.borrowed' ).textContent ).toBe( 'Borrowed 2 mins' );
     } );
 
     it( 'should say a group has earned nothing yet in words', async () => {
         await openBlocking( { synced: { earnedTimeGroups: [ FUN ] } }, { balances: { fun: 0 } } );
-        expect( groupRow( 'Fun' ).querySelector( '.head-balance' ).textContent ).toBe( 'Earned 0 min' );
+        expect( groupRow( 'Fun' ).querySelector( '.head-balance' ).textContent ).toBe( 'Earned 0 mins' );
     } );
 
     it( 'should add a group', async () => {
@@ -268,7 +268,7 @@ describe( 'Earned time settings', () => {
         type( name, ' Fun ' );
         type( document.getElementById( 'group-capAmount' ), '120' );
         const unit = document.getElementById( 'group-capUnit' );
-        unit.value = 'min';
+        unit.value = 'minutes';
         unit.dispatchEvent( new Event( 'input', { bubbles: true } ) );
         setSites( 'Spend sites', ' reddit.com \nyoutube.com/watch' );
         await setRate( '2' );
@@ -349,7 +349,7 @@ describe( 'Earned time settings', () => {
         await openBlocking( { synced: { earnedTimeGroups: [ FUN ] } } );
         const row = groupRow( 'Fun' );
         expect( row.tagName ).toBe( 'BUTTON' );
-        expect( row.textContent ).toContain( 'Earned 1 min 30 s' );
+        expect( row.textContent ).toContain( 'Earned 1 min 30 secs' );
         expect( row.getAttribute( 'aria-expanded' ) ).toBe( 'false' );
         expect( button( 'Edit' ) ).toBeUndefined();
         expect( named( 'Earning groups' ).querySelector( '[aria-label="Delete Fun"]' ) ).not.toBeNull();
@@ -451,7 +451,7 @@ describe( 'Earned time settings', () => {
     it( 'should ask before deleting a closed group from its head, without opening it', async () => {
         await openBlocking( { synced: { earnedTimeGroups: [ { ...FUN, spendSites: [] } ] } } );
         await click( named( 'Delete Fun' ) );
-        expect( dialogText() ).toEqual( [ 'Delete \u201cFun\u201d?', 'Its 1 min 30 s earned will be discarded.' ] );
+        expect( dialogText() ).toEqual( [ 'Delete \u201cFun\u201d?', 'Its 1 min 30 secs earned will be discarded.' ] );
         expect( document.activeElement.textContent ).toBe( 'Cancel' );
         await answer( 'Cancel' );
         expect( groupForm() ).toBeNull();
@@ -464,8 +464,8 @@ describe( 'Earned time settings', () => {
     } );
 
     it.each( [
-        [ 'owed', { balances: { fun: -360000 }, loans: { fun: 0 } }, 'Its 6 min owed will be discarded.' ],
-        [ 'borrowed', { balances: { fun: -120000 }, loans: { fun: 300000 } }, 'Its 2 min borrowed will be discarded.' ],
+        [ 'owed', { balances: { fun: -360000 }, loans: { fun: 0 } }, 'Its 6 mins owed will be discarded.' ],
+        [ 'borrowed', { balances: { fun: -120000 }, loans: { fun: 300000 } }, 'Its 2 mins borrowed will be discarded.' ],
         [ 'nothing', { balances: { fun: 0 }, loans: { fun: 0 } }, null ]
     ] )( 'should say in words what a group with %s loses when it is deleted', async ( _, earned, text ) => {
         await openBlocking( { synced: { earnedTimeGroups: [ FUN ] } }, earned );
@@ -659,28 +659,28 @@ describe( 'Earned time settings', () => {
             expect( document.querySelector( 'label[for="group-capAmount"]' ).textContent ).toBe( 'Holds at most' );
             expect( capUnit().tagName ).toBe( 'SELECT' );
             expect( capUnit().classList.contains( 'field' ) ).toBe( true );
-            expect( [ ...capUnit().options ].map( option => option.value ) ).toEqual( [ 'min', 'h' ] );
+            expect( [ ...capUnit().options ].map( option => option.value ) ).toEqual( [ 'minutes', 'hours' ] );
             const foot = saveButton().parentElement;
             expect( [ ...foot.children ].map( child => child.getAttribute( 'role' ) || child.textContent ) ).toEqual( [ 'status', 'Save' ] );
         } );
 
         it( 'should show a cap of whole hours in hours, and any other in minutes, always with the amount beside it', async () => {
             await openBlocking( { synced: { earnedTimeGroups: [ FUN, { ...FUN, id: 'long', name: 'Long', earnSites: [ 'b.example' ], capMinutes: 150 } ] } } );
-            expect( groupRow( 'Fun' ).textContent ).toContain( 'Holds 2 h' );
-            expect( groupRow( 'Long' ).textContent ).toContain( 'Holds 2 h 30 min' );
+            expect( groupRow( 'Fun' ).textContent ).toContain( 'Holds 2 hrs' );
+            expect( groupRow( 'Long' ).textContent ).toContain( 'Holds 2 hrs 30 mins' );
 
             await click( groupRow( 'Fun' ) );
-            expect( [ capAmount().value, capUnit().value, capTotal() ] ).toEqual( [ '2', 'h', '\u2192 2 h' ] );
+            expect( [ capAmount().value, capUnit().value, capTotal() ] ).toEqual( [ '2', 'hours', '\u2192 2 hrs' ] );
             await click( groupRow( 'Long' ) );
-            expect( [ capAmount().value, capUnit().value, capTotal() ] ).toEqual( [ '150', 'min', '\u2192 2 h 30 min' ] );
-            setCap( '45', 'min' );
-            expect( capTotal() ).toBe( '\u2192 45 min' );
-            setCap( '4', 'h' );
-            expect( capTotal() ).toBe( '\u2192 4 h' );
-            setCap( '', 'h' );
+            expect( [ capAmount().value, capUnit().value, capTotal() ] ).toEqual( [ '150', 'minutes', '\u2192 2 hrs 30 mins' ] );
+            setCap( '45', 'minutes' );
+            expect( capTotal() ).toBe( '\u2192 45 mins' );
+            setCap( '4', 'hours' );
+            expect( capTotal() ).toBe( '\u2192 4 hrs' );
+            setCap( '', 'hours' );
             expect( capTotal() ).toBe( '' );
-            setCap( '1.5', 'h' );
-            expect( capTotal() ).toBe( '\u2192 1 h 30 min' );
+            setCap( '1.5', 'hours' );
+            expect( capTotal() ).toBe( '\u2192 1 hr 30 mins' );
         } );
 
         it( 'should show them as two lines under LIMITS, the cap\u2019s unit inside its stepper', async () => {
@@ -689,11 +689,11 @@ describe( 'Earned time settings', () => {
             const limits = groupForm().querySelector( '.group-limits' );
             expect( limits.querySelector( 'legend' ).textContent ).toBe( 'Limits' );
             const lines = [ ...limits.querySelectorAll( '.limit-line' ) ];
-            expect( lines.map( line => line.textContent ) ).toEqual( [ 'Expires after\u2212+days', 'Holds at most\u2212+minh\u2192 2 h' ] );
+            expect( lines.map( line => line.textContent ) ).toEqual( [ 'Expires after\u2212+days', 'Holds at most\u2212+minshrs\u2192 2 hrs' ] );
             expect( capUnit().closest( '.stepper' ) ).toBe( capAmount().closest( '.stepper' ) );
         } );
 
-        it( 'should step the expiry by a day, and the cap by 5 min or half an hour, within their limits', async () => {
+        it( 'should step the expiry by a day, and the cap by 5 mins or half an hour, within their limits', async () => {
             await openBlocking( { synced: { earnedTimeGroups: [ { ...FUN, expiryDays: 2, capMinutes: 7 } ] } } );
             await click( groupRow( 'Fun' ) );
             const expiry = document.getElementById( 'group-expiryDays' );
@@ -704,19 +704,19 @@ describe( 'Earned time settings', () => {
             await click( named( '1 day more' ) );
             expect( expiry.value ).toBe( '3' );
 
-            await click( named( '5 min more' ) );
+            await click( named( '5 mins more' ) );
             expect( capAmount().value ).toBe( '10' );
-            await click( named( '5 min less' ) );
-            await click( named( '5 min less' ) );
-            await click( named( '5 min less' ) );
+            await click( named( '5 mins less' ) );
+            await click( named( '5 mins less' ) );
+            await click( named( '5 mins less' ) );
             expect( capAmount().value ).toBe( '1' );
-            expect( named( '5 min less' ).disabled ).toBe( true );
+            expect( named( '5 mins less' ).disabled ).toBe( true );
 
-            setCap( '23.5', 'h' );
-            await click( named( '0.5 h more' ) );
-            expect( [ capAmount().value, named( '0.5 h more' ).disabled ] ).toEqual( [ '24', true ] );
-            await click( named( '0.5 h less' ) );
-            expect( [ capAmount().value, capTotal() ] ).toEqual( [ '23.5', '\u2192 23 h 30 min' ] );
+            setCap( '23.5', 'hours' );
+            await click( named( '30 mins more' ) );
+            expect( [ capAmount().value, named( '30 mins more' ).disabled ] ).toEqual( [ '24', true ] );
+            await click( named( '30 mins less' ) );
+            expect( [ capAmount().value, capTotal() ] ).toEqual( [ '23.5', '\u2192 23 hrs 30 mins' ] );
             expect( savedGroups()[ 0 ].capMinutes ).toBe( 7 );
 
             await save();
@@ -727,32 +727,32 @@ describe( 'Earned time settings', () => {
         it( 'should take the cap in minutes or hours, and keep it in minutes', async () => {
             await openBlocking( { synced: { earnedTimeGroups: [ FUN ] } } );
             await click( groupRow( 'Fun' ) );
-            setCap( '90', 'min' );
+            setCap( '90', 'minutes' );
             await save();
             expect( savedGroups()[ 0 ].capMinutes ).toBe( 90 );
 
-            setCap( '1.75', 'h' );
+            setCap( '1.75', 'hours' );
             await save();
             expect( named( 'Earning groups' ).textContent ).toContain( 'Changes apply in' );
             await click( named( 'Keep as it is Fun' ) );
 
-            setCap( '1', 'h' );
+            setCap( '1', 'hours' );
             await save();
             expect( savedGroups()[ 0 ].capMinutes ).toBe( 60 );
-            expect( groupRow( 'Fun' ).textContent ).toContain( 'Holds 1 h' );
+            expect( groupRow( 'Fun' ).textContent ).toContain( 'Holds 1 hr' );
         } );
 
         it( 'should refuse a cap or expiry out of range, or a part of a minute', async () => {
             await openBlocking();
             await click( button( 'Add group' ) );
             await fillGroup( { earn: 'a.example', spend: 'c.example', isSaving: false } );
-            for ( const [ amount, unit ] of [ [ '0', 'min' ], [ '25', 'h' ], [ '1.5', 'min' ], [ '', 'h' ] ] ) {
+            for ( const [ amount, unit ] of [ [ '0', 'minutes' ], [ '25', 'hours' ], [ '1.5', 'minutes' ], [ '', 'hours' ] ] ) {
                 setCap( amount, unit );
                 await save();
-                expect( problem() ).toBe( 'Enter a cap from 1 min to 24 h, in whole minutes.' );
+                expect( problem() ).toBe( 'Enter a cap from 1 min to 24 hrs, in whole minutes.' );
                 expect( capAmount().getAttribute( 'aria-invalid' ) ).toBe( 'true' );
             }
-            setCap( '24', 'h' );
+            setCap( '24', 'hours' );
             type( document.getElementById( 'group-expiryDays' ), '0' );
             await save();
             expect( problem() ).toBe( 'Enter whole days from 1 to 365.' );

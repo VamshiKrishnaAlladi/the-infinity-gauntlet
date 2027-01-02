@@ -193,7 +193,7 @@ describe( 'Weakening a block on the main page', () => {
             expect( getChosen() ).toBe( 'Standard' );
             await press( getButton( 'Long' ) );
             expect( [ getSaved(), getChosen() ] ).toEqual( [ 'long', 'Long' ] );
-            expect( document.querySelector( '.row-details' ).textContent ).toBe( '30 s for 5 min \u00b7 60 s for 15 min \u00b7 120 s for 1 h' );
+            expect( document.querySelector( '.row-details' ).textContent ).toBe( '30 secs for 5 mins \u00b7 1 min for 15 mins \u00b7 2 mins for 1 hr' );
             expect( document.activeElement ).toBe( getButton( 'Long' ) );
         } );
 
@@ -210,7 +210,7 @@ describe( 'Weakening a block on the main page', () => {
             await pass( 1 );
             expect( [ getSaved(), getChosen(), getBar() ] ).toEqual( [ 'short', 'Short', undefined ] );
             expect( document.querySelectorAll( '.pending-choice' ) ).toHaveLength( 0 );
-            expect( document.querySelector( '.row-details' ).textContent ).toBe( '5 s for 5 min \u00b7 10 s for 15 min \u00b7 30 s for 1 h' );
+            expect( document.querySelector( '.row-details' ).textContent ).toBe( '5 secs for 5 mins \u00b7 10 secs for 15 mins \u00b7 30 secs for 1 hr' );
             expect( document.querySelector( '.row-details' ).hidden ).toBe( false );
         } );
 

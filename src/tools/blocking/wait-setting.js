@@ -10,7 +10,7 @@ import { cancelSlowChange, getSlowChange, startSlowChange } from '../../utils/sl
 import { WEAKENING_SECONDS } from './weakening.js';
 
 const { WAIT_LENGTH_KEY, ACCESS_MINUTES, getWaitLength, getWaitSeconds, isShorterWait } = globalThis.InfinityGauntletBlockWaits;
-const { formatMinutes } = globalThis.InfinityGauntletEarnedTime;
+const { formatMinutes, formatSeconds } = globalThis.InfinityGauntletEarnedTime;
 const CHANGE_ID = 'wait-length';
 const TITLE = 'Length of the wait';
 const OPTIONS = [
@@ -18,7 +18,7 @@ const OPTIONS = [
 ];
 
 function describeLength( length ) {
-    return ACCESS_MINUTES.map( minutes => `${getWaitSeconds( length, minutes )} s for ${formatMinutes( minutes )}` ).join( ' \u00b7 ' );
+    return ACCESS_MINUTES.map( minutes => `${formatSeconds( getWaitSeconds( length, minutes ) )} for ${formatMinutes( minutes )}` ).join( ' \u00b7 ' );
 }
 
 function getLabel( length ) {

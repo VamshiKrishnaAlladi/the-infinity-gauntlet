@@ -318,7 +318,7 @@ describe( 'Earned time', () => {
     describe( 'borrowing', () => {
         const group = makeGroup();
 
-        it( 'lends 5 or 10 min only at exactly 0:00 with no loan, and adds no time', () => {
+        it( 'lends 5 or 10 mins only at exactly 0:00 with no loan, and adds no time', () => {
             const empty = earnedTime.readGroupState( {}, 'g1' );
             expect( earnedTime.getBorrowMinutes( empty, group, NOW ) ).toEqual( [ 5, 10 ] );
             const lent = earnedTime.borrow( empty, 10 );
@@ -332,7 +332,7 @@ describe( 'Earned time', () => {
             expect( earnedTime.getBorrowMinutes( stateWith( [ [ NOW, 1000 ] ] ), group, NOW ) ).toEqual( [] );
         } );
 
-        it( 'tops a used-up 5 min loan up by 5, to \u221210:00 at most, until it is being paid back', () => {
+        it( 'tops a used-up 5 mins loan up by 5, to \u221210:00 at most, until it is being paid back', () => {
             const [ usedUp ] = earnedTime.spend( [ { group, state: earnedTime.borrow( stateWith( [] ), 5 ) } ], 5 * MINUTE_MS, NOW );
             expect( earnedTime.getBalanceMs( usedUp, group, NOW ) ).toBe( -5 * MINUTE_MS );
             expect( earnedTime.getBorrowMinutes( usedUp, group, NOW ) ).toEqual( [ 5 ] );
@@ -407,10 +407,30 @@ describe( 'Earned time', () => {
             expect( earnedTime.formatBalance( 65000 ) ).toBe( '1:05' );
             expect( earnedTime.formatBalance( 3 * 3600000 + 61000 ) ).toBe( '3:01:01' );
             expect( earnedTime.formatBalance( -5 ) ).toBe( '0:00' );
-            expect( earnedTime.formatMinutes( 90 ) ).toBe( '1 h 30 min' );
+            expect( earnedTime.formatMinutes( 90 ) ).toBe( '1 hr 30 mins' );
             expect( [ 874000, 360000, -360000, 45000, 0, 400, 3600000 + 65000, 2 * 3600000 ].map( earnedTime.formatDurationWords ) )
-                .toEqual( [ '14 min 34 s', '6 min', '6 min', '45 s', '0 min', '0 min', '1 h 1 min', '2 h' ] );
-            expect( earnedTime.describeRate( makeGroup( { earnMinutes: 2, spendMinutes: 1 } ) ) ).toBe( '2 min on Earn sites earns 1 min' );
+                .toEqual( [ '14 mins 34 secs', '6 mins', '6 mins', '45 secs', '0 mins', '0 mins', '1 hr 1 min 5 secs', '2 hrs' ] );
+            expect( earnedTime.describeRate( makeGroup( { earnMinutes: 2, spendMinutes: 1 } ) ) ).toBe( '2 mins on Earn sites earns 1 min' );
+        } );
+
+        it( 'writes every duration in words with short units, singular only for exactly 1', () => {
+            expect( [ 9305000, 3661000, 3605000, 60000, 1000 ].map( earnedTime.formatDurationWords ) )
+                .toEqual( [ '2 hrs 35 mins 5 secs', '1 hr 1 min 1 sec', '1 hr 5 secs', '1 min', '1 sec' ] );
+            expect( earnedTime.getDurationParts( 3661000 ) ).toEqual( [
+                { value: 1, unit: 'hr' }, { value: 1, unit: 'min' }, { value: 1, unit: 'sec' }
+            ] );
+            expect( [ earnedTime.formatSeconds( 90 ), earnedTime.formatMinutes( 150 ) ] ).toEqual( [ '1 min 30 secs', '2 hrs 30 mins' ] );
+            expect( [ [ 'hours', 1 ], [ 'hours', 0.5 ], [ 'minutes', 0 ], [ 'seconds', 2 ] ].map( pair => earnedTime.nameDurationUnit( ...pair ) ) )
+                .toEqual( [ 'hr', 'hrs', 'mins', 'secs' ] );
+        } );
+
+        it( 'reads a balance as a word and an amount, as the group headers and the spend question show it', () => {
+            expect( [ earnedTime.describeBalanceWords( 874000 ), earnedTime.describeBalanceWords( -120000, { isBorrowing: true } ),
+                earnedTime.describeBalanceWords( -360000 ) ] ).toEqual( [
+                { word: 'Earned', amount: '14 mins 34 secs', tone: null },
+                { word: 'Borrowed', amount: '2 mins', tone: 'borrowed' },
+                { word: 'Owes', amount: '6 mins', tone: 'owed' }
+            ] );
         } );
 
         it( 'writes a balance below zero with a minus sign', () => {

@@ -87,6 +87,14 @@ describe( 'Settings page layout', () => {
         }
     } );
 
+    // Single letters ("5 s", "2 h") and singular units beside any number but 1 ("5 min") are the forms replaced by
+    // the shared formatter's "5 secs", "2 hrs" and "5 mins".
+    it.each( ROUTES )( 'should write every duration on %s with short words, singular only for 1', async hash => {
+        await openRoute( hash );
+        const text = [ document.body.textContent, ...[ ...document.querySelectorAll( 'option' ) ].map( option => option.textContent ) ].join( ' | ' );
+        expect( text.match( /\b\d+(?:\.\d+)?\s?(?:h|m|s)\b|\b(?!1 )\d+(?:\.\d+)? (?:min|hr|sec)\b/g ) ).toBeNull();
+    } );
+
     it.each( ROUTES )( 'should put every row of %s in the shared rows box', async hash => {
         await openRoute( hash );
         for ( const rows of document.querySelectorAll( '#page .rows' ) ) expect( rows.className ).toBe( 'box rows' );

@@ -6,7 +6,7 @@ const SEARCH = `?url=${encodeURIComponent( ADDRESS )}`;
 function makeGroup( overrides = {} ) {
     return {
         id: 'fun', name: 'Fun', earnSites: [ 'learn.example', 'page:https://read.example/a' ],
-        rate: '10 min on Earn sites earns 10 min', balanceMs: 0, loanMs: 0, ...overrides
+        rate: '10 mins on Earn sites earns 10 mins', balanceMs: 0, loanMs: 0, ...overrides
     };
 }
 
@@ -66,13 +66,13 @@ describe( 'Blocked page with earned time', () => {
         expect( document.querySelectorAll( '.earn-group' ) ).toHaveLength( 2 );
     } );
 
-    it( 'should offer 5 or 10 min at 0:00, then borrow and open the site, which asks before spending', async () => {
+    it( 'should offer 5 or 10 mins at 0:00, then borrow and open the site, which asks before spending', async () => {
         page = await open( outOfTime() );
         page.answers.borrowEarnedTime = async () => ( { success: true, groupName: 'Fun' } );
 
         expect( getText( '#step' ) ).toContain( 'Borrow from Fun' );
-        expect( [ ...document.querySelectorAll( '#step button' ) ].map( button => button.textContent ) ).toEqual( [ 'Borrow 5 min', 'Borrow 10 min' ] );
-        await press( 'Borrow 10 min' );
+        expect( [ ...document.querySelectorAll( '#step button' ) ].map( button => button.textContent ) ).toEqual( [ 'Borrow 5 mins', 'Borrow 10 mins' ] );
+        await press( 'Borrow 10 mins' );
 
         expect( page.sent ).toContainEqual( { type: 'borrowEarnedTime', url: ADDRESS, minutes: 10 } );
         expect( page.openInPlace ).toHaveBeenCalledWith( ADDRESS );
@@ -97,14 +97,14 @@ describe( 'Blocked page with earned time', () => {
         expect( getText( '#step' ) ).toContain( 'Earn back to 0:00 to open Spend sites again.' );
     } );
 
-    it( 'should offer 5 more min once a 5 min loan is used up and not yet paid back', async () => {
+    it( 'should offer 5 mins more once a 5 mins loan is used up and not yet paid back', async () => {
         page = await open( owing( { balanceMs: -300000, loanMs: 300000 }, [ 5 ] ) );
         page.answers.borrowEarnedTime = async () => ( { success: true, groupName: 'Fun' } );
 
         expect( getText( 'h1' ) ).toBe( 'You owe 5:00' );
-        expect( [ ...document.querySelectorAll( '#step button' ) ].map( button => button.textContent ) ).toEqual( [ 'Borrow 5 more min' ] );
+        expect( [ ...document.querySelectorAll( '#step button' ) ].map( button => button.textContent ) ).toEqual( [ 'Borrow 5 mins more' ] );
         expect( getText( '#step' ) ).toContain( 'down to \u221210:00 in all' );
-        await press( 'Borrow 5 more min' );
+        await press( 'Borrow 5 mins more' );
         expect( page.sent ).toContainEqual( { type: 'borrowEarnedTime', url: ADDRESS, minutes: 5 } );
     } );
 

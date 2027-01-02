@@ -151,6 +151,7 @@
         h2 { margin: 0; font-size: 17px; line-height: 22px; font-weight: 650; overflow-wrap: anywhere; }
         .muted { color: #aab1be; font-size: 13px; line-height: 18px; }
         .time { margin: 0; font-size: 40px; line-height: 44px; font-weight: 650; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+        .time .unit { font-size: 22px; font-weight: 600; letter-spacing: 0; }
         ul { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
         li { display: flex; justify-content: space-between; gap: 12px; color: #aab1be; font-size: 13px; line-height: 18px; }
         .owed, li b.owed { color: #ff9389; }
@@ -172,6 +173,21 @@
         if ( text !== undefined ) element.textContent = text;
         element.append( ...children );
         return element;
+    }
+
+    // "1 hr 35 mins 5 secs" with its numbers large and its units small, reading the same as everywhere else in words.
+    function createDuration( doc, ms ) {
+        return earnedTime.getDurationParts( ms ).flatMap( ( { value, unit }, index ) => [
+            `${index > 0 ? ' ' : ''}${value}`, createPart( doc, 'span', { className: 'unit', text: ` ${unit}` } )
+        ] );
+    }
+
+    // A group's share: its amount, said as borrowed or owed below zero, as on the group's own header.
+    function createShare( doc, group ) {
+        const { word, amount, tone } = earnedTime.describeBalanceWords( group.balanceMs, { isBorrowing: group.loanMs > 0 } );
+        const figure = createPart( doc, 'b', { className: tone || undefined, text: amount } );
+        const value = createPart( doc, 'span', { children: tone ? [ `${word} `, figure ] : [ figure ] } );
+        return createPart( doc, 'li', { children: [ createPart( doc, 'span', { text: group.name } ), value ] } );
     }
 
     // Asks before a Spend site uses earned time, over the page itself. Pages can't reach into it, remove it
@@ -269,18 +285,13 @@
 
         function render( { remainingMs, balanceMs = remainingMs, groups } ) {
             const isBorrowed = earnedTime.isOwing( balanceMs );
-            time.textContent = earnedTime.formatSignedBalance( balanceMs );
+            time.replaceChildren( ...createDuration( doc, balanceMs ) );
             time.classList.toggle( 'borrowed', isBorrowed );
             const limitMs = groups.reduce( ( total, group ) => total + ( group.loanMs || 0 ), 0 );
             under.textContent = isBorrowed
-                ? `${earnedTime.LABELS.borrowed} \u00b7 limit ${earnedTime.formatSignedBalance( -limitMs )}`
+                ? `${earnedTime.LABELS.borrowed} \u00b7 limit ${earnedTime.formatDurationWords( limitMs )}`
                 : 'left to spend';
-            shares.replaceChildren( ...( groups.length > 1 ? groups.map( group => {
-                const figure = createPart( doc, 'b', { text: earnedTime.formatSignedBalance( group.balanceMs ) } );
-                const isOwing = earnedTime.isOwing( group.balanceMs );
-                figure.classList.toggle( group.loanMs > 0 ? 'borrowed' : 'owed', isOwing );
-                return createPart( doc, 'li', { children: [ createPart( doc, 'span', { text: group.name } ), figure ] } );
-            } ) : [] ) );
+            shares.replaceChildren( ...( groups.length > 1 ? groups.map( group => createShare( doc, group ) ) : [] ) );
             shares.hidden = groups.length < 2;
         }
 

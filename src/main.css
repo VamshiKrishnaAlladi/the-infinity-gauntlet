@@ -414,6 +414,7 @@ main {
 /* A group's card: its head, and the editor under it while it is open. */
 .rows > .group-card {
     display: block;
+    min-height: 0;
     padding: 0;
 }
 
@@ -449,25 +450,46 @@ main {
     flex: none;
     margin-left: auto;
     padding-left: var(--s2);
-    color: var(--text);
+    color: var(--text-2);
     font-size: 13px;
-    font-weight: 600;
     white-space: nowrap;
 }
 
-.head-balance.owed {
+.head-balance b {
+    color: var(--text);
+    font-weight: 600;
+}
+
+.head-balance.owed b {
     color: var(--danger);
 }
 
-.head-balance.borrowed {
+.head-balance.borrowed b {
     color: var(--accent-text);
 }
 
-.editor-top .name-count {
-    flex: none;
+/* The count sits inside the name field, at its right end, so typing never shifts anything. */
+.name-field {
+    position: relative;
+    display: flex;
+    flex: 1;
+    min-width: 0;
 }
 
-.editor-top .name-count.over {
+.name-field > .group-name {
+    padding-right: 60px;
+}
+
+.name-field > .name-count {
+    position: absolute;
+    top: 50%;
+    right: 12px;
+    transform: translateY(-50%);
+    pointer-events: none;
+    font-variant-numeric: tabular-nums;
+}
+
+.name-field > .name-count.over {
     color: var(--danger);
 }
 

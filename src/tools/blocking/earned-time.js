@@ -18,7 +18,6 @@ const EDIT_PREFIX = 'group-edit:';
 const DELETE_PREFIX = 'group-delete:';
 const SAVED_SHOWN_MS = 2000;
 const NAME_MAX = 30;
-const NAME_COUNT_FROM = 25;
 const CAP_UNITS = [ { value: 'min', minutes: 1, step: 5 }, { value: 'h', minutes: 60, step: 0.5 } ];
 
 export const EARNED_TIME_KEYS = [ GROUPS_KEY, earnedTime.BALANCES_KEY ];
@@ -399,7 +398,9 @@ function createEditor( { onSave, onOpen, onClose, getWaitSeconds } ) {
         className: 'editor',
         attributes: { novalidate: '', 'aria-label': 'Group' },
         children: [
-            createElement( 'div', { className: 'editor-top', children: [ name, nameCount, close ] } ),
+            createElement( 'div', { className: 'editor-top', children: [
+                createElement( 'div', { className: 'name-field', children: [ name, nameCount ] } ), close
+            ] } ),
             createElement( 'div', { className: 'group-flow', children: [ siteLists.earn.element, rate.element, siteLists.spend.element ] } ),
             limits.element,
             problem.element,
@@ -424,7 +425,6 @@ function createEditor( { onSave, onOpen, onClose, getWaitSeconds } ) {
     // A name saved before the limit keeps its length until it is saved again, so the count can read over it.
     function showNameCount() {
         const { length } = name.value;
-        nameCount.hidden = length < NAME_COUNT_FROM;
         nameCount.textContent = `${length}/${NAME_MAX}`;
         nameCount.classList.toggle( 'over', length > NAME_MAX );
     }
@@ -774,21 +774,21 @@ export function createEarnedTimeSection( { signal, announce } ) {
         return loans[ group.id ] > 0;
     }
 
-    // The balance in words, such as "Earned 14 min 34 s" or "Owes 6 min".
+    // The balance in words, such as "Earned 14 min 34 s" or "Owes 6 min", with only the amount stressed.
     function createBalance( group ) {
         const balanceMs = getGroupBalance( group );
-        const amount = earnedTime.formatDurationWords( balanceMs );
         const balance = createElement( 'span', { className: 'head-balance' } );
-        if ( !earnedTime.isOwing( balanceMs ) ) balance.textContent = `Earned ${amount}`;
-        else if ( isBorrowing( group ) ) {
-            balance.textContent = `Borrowed ${amount}`;
+        let word = 'Earned';
+        if ( earnedTime.isOwing( balanceMs ) && isBorrowing( group ) ) {
+            word = 'Borrowed';
             balance.classList.add( 'borrowed' );
             balance.title = 'Borrowed: spending below zero, up to the loan';
-        } else {
-            balance.textContent = `Owes ${amount}`;
+        } else if ( earnedTime.isOwing( balanceMs ) ) {
+            word = 'Owes';
             balance.classList.add( 'owed' );
             balance.title = 'Owed: earned time fills this first, and Spend sites wait until it is back to 0:00';
         }
+        balance.append( `${word} `, createElement( 'b', { children: [ earnedTime.formatDurationWords( balanceMs ) ] } ) );
         return balance;
     }
 
@@ -1029,7 +1029,6 @@ export function createEarnedTimeSection( { signal, announce } ) {
     } );
     const element = createSection( {
         title: LABELS.feature,
-        description: `Time on ${LABELS.earnSites} pays for time on ${LABELS.spendSites}.`,
         action: newGroup,
         children: [
             list, listProblem.element,

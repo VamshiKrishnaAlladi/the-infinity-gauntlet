@@ -115,6 +115,8 @@ describe( 'Earned time settings', () => {
             [ 'head-balance', 'Earned 1 min 30 s' ]
         ] );
         expect( head.querySelector( '.head-name' ).title ).toBe( 'Fun' );
+        expect( head.querySelector( '.head-balance b' ).textContent ).toBe( '1 min 30 s' );
+        expect( named( 'Earned time groups' ).closest( 'section' ).textContent ).not.toContain( 'pays for' );
         expect( row.textContent ).not.toContain( '5:00' );
     } );
 
@@ -122,6 +124,7 @@ describe( 'Earned time settings', () => {
         await openBlocking( { synced: { earnedTimeGroups: [ FUN ] } }, { balances: { fun: -300000 }, loans: { fun: 0 } } );
         const row = named( 'Earned time groups' ).children[ 0 ];
         expect( row.querySelector( '.head-balance.owed' ).textContent ).toBe( 'Owes 5 min' );
+        expect( row.querySelector( '.head-balance.owed b' ).textContent ).toBe( '5 min' );
         expect( row.querySelector( '.head-balance' ).title ).toMatch( /^Owed: earned time fills this first/ );
     } );
 
@@ -215,16 +218,15 @@ describe( 'Earned time settings', () => {
         expect( details().hidden ).toBe( false );
     } );
 
-    it( 'should keep group names to 30 characters, counting from 25', async () => {
+    it( 'should keep group names to 30 characters, with a count that always shows', async () => {
         await openBlocking();
         await click( button( 'New group' ) );
         const name = document.getElementById( 'group-name' );
         const count = document.getElementById( 'group-name-count' );
         expect( name.getAttribute( 'maxlength' ) ).toBe( '30' );
-        type( name, 'a'.repeat( 24 ) );
-        expect( count.hidden ).toBe( true );
+        expect( [ count.hidden, count.textContent, count.parentElement ] ).toEqual( [ false, '0/30', name.parentElement ] );
         type( name, 'a'.repeat( 25 ) );
-        expect( [ count.hidden, count.textContent ] ).toEqual( [ false, '25/30' ] );
+        expect( count.textContent ).toBe( '25/30' );
     } );
 
     it( 'should leave a longer name from before as it is until the group is saved again', async () => {

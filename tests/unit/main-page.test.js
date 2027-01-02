@@ -1,6 +1,7 @@
 const { BODY, createExtension, settle } = require( '../helpers/main-page' );
 const { installCanvas } = require( '../helpers/canvas' );
 const { getHiddenFocusable } = require( '../helpers/hidden-focus' );
+const { autoAnswerDialogs } = require( '../helpers/dialog' );
 
 const minutes = count => count * 60000;
 const allow = ( entry, remainingMs ) => (
@@ -303,6 +304,7 @@ describe( 'Main page', () => {
         const tags = () => rowsOf( 'Blocked sites' ).map( row => row.querySelector( '.tag' )?.textContent );
 
         async function add( address, scope = 'site' ) {
+            if ( !document.getElementById( 'site-address' ) ) await click( byText( 'button', 'Add site' ) );
             document.getElementById( 'site-address' ).value = address;
             document.getElementById( 'block-scope' ).value = scope;
             document.querySelector( 'form' ).dispatchEvent( new Event( 'submit', { cancelable: true, bubbles: true } ) );
@@ -328,7 +330,7 @@ describe( 'Main page', () => {
             await openMainPage( { hash: '#/blocking' } );
             await add( address, scope );
             expect( extension.state.synced.blockedUrls ).toEqual( [ entry ] );
-            expect( document.getElementById( 'site-address' ).value ).toBe( '' );
+            expect( document.getElementById( 'site-address' ) ).toBeNull();
         } );
 
         it.each( [ '', 'reddit', 'two words.com', 'ftp://example.com', 'chrome://settings' ] )(
@@ -359,6 +361,108 @@ describe( 'Main page', () => {
 
             await click( named( 'End access to reddit.com now' ) );
             expect( named( 'Blocked sites' ).textContent ).not.toContain( 'Allowed' );
+        } );
+
+        describe( 'the new site card', () => {
+            const addSite = () => byText( '.shead button', 'Add site' );
+            const address = () => document.getElementById( 'site-address' );
+            const typeAddress = value => {
+                address().value = value;
+                address().dispatchEvent( new Event( 'input', { bubbles: true } ) );
+            };
+            let dialogs;
+
+            beforeEach( () => {
+                dialogs = autoAnswerDialogs();
+            } );
+
+            afterEach( () => dialogs.stop() );
+
+            it( 'should offer + Add site in the heading, with no form and no blank box while nothing is blocked', async () => {
+                await openMainPage( { hash: '#/blocking' } );
+                const section = named( 'Blocked sites' ).closest( 'section' );
+                expect( [ addSite().className, addSite().querySelector( '.icon' ).dataset.icon ] ).toEqual( [ 'btn add-item', 'plus' ] );
+                expect( section.querySelector( 'form' ) ).toBeNull();
+                expect( rowsOf( 'Blocked sites' ).map( row => row.textContent ) ).toEqual( [ 'Nothing is blocked yet.' ] );
+            } );
+
+            it( 'should open a card at the top of the list with the address focused', async () => {
+                await openMainPage( { hash: '#/blocking', synced: { blockedUrls: [ 'x.com', 'reddit.com' ] } } );
+                await click( addSite() );
+                const [ first, ...others ] = rowsOf( 'Blocked sites' );
+                expect( first.querySelector( 'form' ).getAttribute( 'aria-label' ) ).toBe( 'New blocked site' );
+                expect( others.map( row => row.querySelector( 'h3' ).textContent ) ).toEqual( [ 'reddit.com', 'x.com' ] );
+                expect( document.activeElement ).toBe( address() );
+                expect( document.getElementById( 'block-scope' ).value ).toBe( 'site' );
+                expect( [ ...first.querySelectorAll( 'button' ) ].map( button => button.getAttribute( 'aria-label' ) || button.textContent ) )
+                    .toEqual( [ 'Close new site', 'Add' ] );
+            } );
+
+            it.each( [
+                [ 'closed', () => click( named( 'Close new site' ) ) ],
+                [ 'closed with Escape', () => address().dispatchEvent( new KeyboardEvent( 'keydown', { key: 'Escape', bubbles: true } ) ) ],
+                [ 'left for an entry', () => click( named( 'Edit x.com' ) ) ]
+            ] )( 'should let an untouched card go when %s, without asking', async ( _, leave ) => {
+                await openMainPage( { hash: '#/blocking', synced: { blockedUrls: [ 'x.com' ] } } );
+                await click( addSite() );
+                document.getElementById( 'block-scope' ).value = 'page';
+                await leave();
+                await settle();
+                expect( address() ).toBeNull();
+                expect( dialogs.asked ).toEqual( [] );
+                expect( rowsOf( 'Blocked sites' ) ).toHaveLength( 1 );
+                expect( sent( 'addUrl' ) ).toEqual( [] );
+            } );
+
+            it( 'should go back to the empty state when an untouched card closes on an empty list', async () => {
+                await openMainPage( { hash: '#/blocking' } );
+                await click( addSite() );
+                expect( rowsOf( 'Blocked sites' ) ).toHaveLength( 1 );
+                await click( named( 'Close new site' ) );
+                expect( rowsOf( 'Blocked sites' ).map( row => row.textContent ) ).toEqual( [ 'Nothing is blocked yet.' ] );
+                expect( document.activeElement ).toBe( addSite() );
+            } );
+
+            it( 'should ask before closing a card with an address typed, and do what was picked', async () => {
+                await openMainPage( { hash: '#/blocking' } );
+                await click( addSite() );
+                typeAddress( 'example.com' );
+
+                dialogs.answerNext( 'Cancel' );
+                await click( named( 'Close new site' ) );
+                expect( dialogs.asked ).toEqual( [ [ 'Unsaved changes', '\u201cexample.com\u201d isn\u2019t blocked yet.' ] ] );
+                expect( address().value ).toBe( 'example.com' );
+
+                dialogs.answerNext( 'Discard' );
+                await click( named( 'Close new site' ) );
+                expect( address() ).toBeNull();
+                expect( sent( 'addUrl' ) ).toEqual( [] );
+
+                await click( addSite() );
+                expect( address().value ).toBe( '' );
+                typeAddress( 'example.com' );
+                await click( named( 'Close new site' ) );
+                expect( extension.state.synced.blockedUrls ).toEqual( [ 'example.com' ] );
+                expect( address() ).toBeNull();
+            } );
+
+            it( 'should keep the card open, with the problem, when Add in the question finds the address wrong', async () => {
+                await openMainPage( { hash: '#/blocking', synced: { blockedUrls: [ 'x.com' ] } } );
+                await click( addSite() );
+                typeAddress( 'two words' );
+                await click( named( 'Edit x.com' ) );
+                expect( address().value ).toBe( 'two words' );
+                expect( address().getAttribute( 'aria-invalid' ) ).toBe( 'true' );
+                expect( problem() ).toBe( 'Enter an address such as example.com.' );
+                expect( named( 'Edit x.com' ).tagName ).toBe( 'BUTTON' );
+            } );
+
+            it( 'should put the focus back on + Add site after adding', async () => {
+                await openMainPage( { hash: '#/blocking' } );
+                await add( 'example.com' );
+                expect( document.activeElement ).toBe( addSite() );
+                expect( titles() ).toEqual( [ 'example.com' ] );
+            } );
         } );
 
         it( 'should follow a change made in the popup', async () => {

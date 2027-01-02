@@ -96,7 +96,7 @@ A pixelated rectangle redaction mode. It destroys more visual detail than Gaussi
 
 ### Blocked Entry
 
-One line of the block list, stored as a string in Chrome sync storage under `blockedUrls`. Entries are interpreted when a page opens and are never rewritten. Clicking one in settings turns it into a field with its scope, in its own row: Enter or leaving the row saves, Escape puts it back. Saving is checked like adding, including the question about a group site, and then adds the new entry at once and removes the old one as Weakening a Block, counted down in the old entry's row.
+One line of the block list, stored as a string in Chrome sync storage under `blockedUrls`. Entries are interpreted when a page opens and are never rewritten. In settings, + Add site in the Blocked sites heading opens a card at the top of the list with the address and its scope (Block: Whole site, This section or Only this page), focused on the address; Add or Enter blocks it at once and closes the card. A card with no address typed just goes when it is closed (× or Escape) or left for an entry; one with an address asks in the page's own dialog: Add blocks it first and stays open to show a problem, Discard drops it, Cancel stays. With nothing blocked and no card open the list says so. Clicking one in settings turns it into a field with its scope, in its own row: Enter or leaving the row saves, Escape puts it back. Saving is checked like adding, including the question about a group site, and then adds the new entry at once and removes the old one as Weakening a Block, counted down in the old entry's row.
 
 ### Site Rule
 

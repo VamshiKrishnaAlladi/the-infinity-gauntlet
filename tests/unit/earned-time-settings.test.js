@@ -92,6 +92,7 @@ describe( 'Earned time settings', () => {
     }
 
     async function blockSite( address ) {
+        await click( button( 'Add site' ) );
         document.getElementById( 'site-address' ).value = address;
         document.getElementById( 'block-scope' ).value = 'section';
         document.querySelector( 'form' ).dispatchEvent( new Event( 'submit', { cancelable: true, bubbles: true } ) );
@@ -124,7 +125,7 @@ describe( 'Earned time settings', () => {
         const section = named( 'Earning groups' ).closest( 'section' );
         expect( section.querySelector( 'h2' ).textContent ).toBe( 'Earning groups' );
         const add = button( 'Add group' );
-        expect( [ add.className, add.querySelector( '.icon' ).dataset.icon, section.contains( add ) ] ).toEqual( [ 'btn add-group', 'plus', true ] );
+        expect( [ add.className, add.querySelector( '.icon' ).dataset.icon, section.contains( add ) ] ).toEqual( [ 'btn add-item', 'plus', true ] );
         expect( row.textContent ).not.toContain( '5:00' );
     } );
 
@@ -880,7 +881,7 @@ describe( 'Earned time settings', () => {
             await blockSite( 'youtube.com/watch' );
             await click( button( 'Hard-block it' ) );
             expect( sent( 'addUrl' ) ).toEqual( [ { type: 'addUrl', url: 'youtube.com/watch', replaceGroupSites: true } ] );
-            expect( document.getElementById( 'site-address' ).value ).toBe( '' );
+            expect( document.getElementById( 'site-address' ) ).toBeNull();
         } );
 
         it( 'should block an overlapping rule without asking', async () => {

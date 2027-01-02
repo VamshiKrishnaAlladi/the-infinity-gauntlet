@@ -1042,7 +1042,7 @@ export function createEarnedTimeSection( { signal, announce } ) {
 
     const newGroup = createButton( {
         children: [ createIcon( 'plus' ), 'Add group' ],
-        variant: 'add-group',
+        variant: 'add-item',
         async onClick() {
             if ( await editor.open( null ) ) editor.element.scrollIntoView?.( { block: 'nearest' } );
         }

@@ -1,6 +1,7 @@
 import '../../utils/site-rules.js';
 import '../../utils/earned-time.js';
 import { createButton } from '../../ui/controls.js';
+import { askInDialog } from '../../ui/dialog.js';
 import { createElement, createIcon } from '../../ui/elements.js';
 import {
     createEmptyRow, createField, createProblemLine, createRefresher, createRow, createSection, createSiteMark,
@@ -26,8 +27,13 @@ const SCOPES = [
     { value: 'page', label: 'Only this page', tag: 'One page' }
 ];
 const REMOVAL_PREFIX = 'remove:';
+// Not an address, so no entry can share the new site card's key.
+const NEW_SITE_KEY = ':new-site';
 
-function createAddForm( { problem, onAdd, onEdit } ) {
+// A card at the top of the list for a new entry. Add or Enter blocks it; × or Escape closes it.
+function createAddCard( { onSubmit, onClose } ) {
+    const problem = createProblemLine( 'site-address-problem' );
+    const prompt = createChoicePrompt( 'Site in an earned time group' );
     const address = createField( {
         id: 'site-address',
         label: 'Site or page address',
@@ -39,37 +45,69 @@ function createAddForm( { problem, onAdd, onEdit } ) {
     address.element.className = 'grow';
     const scope = createScopeSelect( 'block-scope', 'site' );
     scope.removeAttribute( 'aria-label' );
+    const close = createButton( { ariaLabel: 'Close new site', variant: 'quiet icon-only', children: [ createIcon( 'close' ) ], onClick: onClose } );
+    close.title = 'Close';
     const form = createElement( 'form', {
-        className: 'formline',
-        attributes: { novalidate: '' },
+        className: 'editor',
+        attributes: { novalidate: '', 'aria-label': 'New blocked site' },
         children: [
-            address.element,
+            createElement( 'div', { className: 'editor-top', children: [
+                createElement( 'span', { className: 'card-title', children: [ 'New blocked site' ] } ), close
+            ] } ),
             createElement( 'div', {
-                className: 'scope',
+                className: 'formline',
                 children: [
-                    createElement( 'label', { className: 'lbl', attributes: { for: 'block-scope' }, children: [ 'Block' ] } ),
-                    scope
+                    address.element,
+                    createElement( 'div', {
+                        className: 'scope',
+                        children: [
+                            createElement( 'label', { className: 'lbl', attributes: { for: 'block-scope' }, children: [ 'Block' ] } ),
+                            scope
+                        ]
+                    } )
                 ]
             } ),
-            createElement( 'button', { className: 'btn primary', attributes: { type: 'submit' }, children: [ 'Add' ] } )
+            problem.element,
+            prompt.element,
+            createElement( 'div', { className: 'editor-foot', children: [
+                createElement( 'button', { className: 'btn primary', attributes: { type: 'submit' }, children: [ 'Add' ] } )
+            ] } )
         ]
     } );
+    const element = createRow( NEW_SITE_KEY, [ form ] );
+    element.classList.add( 'site-card' );
 
-    form.addEventListener( 'submit', async event => {
+    form.addEventListener( 'submit', event => {
         event.preventDefault();
-        const isAdded = await onAdd( address.input.value, scope.value );
-        // Null means a question about the address is showing, and its answer decides.
-        if ( isAdded === null ) return;
-        address.input.setAttribute( 'aria-invalid', String( !isAdded ) );
-        if ( isAdded ) address.input.value = '';
-        address.input.focus();
+        onSubmit();
     } );
-    address.input.addEventListener( 'input', () => {
+    form.addEventListener( 'input', () => {
         address.input.setAttribute( 'aria-invalid', 'false' );
         problem.clear();
-        onEdit();
+        prompt.hide();
     } );
-    return form;
+    element.addEventListener( 'keydown', event => {
+        if ( event.key !== 'Escape' || !prompt.element.hidden ) return;
+        event.preventDefault();
+        onClose();
+    } );
+
+    return {
+        element, problem, prompt,
+        input: address.input,
+        readAddress: () => address.input.value,
+        readScope: () => scope.value,
+        // Only a typed address counts: a scope picked on its own has nothing to keep.
+        hasInput: () => address.input.value.trim() !== '',
+        markInvalid: isInvalid => address.input.setAttribute( 'aria-invalid', String( isInvalid ) ),
+        reset() {
+            address.input.value = '';
+            scope.value = 'site';
+            address.input.setAttribute( 'aria-invalid', 'false' );
+            problem.clear();
+            prompt.hide();
+        }
+    };
 }
 
 function getRemovalId( entry ) {
@@ -98,9 +136,10 @@ function createScopeSelect( id, selected ) {
 
 function createBlockedSites( { signal, announce } ) {
     const list = createElement( 'ul', { className: 'box rows', attributes: { 'aria-label': 'Blocked sites' } } );
-    const addProblem = createProblemLine( 'site-address-problem' );
-    const groupPrompt = createChoicePrompt( 'Site in an earned time group' );
     const listProblem = createProblemLine();
+    const card = createAddCard( { onSubmit: submitCard, onClose: () => closeCard() } );
+    const addSite = createButton( { children: [ createIcon( 'plus' ), 'Add site' ], variant: 'add-item', onClick: openCard } );
+    let isAdding = false;
     let entries = [];
     let allowances = [];
     let countdowns = new AbortController();
@@ -160,7 +199,9 @@ function createBlockedSites( { signal, announce } ) {
             attributes: { type: 'button', 'aria-label': `Edit ${title}`, title: 'Click to edit' },
             children: [ createSiteText( title, status ) ]
         } );
-        edit.addEventListener( 'click', () => startEdit( entry ) );
+        edit.addEventListener( 'click', () => {
+            startEdit( entry ).catch( error => console.error( 'Main page: Error opening a blocked site:', error ) );
+        } );
         const remove = createButton( {
             ariaLabel: `Remove ${title}`,
             children: [ createIcon( 'trash' ) ],
@@ -227,7 +268,9 @@ function createBlockedSites( { signal, announce } ) {
         return { entry, title, row, input, scope, problem, prompt, isBusy: false, isCancelled: false };
     }
 
-    function startEdit( entry ) {
+    // A new site with an address typed asks before it is left for an entry.
+    async function startEdit( entry ) {
+        if ( isAdding && !await closeCard() ) return;
         if ( editing ) stopEdit();
         editing = createEditRow( entry );
         render();
@@ -315,8 +358,8 @@ function createBlockedSites( { signal, announce } ) {
         countdowns.abort();
         countdowns = new AbortController();
         counts.clear();
-        const rows = entries.map( createEntryRow ).reverse();
-        replaceRows( list, rows.length > 0 ? rows : [ createEmptyRow( 'Nothing is blocked yet. Add a site above.' ) ] );
+        const rows = [ ...( isAdding ? [ card.element ] : [] ), ...entries.map( createEntryRow ).reverse() ];
+        replaceRows( list, rows.length > 0 ? rows : [ createEmptyRow( 'Nothing is blocked yet.' ) ] );
         if ( focusAfterLoad !== null ) moveFocus();
     }
 
@@ -353,34 +396,86 @@ function createBlockedSites( { signal, announce } ) {
         return earnedTime.findSameSites( entry, groups );
     }
 
-    async function addEntry( value, scope ) {
-        const entry = toEntry( value, scope );
+    // ---------- adding an entry ----------
+
+    function openCard() {
+        if ( !isAdding ) {
+            if ( editing ) stopEdit();
+            isAdding = true;
+            card.reset();
+            render();
+        }
+        card.input.focus();
+        card.element.scrollIntoView?.( { block: 'nearest' } );
+    }
+
+    function finishCard() {
+        const hadFocus = card.element.contains( document.activeElement ) || document.activeElement === document.body;
+        isAdding = false;
+        render();
+        if ( hadFocus ) addSite.focus();
+    }
+
+    // Resolves to whether the card closed. One with an address typed asks first, and Add carries on only once it is blocked.
+    async function closeCard() {
+        if ( !isAdding ) return true;
+        if ( card.hasInput() && !await mayLeaveCard() ) return false;
+        if ( isAdding ) finishCard();
+        return true;
+    }
+
+    async function mayLeaveCard() {
+        const choice = await askInDialog( {
+            title: 'Unsaved changes',
+            text: `\u201c${card.readAddress().trim()}\u201d isn\u2019t blocked yet.`,
+            choices: [
+                { value: 'cancel', label: 'Cancel' },
+                { value: 'discard', label: 'Discard' },
+                { value: 'add', label: 'Add', variant: 'primary' }
+            ],
+            focusValue: 'add'
+        } );
+        if ( choice === 'add' ) return addFromCard();
+        return choice === 'discard';
+    }
+
+    async function submitCard() {
+        if ( await addFromCard() ) finishCard();
+    }
+
+    // Resolves to whether the entry was blocked. A problem, or the question about a group site, keeps the card open.
+    async function addFromCard() {
+        if ( !card.prompt.element.hidden ) return false;
+        const entry = toEntry( card.readAddress(), card.readScope() );
         const problemText = describeProblem( entry );
         if ( problemText ) {
-            addProblem.show( problemText );
+            card.problem.show( problemText );
+            card.markInvalid( true );
+            card.input.focus();
             return false;
         }
         const title = getEntryTitle( entry );
         const sameSites = await findGroupSites( entry );
         if ( sameSites.length > 0 ) {
-            const address = document.getElementById( 'site-address' );
-            askAboutGroups( groupPrompt, title, sameSites, {
+            askAboutGroups( card.prompt, title, sameSites, {
                 async onBlock() {
-                    if ( await block( entry, title, true ) ) address.value = '';
-                    address.focus();
+                    if ( await block( entry, title, true ) ) finishCard();
+                    else card.input.focus();
                 },
                 onKeep() {
                     announce( `${title} is not blocked.` );
-                    address.focus();
+                    card.input.focus();
                 }
             } );
-            return null;
+            return false;
         }
-        return block( entry, title, false );
+        const isAdded = await block( entry, title, false );
+        if ( !isAdded ) card.input.focus();
+        return isAdded;
     }
 
     async function block( entry, title, replaceGroupSites ) {
-        const isAdded = await addProblem.guard(
+        const isAdded = await card.problem.guard(
             () => requestFromWorker( { type: 'addUrl', url: entry, replaceGroupSites } ), 'Couldn\u2019t block it.'
         );
         if ( !isAdded ) return false;
@@ -407,10 +502,8 @@ function createBlockedSites( { signal, announce } ) {
 
     const element = createSection( {
         title: 'Blocked sites',
-        children: [
-            createAddForm( { problem: addProblem, onAdd: addEntry, onEdit: groupPrompt.hide } ),
-            addProblem.element, groupPrompt.element, list, listProblem.element
-        ]
+        action: addSite,
+        children: [ list, listProblem.element ]
     } );
     watchSlowChanges( showRemovals, signal );
     return { element, refresh };

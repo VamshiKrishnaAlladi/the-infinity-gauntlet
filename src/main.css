@@ -340,12 +340,20 @@ main {
     gap: var(--s2);
 }
 
-.formline + [hidden] + .rows {
-    margin-top: var(--s3);
-}
-
 .formline .scope {
     width: 158px;
+}
+
+/* A new blocked site: its fields in a card at the top of the list. */
+.rows > .site-card {
+    display: block;
+    min-height: 0;
+    padding: 0;
+}
+
+.card-title {
+    flex: 1;
+    font-weight: 600;
 }
 
 .pending {
@@ -611,7 +619,7 @@ main {
 
 /* Plain text with a plus, no box until hovered. */
 .site-list > .add-site.btn,
-.btn.add-group {
+.btn.add-item {
     gap: var(--s1);
     border: 0;
     background: none;
@@ -620,7 +628,7 @@ main {
 }
 
 .site-list > .add-site.btn:hover,
-.btn.add-group:hover {
+.btn.add-item:hover {
     background: var(--sunken);
     color: var(--text);
 }

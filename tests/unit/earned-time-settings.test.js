@@ -437,7 +437,7 @@ describe( 'Earned time settings', () => {
     it( 'should ask before deleting a closed group from its head, without opening it', async () => {
         await openBlocking( { synced: { earnedTimeGroups: [ { ...FUN, spendSites: [] } ] } } );
         await click( named( 'Delete Fun' ) );
-        expect( dialogText() ).toEqual( [ 'Delete \u201cFun\u201d?', 'Its balance of 1:30 will be discarded.' ] );
+        expect( dialogText() ).toEqual( [ 'Delete \u201cFun\u201d?', 'Its 1 min 30 s earned will be discarded.' ] );
         expect( document.activeElement.textContent ).toBe( 'Cancel' );
         await answer( 'Cancel' );
         expect( groupForm() ).toBeNull();
@@ -447,6 +447,18 @@ describe( 'Earned time settings', () => {
         await answer( 'Delete' );
         expect( savedGroups() ).toEqual( [] );
         expect( groupForm() ).toBeNull();
+    } );
+
+    it.each( [
+        [ 'owed', { balances: { fun: -360000 }, loans: { fun: 0 } }, 'Its 6 min owed will be discarded.' ],
+        [ 'borrowed', { balances: { fun: -120000 }, loans: { fun: 300000 } }, 'Its 2 min borrowed will be discarded.' ],
+        [ 'nothing', { balances: { fun: 0 }, loans: { fun: 0 } }, null ]
+    ] )( 'should say in words what a group with %s loses when it is deleted', async ( _, earned, text ) => {
+        await openBlocking( { synced: { earnedTimeGroups: [ FUN ] } }, earned );
+        await click( named( 'Delete Fun' ) );
+        expect( dialog().querySelector( 'h2' ).textContent ).toBe( 'Delete \u201cFun\u201d?' );
+        expect( dialog().querySelector( 'p' )?.textContent ?? null ).toBe( text );
+        await answer( 'Cancel' );
     } );
 
     it( 'should show Add site as plain text with a plus', async () => {

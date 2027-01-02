@@ -12,7 +12,7 @@ function keepFocusInside( dialog, event ) {
 }
 
 // A modal question in the page's own style, in place of window.confirm. Resolves to the chosen choice's value, or to
-// null when it is cancelled with Esc. `focusValue` is the choice that has focus first; otherwise the first one does.
+// null when it is cancelled with Esc. `text` can be left out when the title says it all. `focusValue` is the choice that has focus first; otherwise the first one does.
 export function askInDialog( { title, text, choices, focusValue } ) {
     dialogCount += 1;
     const titleId = `dialog-title-${dialogCount}`;
@@ -27,10 +27,10 @@ export function askInDialog( { title, text, choices, focusValue } ) {
         } );
         const dialog = createElement( 'dialog', {
             className: 'ask-dialog',
-            attributes: { 'aria-modal': 'true', 'aria-labelledby': titleId, 'aria-describedby': textId },
+            attributes: { 'aria-modal': 'true', 'aria-labelledby': titleId, ...( text && { 'aria-describedby': textId } ) },
             children: [
                 createElement( 'h2', { attributes: { id: titleId }, children: [ title ] } ),
-                createElement( 'p', { className: 'muted', attributes: { id: textId }, children: [ text ] } ),
+                ...( text ? [ createElement( 'p', { className: 'muted', attributes: { id: textId }, children: [ text ] } ) ] : [] ),
                 createElement( 'div', { className: 'actions', children: buttons } )
             ]
         } );

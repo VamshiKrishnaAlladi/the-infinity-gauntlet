@@ -41,6 +41,14 @@ describe( 'askInDialog', () => {
         expect( dialog() ).toBeNull();
     } );
 
+    it( 'should leave out the text when there is none', async () => {
+        const answer = askInDialog( { title: 'Delete \u201cFun\u201d?', choices: CHOICES } );
+        expect( dialog().querySelector( 'p' ) ).toBeNull();
+        expect( dialog().hasAttribute( 'aria-describedby' ) ).toBe( false );
+        buttons()[ 0 ].click();
+        await expect( answer ).resolves.toBe( 'cancel' );
+    } );
+
     it( 'should keep Tab and Shift+Tab among its own buttons', () => {
         askInDialog( { title: 'Unsaved changes', text: 'It has changes.', choices: CHOICES, focusValue: 'save' } );
         press( 'Tab' );

@@ -797,11 +797,11 @@ export function createEarnedTimeSection( { signal, announce } ) {
 
     async function askToDelete( group ) {
         const balanceMs = getGroupBalance( group );
-        const balance = earnedTime.formatSignedBalance( balanceMs );
-        const owed = earnedTime.isOwing( balanceMs ) ? `, ${isBorrowing( group ) ? LABELS.borrowed : LABELS.owed},` : '';
+        const kind = !earnedTime.isOwing( balanceMs ) ? 'earned' : isBorrowing( group ) ? LABELS.borrowed : LABELS.owed;
+        const amount = earnedTime.formatDurationWords( balanceMs );
         const choice = await askInDialog( {
             title: `Delete \u201c${group.name}\u201d?`,
-            text: `Its ${LABELS.balance.toLowerCase()} of ${balance}${owed} will be discarded.`,
+            text: amount === '0 min' ? '' : `Its ${amount} ${kind} will be discarded.`,
             choices: [ { value: 'cancel', label: 'Cancel' }, { value: 'delete', label: 'Delete', variant: 'danger' } ],
             focusValue: 'cancel'
         } );
@@ -838,7 +838,7 @@ export function createEarnedTimeSection( { signal, announce } ) {
         } else if ( earnedTime.isOwing( balanceMs ) ) {
             word = 'Owes';
             balance.classList.add( 'owed' );
-            balance.title = 'Owed: earned time fills this first, and Spend sites wait until it is back to 0:00';
+            balance.title = 'Owed: earned time fills this first, and Spend sites wait until nothing is owed';
         }
         balance.append( `${word} `, createElement( 'b', { children: [ earnedTime.formatDurationWords( balanceMs ) ] } ) );
         return balance;

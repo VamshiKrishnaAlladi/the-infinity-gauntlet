@@ -157,6 +157,23 @@ describe( 'Earned time settings', () => {
         expect( groupRow( 'Funny' ) ).not.toBeNull();
     } );
 
+    it( 'should ask before opening another group over changes that aren’t saved', async () => {
+        const BOOKS = { ...FUN, id: 'books', name: 'Books', earnSites: [ 'read.example' ], spendSites: [ 'reddit.com' ] };
+        await openBlocking( { synced: { earnedTimeGroups: [ FUN, BOOKS ] } } );
+        const confirm = jest.spyOn( window, 'confirm' ).mockReturnValueOnce( false ).mockReturnValueOnce( true );
+        await click( groupRow( 'Fun' ) );
+        type( document.getElementById( 'group-name' ), 'Funny' );
+
+        await click( groupRow( 'Books' ) );
+        expect( confirm ).toHaveBeenCalledWith( 'Close “Funny” without saving your changes?' );
+        expect( groupForm().getAttribute( 'aria-label' ) ).toBe( 'Edit Fun' );
+        expect( document.getElementById( 'group-name' ).value ).toBe( 'Funny' );
+
+        await click( groupRow( 'Books' ) );
+        expect( groupForm().getAttribute( 'aria-label' ) ).toBe( 'Edit Books' );
+        expect( savedGroups()[ 0 ].name ).toBe( 'Fun' );
+    } );
+
     it( 'should ask before closing a group with changes that aren’t saved, and drop them', async () => {
         await openBlocking( { synced: { earnedTimeGroups: [ FUN ] } } );
         const confirm = jest.spyOn( window, 'confirm' ).mockReturnValueOnce( false ).mockReturnValueOnce( true );
@@ -181,7 +198,7 @@ describe( 'Earned time settings', () => {
         expect( row.textContent ).toContain( '1:30' );
         expect( row.getAttribute( 'aria-expanded' ) ).toBe( 'false' );
         expect( button( 'Edit' ) ).toBeUndefined();
-        expect( named( 'Earned time groups' ).querySelector( '[aria-label="Delete Fun"]' ) ).toBeNull();
+        expect( named( 'Earned time groups' ).querySelector( '[aria-label="Delete Fun"]' ) ).not.toBeNull();
 
         await click( row );
         expect( groupForm().hidden ).toBe( false );
@@ -252,7 +269,7 @@ describe( 'Earned time settings', () => {
         expect( document.activeElement ).toBe( name );
     } );
 
-    it( 'should use the trash icon to remove a site, and to delete a group from the end of its open head', async () => {
+    it( 'should use the trash icon to remove a site, and to delete a group from the end of its head', async () => {
         await openBlocking( { synced: { earnedTimeGroups: [ FUN ] } } );
         await click( groupRow( 'Fun' ) );
         expect( named( 'Remove learn.example' ).querySelector( '.icon' ).dataset.icon ).toBe( 'trash' );
@@ -265,7 +282,20 @@ describe( 'Earned time settings', () => {
         expect( button( 'Delete group' ) ).toBeUndefined();
 
         await click( closeButton() );
-        expect( named( 'Delete Fun' ) ).toBeNull();
+        expect( named( 'Delete Fun' ).parentElement.lastElementChild ).toBe( named( 'Delete Fun' ) );
+    } );
+
+    it( 'should ask before deleting a closed group from its head, without opening it', async () => {
+        await openBlocking( { synced: { earnedTimeGroups: [ { ...FUN, spendSites: [] } ] } } );
+        const confirm = jest.spyOn( window, 'confirm' ).mockReturnValueOnce( false ).mockReturnValueOnce( true );
+        await click( named( 'Delete Fun' ) );
+        expect( confirm ).toHaveBeenCalledWith( 'Delete \u201cFun\u201d? Its balance of 1:30 will be discarded.' );
+        expect( groupForm() ).toBeNull();
+        expect( groupRow( 'Fun' ).getAttribute( 'aria-expanded' ) ).toBe( 'false' );
+
+        await click( named( 'Delete Fun' ) );
+        expect( savedGroups() ).toEqual( [] );
+        expect( groupForm() ).toBeNull();
     } );
 
     it( 'should show Add site as plain text with a plus', async () => {
@@ -409,16 +439,20 @@ describe( 'Earned time settings', () => {
             expect( [ ...foot.children ].map( child => child.getAttribute( 'role' ) || child.textContent ) ).toEqual( [ 'status', 'Save' ] );
         } );
 
-        it( 'should show a cap of whole hours in hours, and any other in minutes with the hours beside it', async () => {
+        it( 'should show a cap of whole hours in hours, and any other in minutes, always with the amount beside it', async () => {
             await openBlocking( { synced: { earnedTimeGroups: [ FUN, { ...FUN, id: 'long', name: 'Long', earnSites: [ 'b.example' ], capMinutes: 150 } ] } } );
             expect( groupRow( 'Fun' ).textContent ).toContain( 'Holds 2 h' );
             expect( groupRow( 'Long' ).textContent ).toContain( 'Holds 2 h 30 min' );
 
             await click( groupRow( 'Fun' ) );
-            expect( [ capAmount().value, capUnit().value, capTotal() ] ).toEqual( [ '2', 'h', '' ] );
+            expect( [ capAmount().value, capUnit().value, capTotal() ] ).toEqual( [ '2', 'h', '\u2192 2 h' ] );
             await click( groupRow( 'Long' ) );
             expect( [ capAmount().value, capUnit().value, capTotal() ] ).toEqual( [ '150', 'min', '\u2192 2 h 30 min' ] );
             setCap( '45', 'min' );
+            expect( capTotal() ).toBe( '\u2192 45 min' );
+            setCap( '4', 'h' );
+            expect( capTotal() ).toBe( '\u2192 4 h' );
+            setCap( '', 'h' );
             expect( capTotal() ).toBe( '' );
             setCap( '1.5', 'h' );
             expect( capTotal() ).toBe( '\u2192 1 h 30 min' );
@@ -430,7 +464,7 @@ describe( 'Earned time settings', () => {
             const limits = groupForm().querySelector( '.group-limits' );
             expect( limits.querySelector( 'legend' ).textContent ).toBe( 'Limits' );
             const lines = [ ...limits.querySelectorAll( '.limit-line' ) ];
-            expect( lines.map( line => line.textContent ) ).toEqual( [ 'Expires after\u2212+days', 'Holds at most\u2212+minh' ] );
+            expect( lines.map( line => line.textContent ) ).toEqual( [ 'Expires after\u2212+days', 'Holds at most\u2212+minh\u2192 2 h' ] );
             expect( capUnit().closest( '.stepper' ) ).toBe( capAmount().closest( '.stepper' ) );
         } );
 

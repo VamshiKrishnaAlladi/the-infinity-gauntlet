@@ -282,7 +282,7 @@ function createStepper( input, getStep, after = [] ) {
 }
 
 // The cap is kept in minutes and entered in minutes or hours. A cap of whole hours shows in hours; any other shows
-// in minutes, with the hours beside it.
+// in minutes. The amount it comes to always shows beside it, since stepping makes the number itself less clear.
 function createLimitFields() {
     const [ lowestDays, highestDays ] = LIMITS.expiryDays;
     const [ lowestCap, highestCap ] = LIMITS.capMinutes;
@@ -329,8 +329,7 @@ function createLimitFields() {
 
     function showTotal() {
         const minutes = readCap();
-        const isShownAlready = unit.value === 'min' ? minutes < 60 : Number.isInteger( Number( cap.value ) );
-        total.textContent = minutes > 0 && !isShownAlready ? `\u2192 ${earnedTime.formatMinutes( minutes )}` : '';
+        total.textContent = minutes > 0 ? `\u2192 ${earnedTime.formatMinutes( minutes )}` : '';
         capSteps.update();
     }
 
@@ -567,6 +566,7 @@ function createEditor( { onSave, onOpen, onClose, getWaitSeconds } ) {
 
     // `isSaved` is false for a new group that is still waiting to be added.
     function open( group, { isSaved = Boolean( group ), isFocused = true } = {} ) {
+        if ( editing && editing.id !== group?.id && !mayDropChanges() ) return;
         if ( editing && !editing.saved && !editing.isWaitingNew && editing.id !== group?.id ) keepDraft();
         const values = group || draft?.values || { ...earnedTime.DEFAULTS, name: '', earnSites: [], spendSites: [] };
         editing = { id: group?.id || draft?.id || createGroupId(), saved: isSaved ? group : null, isWaitingNew: Boolean( group ) && !isSaved };
@@ -596,6 +596,12 @@ function createEditor( { onSave, onOpen, onClose, getWaitSeconds } ) {
         };
     }
 
+    // A new group's draft is kept instead, so only a saved group asks.
+    function mayDropChanges() {
+        const isNew = !editing.saved && !editing.isWaitingNew;
+        return isNew || !isChanged || window.confirm( `Close \u201c${name.value.trim() || editing.saved?.name || 'this group'}\u201d without saving your changes?` );
+    }
+
     // Closing a saved group drops changes that weren't saved, after asking. `isAsking` is false when the group is
     // being deleted.
     async function closeEditor( { isAsking = true } = {} ) {
@@ -603,7 +609,7 @@ function createEditor( { onSave, onOpen, onClose, getWaitSeconds } ) {
         const closing = editing;
         if ( !closing ) return;
         const isNew = !closing.saved && !closing.isWaitingNew;
-        if ( isAsking && isChanged && !isNew && !window.confirm( `Close \u201c${name.value.trim() || closing.saved?.name || 'this group'}\u201d without saving your changes?` ) ) return;
+        if ( isAsking && !mayDropChanges() ) return;
         if ( isAsking && isNew ) keepDraft();
         form.hidden = true;
         editing = null;
@@ -862,13 +868,13 @@ export function createEarnedTimeSection( { signal, announce } ) {
         return button;
     }
 
-    // Only the open card of a saved group shows its delete button, at the end of its head.
+    // Every saved group's head ends with its delete button, open or not, unless it is already being deleted.
     function refreshExpanded() {
         const openId = editor.getEditingId();
         for ( const head of list.querySelectorAll( '.group-head' ) ) {
             const key = head.closest( 'li' ).dataset.key;
             head.querySelector( ':scope > .row-open' )?.setAttribute( 'aria-expanded', String( key === openId ) );
-            const group = key === openId && !getSlowChange( `${DELETE_PREFIX}${key}` ) ? groups.find( other => other.id === key ) : null;
+            const group = !getSlowChange( `${DELETE_PREFIX}${key}` ) ? groups.find( other => other.id === key ) : null;
             const shown = head.querySelector( ':scope > .group-delete' );
             if ( group && shown?.getAttribute( 'aria-label' ) !== `Delete ${group.name}` ) {
                 shown?.remove();

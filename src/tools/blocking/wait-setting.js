@@ -80,8 +80,6 @@ export function createWaitSetting( { signal, announce } ) {
     } );
     const element = createSection( {
         title: 'Getting past a block',
-        description: `Removing a site, turning Blocking off or shortening the wait takes ${WEAKENING_SECONDS} seconds, ` +
-            'counted while this page is in view. Making the wait longer is instant.',
         children: [ createElement( 'div', { className: 'box rows', children: [ row ] } ), pendingBar, problem.element ]
     } );
     return { element, load };

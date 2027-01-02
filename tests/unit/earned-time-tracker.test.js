@@ -21,6 +21,7 @@ function makeWindow( { href = 'https://learn.example/course', visible = true, fo
         querySelectorAll: selector => media.filter( item => selector.includes( item.kind || 'video' ) ),
         pictureInPictureElement: null,
         createElement: tag => document.createElement( tag ),
+        createElementNS: ( namespace, tag ) => document.createElementNS( namespace, tag ),
         body: document.body,
         documentElement: document.documentElement,
         addEventListener: ( type, listener ) => { listeners[ `document:${type}` ] = listener; },
@@ -329,7 +330,8 @@ describe( 'Earned time tracker', () => {
                 Object.defineProperty( event, 'pointerId', { value: 1 } );
                 return event;
             };
-            const place = () => [ parseFloat( pill().style.left ), parseFloat( pill().style.top ) ];
+            const badge = () => indicator().shadowRoot.querySelector( '.badge' );
+            const place = () => [ parseFloat( badge().style.left ), parseFloat( badge().style.top ) ];
             const savedPlaces = () => saved.earnedTimeIndicatorPositions;
 
             async function drag( from, to ) {
@@ -412,6 +414,141 @@ describe( 'Earned time tracker', () => {
                 expect( place() ).toEqual( [ 888, 560 ] );
                 tracker.handleChange( { earnedTimeIndicatorPositions: { newValue: undefined } }, 'local' );
                 expect( place() ).toEqual( [ 12, 560 ] );
+                tracker.stop();
+            } );
+
+            it( 'stays where it was dragged when the drag ends in what looks like a double-click', async () => {
+                const tracker = await track( makeWindow() );
+                await tick( 1, tracker );
+                const at = ( event, timeStamp ) => {
+                    Object.defineProperty( event, 'timeStamp', { value: timeStamp } );
+                    return event;
+                };
+                pill().dispatchEvent( at( pointer( 'pointerdown', 50, 580 ), 1000 ) );
+                pill().dispatchEvent( at( pointer( 'pointermove', 500, 300 ), 1100 ) );
+                pill().dispatchEvent( at( pointer( 'pointerup', 500, 300 ), 1200 ) );
+                pill().dispatchEvent( at( new MouseEvent( 'dblclick', { bubbles: true } ), 1400 ) );
+                await settle();
+                expect( place()[ 0 ] ).toBeCloseTo( 462, 0 );
+                expect( savedPlaces()[ 'learn.example' ] ).toBeDefined();
+
+                pill().dispatchEvent( at( new MouseEvent( 'dblclick', { bubbles: true } ), 5000 ) );
+                await settle();
+                expect( place() ).toEqual( [ 12, 560 ] );
+                expect( savedPlaces() ).toEqual( {} );
+                tracker.stop();
+            } );
+
+            it( 'puts the \u00d7 on the side that has room', async () => {
+                saved = { earnedTimeIndicatorPositions: { 'learn.example': { x: 1, y: 1 } } };
+                const tracker = await track( makeWindow() );
+                await tick( 1, tracker );
+                expect( badge().dataset.side ).toBe( 'left' );
+                badge().querySelector( '.pill' ).dispatchEvent( new MouseEvent( 'dblclick', { bubbles: true } ) );
+                expect( badge().dataset.side ).toBe( 'right' );
+                tracker.stop();
+            } );
+        } );
+
+        describe( 'closing it', () => {
+            const closeButton = () => indicator().shadowRoot.querySelector( 'button.close' );
+            const VIDEO_PAGE = 'https://www.youtube.com/watch?v=1';
+
+            // Each report spends the seconds it carries, down to the block at 0:00 or at the loan's limit.
+            function spendFrom( startMs, { loanMs = 0 } = {} ) {
+                let leftMs = startMs;
+                send.mockImplementation( async ( { activeMs } ) => {
+                    leftMs = Math.max( 0, leftMs - activeMs );
+                    const balanceMs = leftMs - loanMs;
+                    return { success: true, role: 'spend', remainingMs: leftMs, balanceMs, groups: [ { name: 'Fun', balanceMs, loanMs } ] };
+                } );
+            }
+
+            it( 'is a labelled button that keyboards can reach, with the close mark', async () => {
+                const tracker = await track( makeWindow() );
+                await tick( 1, tracker );
+                expect( closeButton().getAttribute( 'aria-label' ) ).toBe( 'Hide the earned time badge until the page is reloaded' );
+                expect( closeButton().tabIndex ).toBe( 0 );
+                expect( closeButton().querySelector( 'path' ).getAttribute( 'd' ) ).toBe( 'M6.500 6.500l11 11M17.500 6.500l-11 11' );
+                tracker.stop();
+            } );
+
+            it( 'goes back to the corner, still shown, when the second click of a double-click lands on the \u00d7', async () => {
+                jest.spyOn( Element.prototype, 'getBoundingClientRect' ).mockReturnValue( { width: 100, height: 28 } );
+                saved = { earnedTimeIndicatorPositions: { 'learn.example': { x: 1, y: 0 } } };
+                const tracker = await track( makeWindow() );
+                await tick( 1, tracker );
+                const at = ( event, timeStamp ) => {
+                    Object.defineProperty( event, 'timeStamp', { value: timeStamp } );
+                    return event;
+                };
+                pill().dispatchEvent( at( new MouseEvent( 'click', { bubbles: true } ), 1000 ) );
+                closeButton().dispatchEvent( at( new MouseEvent( 'click', { bubbles: true } ), 1200 ) );
+                closeButton().dispatchEvent( at( new MouseEvent( 'dblclick', { bubbles: true } ), 1200 ) );
+                expect( indicator() ).not.toBeNull();
+                expect( indicator().shadowRoot.querySelector( '.badge' ).style.left ).toBe( '12px' );
+
+                closeButton().dispatchEvent( at( new MouseEvent( 'click', { bubbles: true } ), 3000 ) );
+                expect( indicator() ).toBeNull();
+                tracker.stop();
+            } );
+
+            it( 'hides the badge until a reload, even as the site moves between pages, and counts on as before', async () => {
+                const win = makeWindow();
+                const tracker = await track( win );
+                await tick( 1, tracker );
+                closeButton().click();
+                expect( indicator() ).toBeNull();
+                expect( saved ).toEqual( {} );
+
+                win.location.href = 'https://learn.example/next-lesson';
+                await tick( 6, tracker );
+                expect( indicator() ).toBeNull();
+                expect( reports() ).toEqual( [ [ 0, 0 ], [ 2000, 0 ], [ 5000, 0 ] ] );
+                tracker.stop();
+
+                const reloaded = await track( win );
+                await tick( 1, reloaded );
+                expect( pill().textContent ).toBe( '1:00Earning \u00b7 Fun' );
+                reloaded.stop();
+            } );
+
+            it.each( [
+                [ 'before 0:00', {}, '0:59About a minute left \u00b7 Fun' ],
+                [ 'before the loan\u2019s limit', { loanMs: 300000 }, '\u22124:01About a minute left \u00b7 Fun' ]
+            ] )( 'comes back, unfolded, for the last minute %s, and may be closed again then', async ( _, loan, shown ) => {
+                saved = { earnedTimeIndicatorCollapsed: true };
+                spendFrom( 75000, loan );
+                const tracker = await track( makeWindow( { href: VIDEO_PAGE, media: [ makeMedia() ] } ) );
+                await tick( 1, tracker );
+                closeButton().click();
+                await tick( 10, tracker );
+                expect( indicator() ).toBeNull();
+
+                await tick( 5, tracker );
+                expect( pill().textContent ).toBe( shown );
+                expect( pill().dataset.collapsed ).toBe( 'false' );
+
+                closeButton().click();
+                await tick( 30, tracker );
+                expect( indicator() ).toBeNull();
+                tracker.stop();
+            } );
+
+            it( 'stays in place when not closed, and comes back in a later last minute after time is earned back', async () => {
+                spendFrom( 50000 );
+                const tracker = await track( makeWindow( { href: VIDEO_PAGE, media: [ makeMedia() ] } ) );
+                await tick( 1, tracker );
+                closeButton().click();
+                await tick( 5, tracker );
+                expect( indicator() ).toBeNull();
+
+                spendFrom( 200000 );
+                await tick( 5, tracker );
+                expect( indicator() ).toBeNull();
+                spendFrom( 55000 );
+                await tick( 5, tracker );
+                expect( pill().dataset.state ).toBe( 'warning' );
                 tracker.stop();
             } );
         } );

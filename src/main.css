@@ -856,13 +856,6 @@ main {
     margin: 0;
 }
 
-.inline-field {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--s2);
-}
-
 .site-list {
     display: grid;
     gap: var(--s2);

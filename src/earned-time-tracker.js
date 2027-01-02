@@ -28,8 +28,12 @@
     const DRAG_THRESHOLD_PX = 4;
     const KEY_STEP_PX = 10;
     const KEY_BIG_STEP_PX = 50;
+    // Two clicks this soon after a drag are the drag's own end, not a request to go back to the corner. The first
+    // click of a double-click folds the pill, which can slide the \u00d7 under the second.
+    const DOUBLE_CLICK_MS = 500;
     // Bottom left. Positions are shares of the room left around the pill, so it stays inside a resized window.
     const HOME_POSITION = Object.freeze( { x: 0, y: 1 } );
+    const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
     const ARROWS = { ArrowLeft: [ -1, 0 ], ArrowRight: [ 1, 0 ], ArrowUp: [ 0, -1 ], ArrowDown: [ 0, 1 ] };
 
     function isPlaying( video ) {
@@ -102,13 +106,26 @@
 
     const INDICATOR_STYLE = `
         :host { all: initial; }
-        button { position: fixed; z-index: 2147483647; left: 12px; bottom: 12px; display: flex; touch-action: none; align-items: center; gap: 8px;
-            max-width: min(360px, calc(100vw - 24px)); margin: 0; padding: 5px 12px 5px 10px; border: 1px solid #323743; border-radius: 999px;
+        .badge { position: fixed; z-index: 2147483647; left: 12px; bottom: 12px; display: flex; max-width: min(360px, calc(100vw - 24px)); }
+        .pill { display: flex; touch-action: none; align-items: center; gap: 8px; min-width: 0;
+            margin: 0; padding: 5px 12px 5px 10px; border: 1px solid #323743; border-radius: 999px;
             background: rgb(28 31 38 / .92); color: #eceef2; font: 12px/18px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
             box-shadow: 0 4px 16px rgb(0 0 0 / .35); cursor: pointer; opacity: .9; transition: opacity 120ms; }
-        button:hover, button:focus-visible { opacity: 1; }
-        [data-dragging="true"] { cursor: grabbing; opacity: 1; transition: none; }
+        .pill:hover, .pill:focus-visible { opacity: 1; }
+        [data-dragging="true"] .pill { cursor: grabbing; opacity: 1; transition: none; }
         button:focus-visible { outline: 2px solid #f0c768; outline-offset: 2px; }
+        /* The padding on the pill's side bridges the gap, so the pointer can reach the \u00d7 without losing hover. */
+        .close { position: absolute; top: 50%; left: 100%; display: grid; place-items: center; width: 28px; height: 28px; margin: -14px 0 0;
+            padding: 0 0 0 6px; border: 0; background: none; color: #b4bac6; cursor: pointer; opacity: 0; pointer-events: none; transition: opacity 120ms; }
+        [data-side="left"] .close { left: auto; right: 100%; padding: 0 6px 0 0; }
+        .close span { display: grid; place-items: center; width: 22px; height: 22px; border: 1px solid #323743; border-radius: 50%;
+            background: rgb(28 31 38 / .92); box-shadow: 0 4px 16px rgb(0 0 0 / .35); }
+        .close:hover { color: #eceef2; }
+        .close svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+        .badge:hover .close, .badge:focus-within .close { opacity: 1; pointer-events: auto; }
+        [data-dragging="true"] .close { opacity: 0; pointer-events: none; }
+        .close:focus-visible { outline: none; }
+        .close:focus-visible span { outline: 2px solid #f0c768; outline-offset: 1px; }
         .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #8b93a3; }
         [data-state="earning"] .dot { background: #5cc98a; }
         [data-state="spending"] .dot { background: #f0c768; }
@@ -298,17 +315,38 @@
         return Number.isFinite( value?.x ) && Number.isFinite( value?.y ) ? { x: clampShare( value.x ), y: clampShare( value.y ) } : null;
     }
 
+    function createCloseIcon( doc ) {
+        const svg = doc.createElementNS( SVG_NAMESPACE, 'svg' );
+        svg.setAttribute( 'viewBox', '0 0 24 24' );
+        svg.setAttribute( 'aria-hidden', 'true' );
+        const path = doc.createElementNS( SVG_NAMESPACE, 'path' );
+        path.setAttribute( 'd', 'M6.500 6.500l11 11M17.500 6.500l-11 11' );
+        svg.append( path );
+        return svg;
+    }
+
     // A small pill, in the bottom left corner until it is dragged elsewhere. Clicking it folds it down to the
-    // dot and the time; double-clicking sends it back to the corner.
-    function createIndicator( doc, { isCollapsed, position: startPosition, onToggle, onMove } ) {
+    // dot and the time; double-clicking sends it back to the corner. An \u00d7 beside it on hover or focus hides it.
+    function createIndicator( doc, { isCollapsed, position: startPosition, onToggle, onMove, onClose } ) {
         const view = doc.defaultView;
         const host = doc.createElement( 'div' );
         host.id = INDICATOR_ID;
         const shadow = host.attachShadow( { mode: 'closed' } );
         const style = doc.createElement( 'style' );
         style.textContent = INDICATOR_STYLE;
+        const badge = doc.createElement( 'div' );
+        badge.className = 'badge';
         const button = doc.createElement( 'button' );
         button.type = 'button';
+        button.className = 'pill';
+        const close = doc.createElement( 'button' );
+        close.type = 'button';
+        close.className = 'close';
+        close.title = 'Hide until the page is reloaded';
+        close.setAttribute( 'aria-label', `Hide the ${earnedTime.LABELS.feature.toLowerCase()} badge until the page is reloaded` );
+        const closeMark = doc.createElement( 'span' );
+        closeMark.append( createCloseIcon( doc ) );
+        close.append( closeMark );
         const dot = doc.createElement( 'span' );
         dot.className = 'dot';
         const time = doc.createElement( 'b' );
@@ -318,15 +356,18 @@
         announcer.className = 'announce';
         announcer.setAttribute( 'role', 'status' );
         button.append( dot, time, label );
-        shadow.append( style, button, announcer );
+        badge.append( button, close );
+        shadow.append( style, badge, announcer );
         let collapsed = isCollapsed;
         let shown = null;
         let position = startPosition || HOME_POSITION;
         let drag = null;
         let wasDragged = false;
+        let draggedAt = -Infinity;
+        let clickedAt = -Infinity;
 
         function getRoom() {
-            const { width, height } = button.getBoundingClientRect();
+            const { width, height } = badge.getBoundingClientRect();
             return {
                 width: Math.max( 0, view.innerWidth - width - 2 * EDGE_PX ),
                 height: Math.max( 0, view.innerHeight - height - 2 * EDGE_PX )
@@ -335,9 +376,10 @@
 
         function place() {
             const room = getRoom();
-            button.style.left = `${EDGE_PX + position.x * room.width}px`;
-            button.style.top = `${EDGE_PX + position.y * room.height}px`;
-            button.style.bottom = 'auto';
+            badge.style.left = `${EDGE_PX + position.x * room.width}px`;
+            badge.style.top = `${EDGE_PX + position.y * room.height}px`;
+            badge.style.bottom = 'auto';
+            badge.dataset.side = position.x > 0.5 ? 'left' : 'right';
         }
 
         function moveTo( left, top ) {
@@ -356,10 +398,10 @@
 
         // Folding, unfolding or a longer label keeps the pill's nearer side where it was.
         function keepNearerSide( update ) {
-            const before = host.isConnected ? { ...getCorner(), width: button.getBoundingClientRect().width } : null;
+            const before = host.isConnected ? { ...getCorner(), width: badge.getBoundingClientRect().width } : null;
             update();
             if ( !before ) return place();
-            const { width } = button.getBoundingClientRect();
+            const { width } = badge.getBoundingClientRect();
             return moveTo( position.x > 0.5 ? before.left + before.width - width : before.left, before.top );
         }
 
@@ -390,20 +432,23 @@
             const dy = event.clientY - drag.startY;
             if ( !drag.isMoving && Math.hypot( dx, dy ) < DRAG_THRESHOLD_PX ) return;
             drag.isMoving = true;
-            button.dataset.dragging = 'true';
+            badge.dataset.dragging = 'true';
             moveTo( drag.left + dx, drag.top + dy );
         } );
         const endDrag = event => {
             if ( !drag || event.pointerId !== drag.pointerId ) return;
             wasDragged = drag.isMoving;
             drag = null;
-            delete button.dataset.dragging;
-            if ( wasDragged ) onMove( position );
+            delete badge.dataset.dragging;
+            if ( !wasDragged ) return;
+            draggedAt = event.timeStamp;
+            onMove( position );
         };
         button.addEventListener( 'pointerup', endDrag );
         button.addEventListener( 'pointercancel', endDrag );
 
-        button.addEventListener( 'click', () => {
+        button.addEventListener( 'click', event => {
+            clickedAt = event.timeStamp;
             if ( wasDragged ) {
                 wasDragged = false;
                 return;
@@ -413,7 +458,8 @@
             onToggle( collapsed );
         } );
         // The two clicks before it have folded and unfolded the pill, so only its place changes.
-        button.addEventListener( 'dblclick', () => {
+        badge.addEventListener( 'dblclick', event => {
+            if ( event.timeStamp - draggedAt < DOUBLE_CLICK_MS ) return;
             position = HOME_POSITION;
             place();
             onMove( null );
@@ -428,12 +474,17 @@
             moveTo( left + arrow[ 0 ] * step, top + arrow[ 1 ] * step );
             onMove( position );
         } );
-        view.addEventListener( 'resize', place );
+        close.addEventListener( 'click', event => {
+            if ( event.timeStamp - clickedAt >= DOUBLE_CLICK_MS ) onClose();
+        } );
 
         return {
             show( state ) {
                 const isNew = !host.isConnected;
-                if ( isNew ) ( doc.body || doc.documentElement ).append( host );
+                if ( isNew ) {
+                    ( doc.body || doc.documentElement ).append( host );
+                    view.addEventListener( 'resize', place );
+                }
                 shown = state;
                 if ( isNew ) {
                     fill();
@@ -480,6 +531,9 @@
         let indicator = null;
         let isCollapsed = false;
         let position = null;
+        // Closing the badge lasts until the page is reloaded; moving within a single-page site keeps it closed.
+        let isClosed = false;
+        let isClosedInLastMinute = false;
         const site = win.location.hostname || win.location.origin;
         let question = null;
         let isAsking = false;
@@ -510,6 +564,11 @@
                 onMove( moved ) {
                     position = moved;
                     savePosition( moved ).catch( error => console.error( 'Infinity Gauntlet: Could not save the indicator place:', error ) );
+                },
+                onClose() {
+                    isClosed = true;
+                    isClosedInLastMinute = isInLastMinute( getLeftMs() );
+                    indicator.remove();
                 }
             } );
             return indicator;
@@ -610,13 +669,32 @@
             return page?.role === 'spend' && !isAsking && page.remainingMs - frontMs - miniMs <= 0;
         }
 
+        function getLeftMs() {
+            return page?.role === 'spend' ? page.remainingMs - frontMs - miniMs : null;
+        }
+
+        // On a Spend site the last minute before the block: 0:00, or the loan's limit.
+        function isInLastMinute( leftMs ) {
+            return leftMs !== null && leftMs <= earnedTime.WARNING_MS;
+        }
+
+        // A closed badge comes back for a Spend site's last minute, unless it was closed during that minute.
+        function isBadgeWanted( leftMs ) {
+            if ( leftMs !== null && leftMs > earnedTime.WARNING_MS * 1.5 ) isClosedInLastMinute = false;
+            return !isClosed || ( isInLastMinute( leftMs ) && !isClosedInLastMinute );
+        }
+
         function showPage() {
             if ( !page ) return;
             const balanceMs = getShownBalance();
-            const leftMs = page.role === 'spend' ? page.remainingMs - frontMs - miniMs : 0;
+            const leftMs = getLeftMs();
             const isWarning = leftMs > 0 && leftMs <= earnedTime.WARNING_MS;
+            if ( !isBadgeWanted( leftMs ) ) {
+                indicator?.remove();
+                return;
+            }
             getIndicator().show( describeIndicator( { role: page.role, balanceMs, groups: page.groups, isCounting, isWarning } ) );
-            followWarning( isWarning, leftMs );
+            followWarning( isWarning, leftMs ?? 0 );
         }
 
         function followWarning( isWarning, leftMs ) {

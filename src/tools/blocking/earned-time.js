@@ -1063,26 +1063,10 @@ export function createEarnedTimeSection( { signal, announce } ) {
         },
         getWaitSeconds: id => getSlowChange( `${EDIT_PREFIX}${id}` )?.remaining
     } );
-    const resetBadge = createButton( {
-        label: 'Reset position',
-        variant: 'quiet',
-        ariaLabel: 'Reset the on-page badge position',
-        async onClick() {
-            const isReset = await listProblem.guard(
-                () => chrome.storage.local.remove( earnedTime.INDICATOR_POSITIONS_KEY ), 'Couldn\u2019t reset the badge.'
-            );
-            if ( isReset ) announce( 'The badge is back in the bottom-left corner on every site.' );
-        }
-    } );
     const element = createSection( {
         title: LABELS.groups,
         action: newGroup,
-        children: [
-            list, listProblem.element,
-            createElement( 'div', { className: 'inline-field', children: [
-                createElement( 'span', { className: 'small muted', children: [ 'On-page badge' ] } ), resetBadge
-            ] } )
-        ]
+        children: [ list, listProblem.element ]
     } );
     watchSlowChanges( showPending, signal );
     dropUnfinishedGroups().catch( error => console.error( 'Main page: Error removing unfinished earned time groups:', error ) );

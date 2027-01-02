@@ -841,11 +841,9 @@ describe( 'Earned time settings', () => {
         expect( status() ).toBe( 'Saved' );
     } );
 
-    it( 'should put the on-page badge back in the corner on every site', async () => {
-        await openBlocking( { local: { earnedTimeIndicatorPositions: { 'youtube.com': { x: 1, y: 0 } } } } );
-        await click( named( 'Reset the on-page badge position' ) );
-        expect( chrome.storage.local.remove ).toHaveBeenCalledWith( 'earnedTimeIndicatorPositions' );
-        expect( document.getElementById( 'announcement' ).textContent ).toBe( 'The badge is back in the bottom-left corner on every site.' );
+    it( 'should have no on-page badge setting', async () => {
+        await openBlocking();
+        expect( document.body.textContent ).not.toMatch( /On-page badge|Reset position/ );
     } );
 
     it( 'should confirm before deleting a group and its balance', async () => {

@@ -460,10 +460,12 @@ main {
     font-weight: 600;
 }
 
+.head-balance.owed,
 .head-balance.owed b {
     color: var(--danger);
 }
 
+.head-balance.borrowed,
 .head-balance.borrowed b {
     color: var(--accent-text);
 }

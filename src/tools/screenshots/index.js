@@ -144,7 +144,7 @@ export const screenshots = {
     mountPopupRow,
     describeStatus,
     tabs: [
-        { id: 'library', name: 'Library', isWide: true, mountPage: mountLibrary },
+        { id: 'library', name: 'Library', mountPage: mountLibrary },
         { id: 'options', name: 'Options', mountPage: mountOptions }
     ]
 };

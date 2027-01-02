@@ -190,7 +190,7 @@ describe( 'Weakening a block on the main page', () => {
             expect( getChosen() ).toBe( 'Standard' );
             await press( getButton( 'Long' ) );
             expect( [ getSaved(), getChosen() ] ).toEqual( [ 'long', 'Long' ] );
-            expect( document.querySelector( '.wait-details' ).textContent ).toBe( '30 s for 5 min \u00b7 60 s for 15 min \u00b7 120 s for 1 h' );
+            expect( document.querySelector( '.choice-details' ).textContent ).toBe( '30 s for 5 min \u00b7 60 s for 15 min \u00b7 120 s for 1 h' );
             expect( document.activeElement ).toBe( getButton( 'Long' ) );
         } );
 
@@ -200,15 +200,15 @@ describe( 'Weakening a block on the main page', () => {
             expect( getBar() ).toBe( 'Short applies in 1:00Keep as it is' );
             expect( getChosen() ).toBe( 'Standard' );
             expect( [ ...document.querySelectorAll( '.pending-choice' ) ].map( button => button.textContent ) ).toEqual( [ 'Short' ] );
-            expect( document.querySelector( '.wait-details' ).hidden ).toBe( true );
-            expect( named( 'Keep the wait as it is' ).closest( '.wait-middle' ) ).not.toBeNull();
+            expect( document.querySelector( '.choice-details' ).hidden ).toBe( true );
+            expect( named( 'Keep the wait as it is' ).closest( '.choice-middle' ) ).not.toBeNull();
             await pass( 59 );
             expect( getSaved() ).toBeUndefined();
             await pass( 1 );
             expect( [ getSaved(), getChosen(), getBar() ] ).toEqual( [ 'short', 'Short', undefined ] );
             expect( document.querySelectorAll( '.pending-choice' ) ).toHaveLength( 0 );
-            expect( document.querySelector( '.wait-details' ).textContent ).toBe( '5 s for 5 min \u00b7 10 s for 15 min \u00b7 30 s for 1 h' );
-            expect( document.querySelector( '.wait-details' ).hidden ).toBe( false );
+            expect( document.querySelector( '.choice-details' ).textContent ).toBe( '5 s for 5 min \u00b7 10 s for 15 min \u00b7 30 s for 1 h' );
+            expect( document.querySelector( '.choice-details' ).hidden ).toBe( false );
         } );
 
         it( 'should drop a pending shortening when the wait is lengthened', async () => {

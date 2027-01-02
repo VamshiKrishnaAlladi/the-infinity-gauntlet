@@ -34,6 +34,9 @@
     --s6: 32px;
     --s7: 48px;
 
+    /* Every page, the library too, so moving between pages never shifts the layout. */
+    --page-width: 1080px;
+
     /* Every one-line row of a list or settings box, so rows line up from section to section. */
     --row-height: 52px;
     --row-pad-y: 6px;

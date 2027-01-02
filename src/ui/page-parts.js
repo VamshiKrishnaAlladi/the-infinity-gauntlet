@@ -13,6 +13,18 @@ export function createSection( { title, description, action, children } ) {
     } );
 }
 
+// One line: a setting's name, its details in the room left, and its choice as a filled pill on the right.
+export function createChoiceRow( { title, details, control } ) {
+    return createElement( 'div', {
+        className: 'choice-row',
+        children: [
+            createElement( 'h3', { className: 'choice-name', children: [ title ] } ),
+            createElement( 'div', { className: 'choice-middle', children: details } ),
+            control
+        ]
+    } );
+}
+
 export function createSiteMark( letter, { isLarge = false } = {} ) {
     return createElement( 'span', {
         className: isLarge ? 'site-mark' : 'site-mark small-mark',

@@ -122,6 +122,7 @@ function createSitesSection() {
                 label: `Dark mode on ${name}`,
                 options: PREFERENCE_OPTIONS,
                 selected: choices.get( key ),
+                variant: 'filled',
                 async onSelect( preference ) {
                     const isSaved = await problem.guard( () => savePreference( key, preference ), 'Couldn\u2019t save it.' );
                     if ( isSaved ) choices.set( key, preference );

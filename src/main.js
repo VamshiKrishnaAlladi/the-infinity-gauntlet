@@ -10,6 +10,8 @@ import { watchStorage } from './utils/settings-store.js';
 
 const LAST_PAGE_KEY = 'lastPage';
 const SIDEBAR_COLLAPSED_KEY = 'isSidebarCollapsed';
+const PEEK_OPEN_MS = 150;
+const PEEK_CLOSE_MS = 250;
 const APP_NAME = 'The Infinity Gauntlet';
 const HOME = 'overview';
 const PLAIN_PAGES = [
@@ -25,6 +27,7 @@ let pageBody = null;
 let header = null;
 let closePage = () => { };
 let isSidebarCollapsed = false;
+let peekTimer;
 
 function announce( message ) {
     document.getElementById( 'announcement' ).textContent = message;
@@ -91,11 +94,29 @@ function revealCurrentLink() {
 function renderSidebar() {
     const toggle = document.getElementById( 'sidebar-toggle' );
     const label = isSidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar';
-    document.querySelector( '.app' ).classList.toggle( 'is-collapsed', isSidebarCollapsed );
+    const app = document.querySelector( '.app' );
+    app.classList.toggle( 'is-collapsed', isSidebarCollapsed );
+    clearTimeout( peekTimer );
+    app.classList.remove( 'is-peeking' );
     toggle.replaceChildren( createIcon( isSidebarCollapsed ? 'expand' : 'collapse' ), createSideText( label ) );
     if ( isSidebarCollapsed ) toggle.title = label;
     else toggle.removeAttribute( 'title' );
     renderMenuState();
+}
+
+// A collapsed sidebar opens over the page while the pointer is on it. The delays keep a pointer that only
+// passes over it, or slips off for a moment, from making it flicker.
+function watchSidebarPeek() {
+    const app = document.querySelector( '.app' );
+    const side = document.querySelector( '.side' );
+    const peekAfter = ( isPeeking, delay ) => {
+        clearTimeout( peekTimer );
+        peekTimer = setTimeout( () => app.classList.toggle( 'is-peeking', isPeeking && isSidebarCollapsed ), delay );
+    };
+    side.addEventListener( 'mouseenter', () => {
+        if ( isSidebarCollapsed ) peekAfter( true, PEEK_OPEN_MS );
+    } );
+    side.addEventListener( 'mouseleave', () => peekAfter( false, PEEK_CLOSE_MS ) );
 }
 
 async function readSidebarState() {
@@ -159,10 +180,6 @@ function createToolHeader( tool ) {
             problem.element
         ]
     } );
-}
-
-function getColumnClass( page ) {
-    return ( currentTab || page ).isWide ? 'col wide' : 'col';
 }
 
 function getTab( page, tabId ) {
@@ -240,8 +257,7 @@ async function openPage( id, tabId ) {
     const isFirstPage = isNewPage && showPage( page );
     currentTab = getTab( page, tabId );
     renderTabState();
-    document.querySelector( '#page > .col' ).className = getColumnClass( page );
-    const body = createElement( 'div', { className: getColumnClass( page ) } );
+    const body = createElement( 'div', { className: 'col' } );
     pageBody.replaceWith( body );
     pageBody = body;
     const isFocusLost = document.activeElement === document.body;
@@ -293,6 +309,7 @@ async function start() {
     renderMenu();
     renderSidebar();
     document.getElementById( 'sidebar-toggle' ).addEventListener( 'click', toggleSidebar );
+    watchSidebarPeek();
     await refreshTools();
     window.addEventListener( 'hashchange', followAddress );
     watchStorage( { isRelevant: isToolListKey, onChange: refreshTools, signal: new AbortController().signal } );

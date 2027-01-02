@@ -75,6 +75,7 @@ describe( 'Main page', () => {
     afterEach( () => expect( getHiddenFocusable() ).toEqual( [] ) );
 
     afterEach( () => {
+        jest.useRealTimers();
         for ( const [ target, type, listener ] of addedListeners ) target.removeEventListener( type, listener );
         jest.restoreAllMocks();
         document.body.innerHTML = '';
@@ -148,13 +149,11 @@ describe( 'Main page', () => {
             expect( new Set( columnClasses() ) ).toEqual( new Set( [ 'col' ] ) );
         } );
 
-        it( 'should give the library the full width, and only the library', async () => {
+        it( 'should keep the library in the same column as its options', async () => {
             await openMainPage( { hash: '#/screenshots' } );
-            expect( new Set( columnClasses() ) ).toEqual( new Set( [ 'col wide' ] ) );
+            expect( new Set( columnClasses() ) ).toEqual( new Set( [ 'col' ] ) );
             await follow( '#/screenshots/options' );
             expect( new Set( columnClasses() ) ).toEqual( new Set( [ 'col' ] ) );
-            await follow( '#/screenshots' );
-            expect( new Set( columnClasses() ) ).toEqual( new Set( [ 'col wide' ] ) );
         } );
 
         it( 'should give the whole of a long site name on hover', async () => {
@@ -196,6 +195,40 @@ describe( 'Main page', () => {
             await openMainPage( { hash: '#/youtube', local: { isSidebarCollapsed: true } } );
             expect( [ isCollapsed(), toggle().textContent ] ).toEqual( [ true, 'Expand sidebar' ] );
             expect( document.querySelector( '#menu [aria-current]' ).title ).toBe( 'Video' );
+        } );
+
+        it( 'should open over the page under the pointer only while collapsed, without flickering', async () => {
+            await openMainPage( { local: { isSidebarCollapsed: true } } );
+            jest.useFakeTimers( { doNotFake: [ 'queueMicrotask' ] } );
+            const isPeeking = () => document.querySelector( '.app' ).classList.contains( 'is-peeking' );
+            const hover = type => document.querySelector( '.side' ).dispatchEvent( new MouseEvent( type ) );
+
+            hover( 'mouseenter' );
+            jest.advanceTimersByTime( 100 );
+            hover( 'mouseleave' );
+            jest.advanceTimersByTime( 500 );
+            expect( isPeeking() ).toBe( false );
+
+            hover( 'mouseenter' );
+            jest.advanceTimersByTime( 150 );
+            expect( [ isPeeking(), isCollapsed() ] ).toEqual( [ true, true ] );
+            hover( 'mouseleave' );
+            jest.advanceTimersByTime( 100 );
+            hover( 'mouseenter' );
+            jest.advanceTimersByTime( 500 );
+            expect( isPeeking() ).toBe( true );
+            hover( 'mouseleave' );
+            jest.advanceTimersByTime( 250 );
+            expect( isPeeking() ).toBe( false );
+
+            hover( 'mouseenter' );
+            jest.advanceTimersByTime( 150 );
+            toggle().click();
+            expect( [ isPeeking(), isCollapsed() ] ).toEqual( [ false, false ] );
+            hover( 'mouseleave' );
+            hover( 'mouseenter' );
+            jest.advanceTimersByTime( 500 );
+            expect( isPeeking() ).toBe( false );
         } );
 
         it( 'should still collapse when the choice cannot be saved', async () => {

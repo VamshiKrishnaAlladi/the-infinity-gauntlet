@@ -10,6 +10,17 @@ export function createButton( { label, ariaLabel, onClick, variant = '', childre
     return button;
 }
 
+// A square button that shows only its icon, so it needs a name for screen readers.
+export function createIconButton( { label, icon, onClick, isDanger = false } ) {
+    const variant = isDanger ? 'quiet icon-only danger' : 'quiet icon-only';
+    return createButton( { ariaLabel: label, variant, children: [ createIcon( icon ) ], onClick } );
+}
+
+// Plain text with a plus, for adding an item to the list under it.
+export function createAddButton( { label, ariaLabel, onClick } ) {
+    return createButton( { ariaLabel, variant: 'add-item', children: [ createIcon( 'plus' ), label ], onClick } );
+}
+
 export function createOpenLink( tool ) {
     return createElement( 'a', {
         className: 'btn',
@@ -160,6 +171,11 @@ export function createCheckMenu( { label, items } ) {
     const container = createElement( 'div', { className: 'split', children: [ trigger, menu ] } );
     attachMenu( container, trigger, menu );
     return container;
+}
+
+// Settings pages show every choice between a few options as a filled pill.
+export function createPillChoice( options ) {
+    return createChoice( { ...options, variant: 'filled' } );
 }
 
 export function createChoice( { label, options, selected, onSelect, variant } ) {

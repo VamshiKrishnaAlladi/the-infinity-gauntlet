@@ -1,8 +1,8 @@
 import '../../screenshot-store.js';
 import '../../utils/time-format.js';
-import { createButton, createMenuButton } from '../../ui/controls.js';
+import { createButton, createIconButton, createMenuButton } from '../../ui/controls.js';
 import { askToDelete } from '../../ui/dialog.js';
-import { createElement, createIcon, createStone } from '../../ui/elements.js';
+import { createElement, createStone } from '../../ui/elements.js';
 import { createField, createProblemLine, createRefresher, replaceRows } from '../../ui/page-parts.js';
 import { getEditorAddress } from './addresses.js';
 import { exportEdited, exportOriginal } from './export.js';
@@ -106,7 +106,7 @@ function createCard( item, { createPicture, actions } ) {
                         ]
                     } ),
                     createMenuButton( {
-                        trigger: createButton( { ariaLabel: menuLabel, variant: 'quiet icon-only', children: [ createIcon( 'dots' ) ] } ),
+                        trigger: createIconButton( { label: menuLabel, icon: 'dots' } ),
                         label: menuLabel,
                         items: [
                             { label: 'Export', onSelect: () => actions.exportEdited( id ) },

@@ -1,0 +1,134 @@
+const fs = require( 'fs' );
+const path = require( 'path' );
+const { BODY, createExtension, settle } = require( '../helpers/main-page' );
+const { installCanvas } = require( '../helpers/canvas' );
+
+const SRC = path.join( __dirname, '../../src' );
+const read = file => fs.readFileSync( path.join( SRC, file ), 'utf8' );
+
+function listFiles( directory ) {
+    return fs.readdirSync( path.join( SRC, directory ), { withFileTypes: true } ).flatMap( entry => {
+        const relative = path.join( directory, entry.name );
+        return entry.isDirectory() ? listFiles( relative ) : [ relative ];
+    } );
+}
+
+// Every address of the settings page: the pages that aren't tools, each tool, and each tab of a tool.
+const ROUTES = [ '#/overview', '#/general', '#/blocking', '#/appearance', '#/youtube', '#/screenshots', '#/screenshots/options' ];
+
+describe( 'Settings page layout', () => {
+    async function openRoute( hash ) {
+        history.replaceState( null, '', `/${hash}` );
+        createExtension( {
+            synced: {
+                blockedUrls: [ 'reddit.com' ],
+                earnedTimeGroups: [ {
+                    id: 'fun', name: 'Fun', earnSites: [ 'learn.example' ], spendSites: [ 'youtube.com' ],
+                    earnMinutes: 1, spendMinutes: 1, expiryDays: 7, capMinutes: 120
+                } ]
+            }
+        } );
+        document.body.innerHTML = BODY;
+        await jest.isolateModulesAsync( async () => {
+            await require( '../../src/main' ).ready;
+        } );
+        await settle();
+    }
+
+    beforeEach( () => {
+        jest.spyOn( console, 'error' ).mockImplementation( () => { } );
+        installCanvas();
+        window.scrollTo = jest.fn();
+        URL.createObjectURL = jest.fn( () => 'blob:picture' );
+        URL.revokeObjectURL = jest.fn();
+    } );
+
+    afterEach( () => jest.restoreAllMocks() );
+
+    const describeHeader = () => {
+        const column = document.querySelector( '#page > .col' );
+        const header = column.firstElementChild;
+        const [ mark, text ] = header.querySelector( '.phead' ).children;
+        return {
+            tag: header.tagName,
+            mark: mark.classList.contains( 'stone' ),
+            title: text.firstElementChild.tagName,
+            description: text.children[ 1 ].matches( 'p.muted' ) && text.children[ 1 ].textContent.length > 0
+        };
+    };
+
+    it.each( ROUTES )( 'should start %s with the shared page header', async hash => {
+        await openRoute( hash );
+        expect( describeHeader() ).toEqual( { tag: 'HEADER', mark: true, title: 'H1', description: true } );
+    } );
+
+    it.each( ROUTES )( 'should build every section head of %s the shared way', async hash => {
+        await openRoute( hash );
+        const heads = [ ...document.querySelectorAll( '#page .shead' ) ];
+        for ( const head of heads ) {
+            const [ text, action, ...rest ] = head.children;
+            expect( {
+                parent: head.parentElement.className,
+                name: text.firstElementChild.tagName,
+                action: action ? action.className : 'none',
+                rest: rest.length
+            } ).toEqual( { parent: 'sec', name: 'H2', action: action ? 'shead-action' : 'none', rest: 0 } );
+        }
+    } );
+
+    it.each( ROUTES )( 'should put every row of %s in the shared rows box', async hash => {
+        await openRoute( hash );
+        for ( const rows of document.querySelectorAll( '#page .rows' ) ) expect( rows.className ).toBe( 'box rows' );
+    } );
+
+    it( 'should give the pages that aren\u2019t tools a plain mark, not a tool\u2019s colour', async () => {
+        await openRoute( '#/general' );
+        const mark = document.querySelector( '.phead > .stone' );
+        expect( mark.className ).toBe( 'stone page-mark' );
+        expect( mark.querySelector( '.icon' ).dataset.icon ).toBe( 'sliders' );
+        expect( mark.style.getPropertyValue( '--tint' ) ).toBe( '' );
+    } );
+} );
+
+describe( 'Shared settings parts', () => {
+    // Settings pages build these only through the helpers in src/ui, so a change there reaches every page.
+    const PAGE_SOURCES = [ 'main.js', ...listFiles( 'pages' ), ...listFiles( 'tools' ) ].filter( file => file.endsWith( '.js' ) );
+    const BUILT_ONLY_BY_HELPERS = [
+        [ 'rows box', /['"]box rows['"]/ ],
+        [ 'filled pill choice', /variant:\s*'filled'/ ],
+        [ 'icon-only button', /icon-only/ ],
+        [ 'add button', /'add-item'/ ],
+        [ 'section', /className:\s*'(sec|shead|shead-action)'/ ],
+        [ 'page header', /className:\s*'phead'|createElement\(\s*'h1'/ ],
+        [ 'row name or details', /className:\s*'(row-name|row-details|choice-row)'/ ],
+        [ 'switch', /className:\s*'switch'/ ]
+    ];
+
+    it.each( BUILT_ONLY_BY_HELPERS )( 'should build every %s with the shared helper', ( name, pattern ) => {
+        const found = PAGE_SOURCES.filter( file => pattern.test( read( file ) ) );
+        expect( found ).toEqual( [] );
+    } );
+
+    it( 'should take every colour from a token', () => {
+        for ( const file of [ 'main.css', 'ui/components.css' ] ) {
+            const css = read( file ).replace( /url\("data:[^"]*"\)/g, '' );
+            expect( [ file, css.match( /#[0-9a-f]{3,8}\b|\brgba?\(/gi ) ] ).toEqual( [ file, null ] );
+        }
+    } );
+
+    it( 'should take every text size from a token', () => {
+        // Two glyphs drawn with text, not text: the arrow between earn and spend sites and a stepper's minus and plus.
+        const glyphSizes = [ '24px', '15px' ];
+        for ( const file of [ 'main.css', 'ui/components.css' ] ) {
+            const sizes = [ ...read( file ).matchAll( /font-size:\s*([^;]+);/g ) ].map( ( [ , size ] ) => size )
+                .filter( size => !size.startsWith( 'var(--text-' ) && !glyphSizes.includes( size ) );
+            expect( [ file, sizes ] ).toEqual( [ file, [] ] );
+        }
+    } );
+
+    it( 'should centre a section\u2019s action on the line of its name', () => {
+        const css = read( 'main.css' );
+        expect( css ).toMatch( /\nh2 \{[^}]*line-height: var\(--heading-line\);/ );
+        expect( css ).toMatch( /\n\.shead-action \{[^}]*align-items: center;[^}]*height: var\(--heading-line\);/ );
+    } );
+} );

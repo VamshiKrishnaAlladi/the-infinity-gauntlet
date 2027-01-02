@@ -1,16 +1,42 @@
 import '../utils/earned-time.js';
 import { createElement, createIcon } from './elements.js';
 
+// Every page starts the same way: its mark, its name with a line about it, and its control on the right.
+export function createPageHeader( { mark, title, description, pending, control, problem } ) {
+    const heading = createElement( 'h1', { attributes: { tabindex: '-1' }, children: [ title ] } );
+    const text = createElement( 'div', { className: 'grow', children: [ heading, description, ...( pending ? [ pending ] : [] ) ] } );
+    return createElement( 'header', {
+        children: [
+            createElement( 'div', { className: 'phead', children: [ mark, text, ...( control ? [ control ] : [] ) ] } ),
+            ...( problem ? [ problem ] : [] )
+        ]
+    } );
+}
+
+// An action beside a section's name takes no more height than the name, so every first row lines up.
 export function createSection( { title, description, action, children } ) {
     const heading = createElement( 'div', { children: [ createElement( 'h2', { children: [ title ] } ) ] } );
     if ( description ) heading.append( createElement( 'p', { className: 'muted', children: [ description ] } ) );
+    const actions = action ? [ createElement( 'div', { className: 'shead-action', children: [ action ] } ) ] : [];
     return createElement( 'section', {
         className: 'sec',
-        children: [
-            createElement( 'div', { className: 'shead', children: [ heading, ...( action ? [ action ] : [] ) ] } ),
-            ...children
-        ]
+        children: [ createElement( 'div', { className: 'shead', children: [ heading, ...actions ] } ), ...children ]
     } );
+}
+
+// The box every list and group of settings sits in.
+export function createRowsBox( { tag = 'div', label, role, rows = [] } = {} ) {
+    const attributes = { ...( role && { role } ), ...( label && { 'aria-label': label } ) };
+    return createElement( tag, { className: 'box rows', attributes, children: rows } );
+}
+
+// Cut short with an ellipsis when the row is narrow, so the whole name stays in its tooltip.
+export function createRowName( name ) {
+    return createElement( 'span', { className: 'row-name', attributes: { title: name }, children: [ name ] } );
+}
+
+export function createRowDetails( children = [] ) {
+    return createElement( 'span', { className: 'row-details', children } );
 }
 
 // One line: a setting's name, its details in the room left, and its choice as a filled pill on the right.
@@ -18,7 +44,7 @@ export function createChoiceRow( { title, details, control } ) {
     return createElement( 'div', {
         className: 'choice-row',
         children: [
-            createElement( 'h3', { className: 'choice-name', children: [ title ] } ),
+            createElement( 'h3', { className: 'row-name', children: [ title ] } ),
             createElement( 'div', { className: 'choice-middle', children: details } ),
             control
         ]
@@ -63,10 +89,17 @@ export function createSwitch( { label, checked, onChange } ) {
     return input;
 }
 
-export function createSettingRow( { lead, title, description, control } ) {
+export function createSettingRow( { lead, title, description, control, className } ) {
     const text = createElement( 'span', { className: 'grow', children: [ createElement( 'b', { children: [ title ] } ) ] } );
     if ( description ) text.append( createElement( 'span', { className: 'small muted detail', children: [ description ] } ) );
-    return createElement( 'label', { children: [ ...( lead ? [ lead ] : [] ), text, control ] } );
+    return createElement( 'label', { className, children: [ ...( lead ? [ lead ] : [] ), text, ...( control ? [ control ] : [] ) ] } );
+}
+
+// A row whose text sits beside a button, so it can't be a label: pressing the text would press the button.
+export function createActionRow( { text, control } ) {
+    return createElement( 'div', {
+        className: 'stacks', children: [ createElement( 'span', { className: 'grow', children: [ text ] } ), control ]
+    } );
 }
 
 export function createField( { id, label, type = 'text', attributes = {} } ) {

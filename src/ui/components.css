@@ -6,7 +6,7 @@
 
 body {
     margin: 0;
-    font: 14px/20px var(--font);
+    font: var(--text-body)/20px var(--font);
     color: var(--text);
     background: var(--surface);
 }
@@ -19,13 +19,13 @@ p {
 }
 
 h1 {
-    font-size: 16px;
+    font-size: var(--text-large);
     line-height: 22px;
     font-weight: 650;
 }
 
 h2 {
-    font-size: 14px;
+    font-size: var(--text-body);
     line-height: 20px;
     font-weight: 600;
 }
@@ -45,7 +45,7 @@ button {
 }
 
 .small {
-    font-size: 13px;
+    font-size: var(--text-small);
     line-height: 18px;
 }
 
@@ -100,7 +100,7 @@ button {
     display: grid;
     place-items: center;
     border-radius: 50%;
-    color: color-mix(in srgb, var(--tint) 22%, #fff);
+    color: color-mix(in srgb, var(--tint) 22%, var(--white));
     background: radial-gradient(circle at 50% 36%,
             color-mix(in srgb, var(--tint) 50%, var(--bg)),
             color-mix(in srgb, var(--tint) 28%, var(--bg)) 74%);
@@ -143,7 +143,7 @@ button {
     border-radius: var(--r-control);
     background: var(--sunken);
     font-weight: 700;
-    font-size: 16px;
+    font-size: var(--text-large);
 }
 
 /* ---------- controls ---------- */
@@ -226,12 +226,12 @@ button {
 }
 
 .ask-dialog::backdrop {
-    background: rgb(0 0 0 / .55);
+    background: var(--backdrop);
 }
 
 .ask-dialog h2 {
     margin: 0 0 var(--s2);
-    font-size: 16px;
+    font-size: var(--text-large);
     font-weight: 600;
 }
 
@@ -368,7 +368,7 @@ button {
     overflow: hidden;
     overflow-wrap: anywhere;
     font-weight: 400;
-    font-size: 13px;
+    font-size: var(--text-small);
     line-height: 18px;
     color: var(--text-2);
 }
@@ -510,7 +510,7 @@ select.field {
 .error {
     display: flex;
     gap: var(--s2);
-    font-size: 13px;
+    font-size: var(--text-small);
     line-height: 18px;
     color: var(--danger);
 }
@@ -570,11 +570,11 @@ select.field {
     flex: none;
     align-items: center;
     max-width: 100%;
-    height: 26px;
-    border-radius: 999px;
-    background: rgb(233 185 73 / .14);
+    height: var(--chip-height);
+    border-radius: var(--r-pill);
+    background: var(--accent-wash);
     color: var(--accent);
-    font-size: 12px;
+    font-size: var(--text-detail);
     line-height: 16px;
     white-space: nowrap;
     vertical-align: middle;
@@ -603,7 +603,7 @@ select.field {
     flex: none;
     width: 1px;
     height: 14px;
-    background: rgb(233 185 73 / .4);
+    background: var(--accent-divider);
 }
 
 .chip-keep {
@@ -614,7 +614,7 @@ select.field {
     height: 100%;
     padding: 0 12px 0 10px;
     border: 0;
-    border-radius: 0 999px 999px 0;
+    border-radius: 0 var(--r-pill) var(--r-pill) 0;
     background: none;
     color: var(--accent);
     font: inherit;
@@ -628,7 +628,7 @@ select.field {
 }
 
 .chip-keep:hover {
-    background: rgb(233 185 73 / .16);
+    background: var(--accent-wash-hover);
     color: var(--accent-text);
 }
 

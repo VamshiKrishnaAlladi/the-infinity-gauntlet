@@ -1,7 +1,6 @@
 import '../../utils/tool-state.js';
 import '../../youtube-settings.js';
-import { createElement } from '../../ui/elements.js';
-import { createProblemLine, createSection, createSettingRow, createSiteMark, createSwitch } from '../../ui/page-parts.js';
+import { createProblemLine, createRowsBox, createSection, createSettingRow, createSiteMark, createSwitch } from '../../ui/page-parts.js';
 import { readSettings, saveSettings, watchStorage } from '../../utils/settings-store.js';
 
 const {
@@ -60,7 +59,7 @@ function createSettingsSection( { title: sectionTitle, settings: sectionSettings
     } );
     const element = createSection( {
         title: sectionTitle,
-        children: [ createElement( 'div', { className: 'box rows', children: rows } ), problem.element ]
+        children: [ createRowsBox( { rows } ), problem.element ]
     } );
     return { element, switches };
 }

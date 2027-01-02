@@ -115,11 +115,11 @@ describe( 'Earned time settings', () => {
         const row = named( 'Earning groups' ).children[ 0 ];
         const head = row.querySelector( '.row-open' );
         expect( [ ...head.children ].map( child => [ child.className, child.textContent ] ) ).toEqual( [
-            [ 'head-name', 'Fun' ],
-            [ 'head-details', '1 Earn · 1 Spend · 1 : 1 · Holds 2 h' ],
+            [ 'row-name', 'Fun' ],
+            [ 'row-details', '1 Earn · 1 Spend · 1 : 1 · Holds 2 h' ],
             [ 'head-balance', 'Earned 1 min 30 s' ]
         ] );
-        expect( head.querySelector( '.head-name' ).title ).toBe( 'Fun' );
+        expect( head.querySelector( '.row-name' ).title ).toBe( 'Fun' );
         expect( head.querySelector( '.head-balance b' ).textContent ).toBe( '1 min 30 s' );
         expect( named( 'Earning groups' ).closest( 'section' ).textContent ).not.toContain( 'pays for' );
         const section = named( 'Earning groups' ).closest( 'section' );
@@ -304,12 +304,12 @@ describe( 'Earned time settings', () => {
     it( 'should hide the details whole when the name has to be cut, and show them again once it fits', async () => {
         const width = { name: 0 };
         jest.spyOn( HTMLElement.prototype, 'scrollWidth', 'get' ).mockImplementation( function () {
-            return this.classList.contains( 'head-name' ) ? width.name : 0;
+            return this.classList.contains( 'row-name' ) ? width.name : 0;
         } );
         jest.spyOn( HTMLElement.prototype, 'clientWidth', 'get' ).mockImplementation( () => 100 );
         width.name = 140;
         await openBlocking( { synced: { earnedTimeGroups: [ FUN ] } } );
-        const details = () => groupRow( 'Fun' ).querySelector( '.head-details' );
+        const details = () => groupRow( 'Fun' ).querySelector( '.row-details' );
         expect( details().hidden ).toBe( true );
 
         width.name = 60;
@@ -331,7 +331,7 @@ describe( 'Earned time settings', () => {
     it( 'should leave a longer name from before as it is until the group is saved again', async () => {
         const long = 'A name from before the limit came in';
         await openBlocking( { synced: { earnedTimeGroups: [ { ...FUN, name: long } ] } } );
-        expect( groupRow( long ).querySelector( '.head-name' ).title ).toBe( long );
+        expect( groupRow( long ).querySelector( '.row-name' ).title ).toBe( long );
         await click( groupRow( long ) );
         const count = document.getElementById( 'group-name-count' );
         expect( document.getElementById( 'group-name' ).value ).toBe( long );
@@ -481,7 +481,7 @@ describe( 'Earned time settings', () => {
         const add = named( 'Add Earn site' );
         expect( add.textContent ).toBe( 'Add site' );
         expect( add.querySelector( '.icon' ).dataset.icon ).toBe( 'plus' );
-        expect( add.classList.contains( 'add-site' ) ).toBe( true );
+        expect( add.classList.contains( 'add-item' ) ).toBe( true );
     } );
 
     it( 'should save a new group only once it has a name, an Earn site and a Spend site', async () => {
@@ -840,7 +840,7 @@ describe( 'Earned time settings', () => {
 
         await fillGroup( { earn: 'learn.example', spend: 'youtube.com/watch' } );
         expect( groupRow( 'Fun' ).closest( '.group-head' ).querySelector( '.chip-status' ).textContent ).toBe( 'Changes apply in 1:00' );
-        expect( groupRow( 'Fun' ).querySelector( '.head-details' ) ).toBeNull();
+        expect( groupRow( 'Fun' ).querySelector( '.row-details' ) ).toBeNull();
         expect( named( 'Keep as it is Fun' ).className ).toBe( 'chip-keep' );
         expect( named( 'Keep as it is Fun' ).textContent ).toBe( 'Keep as it is' );
         expect( status() ).toBe( 'Applies in 1:00' );

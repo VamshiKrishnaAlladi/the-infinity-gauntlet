@@ -1,11 +1,12 @@
 import '../../utils/site-rules.js';
 import '../../utils/earned-time.js';
-import { createButton } from '../../ui/controls.js';
+import { createAddButton, createButton, createIconButton } from '../../ui/controls.js';
 import { askInDialog, askToDelete } from '../../ui/dialog.js';
 import { createPendingChip, formatCountdown } from '../../ui/pending-chip.js';
 import { createElement, createIcon } from '../../ui/elements.js';
 import {
-    createEmptyRow, createProblemLine, createRefresher, createRow, createSection, replaceRows
+    createEmptyRow, createProblemLine, createRefresher, createRow, createRowDetails, createRowName, createRowsBox,
+    createSection, replaceRows
 } from '../../ui/page-parts.js';
 import { readSettings, saveSettings } from '../../utils/settings-store.js';
 import { cancelSlowChange, getSlowChange, getSlowChangeIds, startSlowChange, watchSlowChanges } from '../../utils/slow-changes.js';
@@ -84,10 +85,7 @@ function createRowProblem( id ) {
 // One field per site, so a mistake can be shown on its own row.
 function createSiteList( { role, label, singular, placeholder } ) {
     const rows = createElement( 'div', { className: 'site-rows' } );
-    const add = createButton( {
-        ariaLabel: `Add ${singular}`, children: [ createIcon( 'plus' ), 'Add site' ], onClick: () => addRow( '' ).input.focus()
-    } );
-    add.classList.add( 'add-site' );
+    const add = createAddButton( { label: 'Add site', ariaLabel: `Add ${singular}`, onClick: () => addRow( '' ).input.focus() } );
     const element = createElement( 'fieldset', { className: `site-list ${role}`, children: [
         createElement( 'legend', { className: 'role-tag', children: [ label ] } ), rows, add
     ] } );
@@ -105,8 +103,7 @@ function createSiteList( { role, label, singular, placeholder } ) {
             }
         } );
         input.value = value;
-        const remove = createButton( { children: [ createIcon( 'trash' ) ], onClick: () => removeRow( row ) } );
-        remove.classList.add( 'quiet', 'icon-only' );
+        const remove = createIconButton( { label: `Remove ${singular}`, icon: 'trash', onClick: () => removeRow( row ) } );
         const nameRemove = () => remove.setAttribute( 'aria-label', `Remove ${input.value.trim() || singular}` );
         input.addEventListener( 'input', nameRemove );
         nameRemove();
@@ -397,7 +394,7 @@ function createEditor( { onSave, onOpen, onClose, getWaitSeconds } ) {
         }
     } );
     const nameCount = createElement( 'span', { className: 'name-count small muted', attributes: { id: 'group-name-count' } } );
-    const close = createButton( { ariaLabel: 'Close', variant: 'quiet icon-only', children: [ createIcon( 'close' ) ], onClick: () => closeEditor() } );
+    const close = createIconButton( { label: 'Close', icon: 'close', onClick: () => closeEditor() } );
     close.title = 'Close';
     const siteLists = {
         earn: createSiteList( { role: 'earn', label: LABELS.earnSites, singular: LABELS.earnSite, placeholder: 'linkedin.com/learning' } ),
@@ -683,7 +680,7 @@ function createEditor( { onSave, onOpen, onClose, getWaitSeconds } ) {
 // ---------- the list ----------
 
 export function createEarnedTimeSection( { signal, announce } ) {
-    const list = createElement( 'ul', { className: 'box rows', attributes: { 'aria-label': LABELS.groups } } );
+    const list = createRowsBox( { tag: 'ul', label: LABELS.groups } );
     const listProblem = createProblemLine();
     const counts = new Map();
     let groups = [];
@@ -837,17 +834,17 @@ export function createEarnedTimeSection( { signal, announce } ) {
     // The name, then details that show in full or not at all (see fitDetails). A waiting change has no details: its
     // chip stands in for them.
     function createHeadText( name, details ) {
-        const nameText = createElement( 'span', { className: 'head-name', attributes: { title: name }, children: [ name ] } );
+        const nameText = createRowName( name );
         if ( details === undefined ) return [ nameText ];
-        return [ nameText, createElement( 'span', { className: 'head-details', children: [ details ].flat() } ) ];
+        return [ nameText, createRowDetails( [ details ].flat() ) ];
     }
 
     function fitDetails() {
         for ( const head of list.querySelectorAll( '.group-head' ) ) {
-            const details = head.querySelector( '.head-details' );
+            const details = head.querySelector( '.row-details' );
             if ( !details ) continue;
             details.hidden = false;
-            const name = head.querySelector( '.head-name' );
+            const name = head.querySelector( '.row-name' );
             details.hidden = name.scrollWidth > name.clientWidth;
         }
     }
@@ -943,16 +940,16 @@ export function createEarnedTimeSection( { signal, announce } ) {
     }
 
     function createDeleteButton( group ) {
-        const button = createButton( {
-            ariaLabel: `Delete ${group.name}`,
-            variant: 'quiet icon-only',
-            children: [ createIcon( 'trash' ) ],
+        const button = createIconButton( {
+            label: `Delete ${group.name}`,
+            icon: 'trash',
+            isDanger: true,
             onClick() {
                 const latest = groups.find( other => other.id === group.id );
                 if ( latest ) askToDeleteGroup( latest );
             }
         } );
-        button.classList.add( 'danger', 'group-delete' );
+        button.classList.add( 'group-delete' );
         return button;
     }
 
@@ -1047,9 +1044,8 @@ export function createEarnedTimeSection( { signal, announce } ) {
         editor.showStatus();
     }
 
-    const newGroup = createButton( {
-        children: [ createIcon( 'plus' ), 'Add group' ],
-        variant: 'add-item',
+    const newGroup = createAddButton( {
+        label: 'Add group',
         async onClick() {
             if ( await editor.open( null ) ) editor.element.scrollIntoView?.( { block: 'nearest' } );
         }

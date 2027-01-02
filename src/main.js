@@ -4,8 +4,8 @@ import { TOOLS } from './tools/registry.js';
 import { getToolList, isToolListKey } from './tools/tool-list.js';
 import { createToolSwitch } from './tools/tool-switch.js';
 import { createButton } from './ui/controls.js';
-import { createElement, createIcon, createStone } from './ui/elements.js';
-import { createProblemLine, createRefresher } from './ui/page-parts.js';
+import { createElement, createIcon, createPageMark, createStone } from './ui/elements.js';
+import { createPageHeader, createProblemLine, createRefresher } from './ui/page-parts.js';
 import { watchStorage } from './utils/settings-store.js';
 
 const LAST_PAGE_KEY = 'lastPage';
@@ -15,8 +15,8 @@ const PEEK_CLOSE_MS = 250;
 const APP_NAME = 'The Infinity Gauntlet';
 const HOME = 'overview';
 const PLAIN_PAGES = [
-    { id: 'overview', name: 'Overview', icon: 'home', mountPage: overview.mountPage },
-    { id: 'general', name: 'General', icon: 'sliders', mountPage: general.mountPage }
+    { id: 'overview', name: 'Overview', icon: 'home', description: 'What your tools are doing right now.', mountPage: overview.mountPage },
+    { id: 'general', name: 'General', icon: 'sliders', description: 'Settings for the whole extension.', mountPage: general.mountPage }
 ];
 const PAGES = new Map( [ ...PLAIN_PAGES, ...TOOLS ].map( page => [ page.id, page ] ) );
 const menuLinks = new Map();
@@ -140,8 +140,12 @@ async function toggleSidebar() {
 
 // ---------- pages ----------
 
-function createHeading( page ) {
-    return createElement( 'h1', { attributes: { tabindex: '-1' }, children: [ page.name ] } );
+function createDescription( page ) {
+    return createElement( 'p', { className: 'muted', children: [ page.description ] } );
+}
+
+function createPlainHeader( page ) {
+    return createPageHeader( { mark: createPageMark( page.icon ), title: page.name, description: createDescription( page ) } );
 }
 
 function createToolHeader( tool ) {
@@ -149,7 +153,7 @@ function createToolHeader( tool ) {
     const stone = createStone( tool );
     const label = createElement( 'span' );
     const controller = new AbortController();
-    const description = createElement( 'p', { className: 'muted', children: [ tool.description ] } );
+    const description = createDescription( tool );
     const toolSwitch = createToolSwitch( tool, {
         problem, announce, signal: controller.signal, onPending: isPending => { description.hidden = isPending; }
     } );
@@ -164,21 +168,13 @@ function createToolHeader( tool ) {
     };
     header.show();
 
-    return createElement( 'header', {
-        children: [
-            createElement( 'div', {
-                className: 'phead',
-                children: [
-                    stone,
-                    createElement( 'div', {
-                        className: 'grow',
-                        children: [ createHeading( tool ), description, toolSwitch.pending ]
-                    } ),
-                    createElement( 'label', { className: 'on', children: [ label, toolSwitch.input ] } )
-                ]
-            } ),
-            problem.element
-        ]
+    return createPageHeader( {
+        mark: stone,
+        title: tool.name,
+        description,
+        pending: toolSwitch.pending,
+        control: createElement( 'label', { className: 'on', children: [ label, toolSwitch.input ] } ),
+        problem: problem.element
     } );
 }
 
@@ -233,7 +229,7 @@ function showPage( page ) {
     document.getElementById( 'page' ).replaceChildren( createElement( 'div', {
         className: 'col',
         children: [
-            page.icon ? createHeading( page ) : createToolHeader( page ),
+            page.icon ? createPlainHeader( page ) : createToolHeader( page ),
             ...( page.tabs ? [ createTabs( page ) ] : [] ),
             pageBody
         ]

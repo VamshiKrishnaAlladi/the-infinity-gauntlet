@@ -1,25 +1,22 @@
 import { getToolList, isToolListKey, saveToolOrder } from '../tools/tool-list.js';
-import { createButton } from '../ui/controls.js';
-import { createElement, createIcon, createStone } from '../ui/elements.js';
-import { createProblemLine, createRow, createSection, createTextBlock, replaceRows } from '../ui/page-parts.js';
+import { createButton, createIconButton } from '../ui/controls.js';
+import { createStone } from '../ui/elements.js';
+import {
+    createActionRow, createProblemLine, createRow, createRowsBox, createSection, createTextBlock, replaceRows
+} from '../ui/page-parts.js';
 import { watchStorage } from '../utils/settings-store.js';
 
 const SHORTCUTS_PAGE = 'chrome://extensions/shortcuts';
 
 function createOrderSection( announce ) {
     const problem = createProblemLine();
-    const list = createElement( 'ol', { className: 'box rows', attributes: { 'aria-label': 'Order in the popup' } } );
+    const list = createRowsBox( { tag: 'ol', label: 'Order in the popup' } );
     let tools = [];
 
     function createMoveButton( index, step ) {
         const { tool } = tools[ index ];
         const direction = step < 0 ? 'up' : 'down';
-        const button = createButton( {
-            ariaLabel: `Move ${tool.name} ${direction}`,
-            children: [ createIcon( direction ) ],
-            onClick: () => move( index, step )
-        } );
-        button.classList.add( 'quiet', 'icon-only' );
+        const button = createIconButton( { label: `Move ${tool.name} ${direction}`, icon: direction, onClick: () => move( index, step ) } );
         button.disabled = !tools[ index + step ];
         return button;
     }
@@ -83,13 +80,10 @@ function createShortcutsSection() {
         )
     } );
     const text = 'Set shortcuts for opening the popup and capturing a page in Chrome.';
-    const row = createElement( 'div', {
-        className: 'stacks',
-        children: [ createElement( 'span', { className: 'grow', children: [ text ] } ), openShortcuts ]
-    } );
+    const row = createActionRow( { text, control: openShortcuts } );
     return createSection( {
         title: 'Keyboard shortcuts',
-        children: [ createElement( 'div', { className: 'box rows', children: [ row ] } ), problem.element ]
+        children: [ createRowsBox( { rows: [ row ] } ), problem.element ]
     } );
 }
 

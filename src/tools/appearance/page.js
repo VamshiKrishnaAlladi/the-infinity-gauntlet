@@ -1,9 +1,9 @@
 import '../../dark-mode.js';
-import { createChoice } from '../../ui/controls.js';
+import { createPillChoice } from '../../ui/controls.js';
 import { createElement } from '../../ui/elements.js';
 import {
-    createEmptyRow, createField, createProblemLine, createRow, createSection, createSiteMark, createSiteText,
-    replaceRows
+    createEmptyRow, createField, createProblemLine, createRow, createRowsBox, createSection, createSettingRow,
+    createSiteMark, createSiteText, replaceRows
 } from '../../ui/page-parts.js';
 import { getSiteInitial } from '../../utils/page-context.js';
 import { readSettings, saveSettings, watchStorage } from '../../utils/settings-store.js';
@@ -28,20 +28,7 @@ function getMode( settings ) {
 
 function createModeOption( { value, title, description } ) {
     const input = createElement( 'input', { attributes: { type: 'radio', name: 'dark-mode', value } } );
-    const element = createElement( 'label', {
-        className: 'pick',
-        children: [
-            input,
-            createElement( 'span', {
-                className: 'grow',
-                children: [
-                    createElement( 'b', { children: [ title ] } ),
-                    createElement( 'span', { className: 'small muted detail', children: [ description ] } )
-                ]
-            } )
-        ]
-    } );
-    return { element, input };
+    return { element: createSettingRow( { lead: input, title, description, className: 'pick' } ), input };
 }
 
 function createDarkModeSection() {
@@ -92,11 +79,7 @@ function createDarkModeSection() {
         title: 'Dark mode',
         description: 'What happens on sites set to Auto.',
         children: [
-            createElement( 'div', {
-                className: 'box rows',
-                attributes: { role: 'radiogroup', 'aria-label': 'Dark mode' },
-                children: [ ...options.map( option => option.element ), times ]
-            } ),
+            createRowsBox( { role: 'radiogroup', label: 'Dark mode', rows: [ ...options.map( option => option.element ), times ] } ),
             problem.element
         ]
     } );
@@ -110,7 +93,7 @@ function getSiteName( key ) {
 
 function createSitesSection() {
     const problem = createProblemLine();
-    const list = createElement( 'ul', { className: 'box rows', attributes: { 'aria-label': 'Sites set differently' } } );
+    const list = createRowsBox( { tag: 'ul', label: 'Sites set differently' } );
     const choices = new Map();
 
     function createSiteRow( key ) {
@@ -118,11 +101,10 @@ function createSitesSection() {
         return createRow( key, [
             createSiteMark( getSiteInitial( name ) ),
             createSiteText( name ),
-            createChoice( {
+            createPillChoice( {
                 label: `Dark mode on ${name}`,
                 options: PREFERENCE_OPTIONS,
                 selected: choices.get( key ),
-                variant: 'filled',
                 async onSelect( preference ) {
                     const isSaved = await problem.guard( () => savePreference( key, preference ), 'Couldn\u2019t save it.' );
                     if ( isSaved ) choices.set( key, preference );

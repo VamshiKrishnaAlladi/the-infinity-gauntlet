@@ -1,9 +1,9 @@
 import '../../utils/block-waits.js';
 import '../../utils/site-rules.js';
 import '../../utils/earned-time.js';
-import { createChoice } from '../../ui/controls.js';
+import { createPillChoice } from '../../ui/controls.js';
 import { createElement } from '../../ui/elements.js';
-import { createChoiceRow, createProblemLine, createSection } from '../../ui/page-parts.js';
+import { createChoiceRow, createProblemLine, createRowDetails, createRowsBox, createSection } from '../../ui/page-parts.js';
 import { createPendingStatus } from '../../ui/pending-chip.js';
 import { readSettings, saveSettings, watchStorage } from '../../utils/settings-store.js';
 import { cancelSlowChange, getSlowChange, startSlowChange } from '../../utils/slow-changes.js';
@@ -27,7 +27,7 @@ function getLabel( length ) {
 
 export function createWaitSetting( { signal, announce } ) {
     const problem = createProblemLine();
-    const details = createElement( 'span', { className: 'choice-details' } );
+    const details = createRowDetails();
     const choice = createElement( 'div' );
     let saved = null;
     let pendingLength = null;
@@ -54,7 +54,7 @@ export function createWaitSetting( { signal, announce } ) {
     function show() {
         const focusedLabel = choice.contains( document.activeElement ) && document.activeElement.textContent;
         details.textContent = describeLength( saved );
-        choice.replaceChildren( createChoice( { label: TITLE, options: OPTIONS, selected: saved, onSelect: choose, variant: 'filled' } ) );
+        choice.replaceChildren( createPillChoice( { label: TITLE, options: OPTIONS, selected: saved, onSelect: choose } ) );
         markPending();
         if ( focusedLabel ) [ ...choice.querySelectorAll( 'button' ) ].find( button => button.textContent === focusedLabel ).focus();
     }
@@ -95,7 +95,7 @@ export function createWaitSetting( { signal, announce } ) {
     const row = createChoiceRow( { title: TITLE, details: [ details, pending ], control: choice } );
     const element = createSection( {
         title: 'Getting past a block',
-        children: [ createElement( 'div', { className: 'box rows', children: [ row ] } ), problem.element ]
+        children: [ createRowsBox( { rows: [ row ] } ), problem.element ]
     } );
     return { element, load };
 }

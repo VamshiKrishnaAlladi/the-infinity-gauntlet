@@ -19,6 +19,13 @@
     --danger-soft: #3b201f;
     --focus: #8ab4ff;
     --menu-shadow: 0 8px 24px rgb(0 0 0 / .5);
+    --backdrop: rgb(0 0 0 / .55);
+    --white: #fff;
+    --line-strong: #3d4350;
+    /* A waiting change: a gold wash, a stronger one under the pointer, and gold dividers inside it. */
+    --accent-wash: color-mix(in srgb, var(--accent) 14%, transparent);
+    --accent-wash-hover: color-mix(in srgb, var(--accent) 16%, transparent);
+    --accent-divider: color-mix(in srgb, var(--accent) 40%, transparent);
 
     --stone-orchid: #c25cb4;
     --stone-azure: #3a89ff;
@@ -41,8 +48,27 @@
     --row-height: 52px;
     --row-pad-y: 6px;
 
+    /* A section's name; an action beside it is centred on this line so it never makes the head taller. */
+    --heading-line: 22px;
+
+    /* Filled pills: choices, steppers and their buttons. */
+    --pill-height: 28px;
+    --pill-inner-height: 24px;
+    --chip-height: 26px;
+    --r-pill: 999px;
+
+    --mark-small: 24px;
+    --page-mark: 44px;
+
     --r-control: 6px;
     --r-box: 10px;
+
+    --text-xs: 11px;
+    --text-detail: 12px;
+    --text-small: 13px;
+    --text-body: 14px;
+    --text-large: 16px;
+    --text-title: 28px;
 
     --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }

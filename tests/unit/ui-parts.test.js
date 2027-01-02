@@ -1,0 +1,103 @@
+const { createAddButton, createIconButton, createPillChoice } = require( '../../src/ui/controls' );
+const { createElement, createPageMark } = require( '../../src/ui/elements' );
+const {
+    createActionRow, createPageHeader, createRowDetails, createRowName, createRowsBox, createSection, createSettingRow
+} = require( '../../src/ui/page-parts' );
+
+const shape = element => ( {
+    tag: element.tagName.toLowerCase(),
+    className: element.getAttribute( 'class' ) || '',
+    children: [ ...element.children ].map( shape )
+} );
+
+describe( 'Shared page parts', () => {
+    it( 'should build a page header as mark, name with its line, then control and problem', () => {
+        const header = createPageHeader( {
+            mark: createPageMark( 'home' ),
+            title: 'Overview',
+            description: createElement( 'p', { className: 'muted', children: [ 'About it' ] } ),
+            control: createElement( 'label', { className: 'on' } ),
+            problem: createElement( 'p', { attributes: { role: 'alert' } } )
+        } );
+        expect( header.querySelector( 'h1' ).getAttribute( 'tabindex' ) ).toBe( '-1' );
+        expect( shape( header ) ).toEqual( { tag: 'header', className: '', children: [
+            { tag: 'div', className: 'phead', children: [
+                { tag: 'span', className: 'stone page-mark', children: [ { tag: 'svg', className: 'icon', children: [ expect.anything() ] } ] },
+                { tag: 'div', className: 'grow', children: [
+                    { tag: 'h1', className: '', children: [] }, { tag: 'p', className: 'muted', children: [] }
+                ] },
+                { tag: 'label', className: 'on', children: [] }
+            ] },
+            { tag: 'p', className: '', children: [] }
+        ] } );
+    } );
+
+    it( 'should leave out a header\u2019s control, pending chip and problem when there are none', () => {
+        const header = createPageHeader( { mark: createPageMark( 'home' ), title: 'General', description: createElement( 'p' ) } );
+        expect( header.children ).toHaveLength( 1 );
+        expect( header.querySelector( '.phead' ).children ).toHaveLength( 2 );
+    } );
+
+    it( 'should put a section\u2019s action in the slot that is as tall as its name', () => {
+        const button = createAddButton( { label: 'Add site', onClick: () => { } } );
+        const section = createSection( { title: 'Blocked sites', action: button, children: [ createRowsBox() ] } );
+        expect( section.querySelector( '.shead > .shead-action' ).firstChild ).toBe( button );
+        expect( createSection( { title: 'Plain', children: [] } ).querySelector( '.shead-action' ) ).toBeNull();
+    } );
+
+    it( 'should build a rows box with its tag, name and role', () => {
+        const row = createElement( 'li' );
+        const box = createRowsBox( { tag: 'ul', label: 'Sites', role: 'radiogroup', rows: [ row ] } );
+        expect( [ box.tagName, box.className, box.getAttribute( 'aria-label' ), box.getAttribute( 'role' ) ] )
+            .toEqual( [ 'UL', 'box rows', 'Sites', 'radiogroup' ] );
+        expect( box.firstChild ).toBe( row );
+        expect( createRowsBox().getAttributeNames() ).toEqual( [ 'class' ] );
+    } );
+
+    it( 'should give a row\u2019s name its tooltip and its details their own class', () => {
+        const name = createRowName( 'Docs and tutorials' );
+        expect( [ name.className, name.title, name.textContent ] ).toEqual( [ 'row-name', 'Docs and tutorials', 'Docs and tutorials' ] );
+        const details = createRowDetails( [ 'Earned ', createElement( 'b', { children: [ '5 min' ] } ) ] );
+        expect( [ details.className, details.textContent ] ).toEqual( [ 'row-details', 'Earned 5 min' ] );
+    } );
+
+    it( 'should mark a setting row with a class only when asked', () => {
+        const input = createElement( 'input', { attributes: { type: 'radio' } } );
+        const row = createSettingRow( { lead: input, title: 'Always', description: 'Every page.', className: 'pick' } );
+        expect( [ row.tagName, row.className, row.firstChild ] ).toEqual( [ 'LABEL', 'pick', input ] );
+        expect( row.querySelector( '.detail' ).textContent ).toBe( 'Every page.' );
+        expect( createSettingRow( { title: 'Plain', control: createElement( 'input' ) } ).hasAttribute( 'class' ) ).toBe( false );
+    } );
+
+    it( 'should keep an action row\u2019s text apart from its button', () => {
+        const button = createElement( 'button' );
+        const row = createActionRow( { text: 'Set shortcuts', control: button } );
+        expect( [ row.tagName, row.className, row.firstChild.textContent, row.lastChild ] ).toEqual( [ 'DIV', 'stacks', 'Set shortcuts', button ] );
+    } );
+} );
+
+describe( 'Shared controls', () => {
+    it( 'should build an icon-only button with a name', () => {
+        const onClick = jest.fn();
+        const button = createIconButton( { label: 'Remove x.com', icon: 'trash', onClick } );
+        button.click();
+        expect( [ button.className, button.getAttribute( 'aria-label' ), button.querySelector( '.icon' ).dataset.icon ] )
+            .toEqual( [ 'btn quiet icon-only', 'Remove x.com', 'trash' ] );
+        expect( onClick ).toHaveBeenCalled();
+        expect( createIconButton( { label: 'Delete', icon: 'trash', isDanger: true } ).className ).toBe( 'btn quiet icon-only danger' );
+    } );
+
+    it( 'should build an add button as a plus and its text', () => {
+        const button = createAddButton( { label: 'Add group', ariaLabel: 'Add a group' } );
+        expect( [ button.className, button.textContent, button.getAttribute( 'aria-label' ), button.querySelector( '.icon' ).dataset.icon ] )
+            .toEqual( [ 'btn add-item', 'Add group', 'Add a group', 'plus' ] );
+    } );
+
+    it( 'should build every settings choice as a filled pill', () => {
+        const choice = createPillChoice( {
+            label: 'Length', options: [ { value: 'short', label: 'Short' }, { value: 'long', label: 'Long' } ], selected: 'long', onSelect: jest.fn()
+        } );
+        expect( choice.className ).toBe( 'seg filled' );
+        expect( choice.querySelector( '[aria-pressed="true"]' ).textContent ).toBe( 'Long' );
+    } );
+} );

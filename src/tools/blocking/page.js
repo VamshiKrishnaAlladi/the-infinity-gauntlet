@@ -1,12 +1,12 @@
 import '../../utils/site-rules.js';
 import '../../utils/earned-time.js';
-import { createButton } from '../../ui/controls.js';
+import { createAddButton, createIconButton } from '../../ui/controls.js';
 import { askInDialog } from '../../ui/dialog.js';
 import { createPendingChip, formatCountdown } from '../../ui/pending-chip.js';
-import { createElement, createIcon } from '../../ui/elements.js';
+import { createElement } from '../../ui/elements.js';
 import {
-    createEmptyRow, createField, createProblemLine, createRefresher, createRow, createSection, createSiteMark,
-    createSiteText, replaceRows
+    createEmptyRow, createField, createProblemLine, createRefresher, createRow, createRowsBox, createSection,
+    createSiteMark, createSiteText, replaceRows
 } from '../../ui/page-parts.js';
 import { getSiteInitial } from '../../utils/page-context.js';
 import { readSettings, watchStorage } from '../../utils/settings-store.js';
@@ -46,7 +46,7 @@ function createAddCard( { onSubmit, onClose } ) {
     address.element.className = 'grow';
     const scope = createScopeSelect( 'block-scope', 'site' );
     scope.removeAttribute( 'aria-label' );
-    const close = createButton( { ariaLabel: 'Close new site', variant: 'quiet icon-only', children: [ createIcon( 'close' ) ], onClick: onClose } );
+    const close = createIconButton( { label: 'Close new site', icon: 'close', onClick: onClose } );
     close.title = 'Close';
     const form = createElement( 'form', {
         className: 'editor',
@@ -136,10 +136,10 @@ function createScopeSelect( id, selected ) {
 }
 
 function createBlockedSites( { signal, announce } ) {
-    const list = createElement( 'ul', { className: 'box rows', attributes: { 'aria-label': 'Blocked sites' } } );
+    const list = createRowsBox( { tag: 'ul', label: 'Blocked sites' } );
     const listProblem = createProblemLine();
     const card = createAddCard( { onSubmit: submitCard, onClose: () => closeCard() } );
-    const addSite = createButton( { children: [ createIcon( 'plus' ), 'Add site' ], variant: 'add-item', onClick: openCard } );
+    const addSite = createAddButton( { label: 'Add site', onClick: openCard } );
     let isAdding = false;
     let entries = [];
     let allowances = [];
@@ -206,16 +206,15 @@ function createBlockedSites( { signal, announce } ) {
         edit.addEventListener( 'click', () => {
             startEdit( entry ).catch( error => console.error( 'Main page: Error opening a blocked site:', error ) );
         } );
-        const remove = createButton( {
-            ariaLabel: `Remove ${title}`,
-            children: [ createIcon( 'trash' ) ],
+        const remove = createIconButton( {
+            label: `Remove ${title}`,
+            icon: 'trash',
             onClick() {
                 focusAfterLoad = { key: entry };
                 startRemoval( entry, title );
                 announce( `${title} will be removed in ${WEAKENING_SECONDS} seconds.` );
             }
         } );
-        remove.classList.add( 'quiet', 'icon-only' );
         const scope = SCOPES.find( ( { value } ) => value === siteRules.getEntryScope( entry.trim() ) );
 
         return createRow( entry, [

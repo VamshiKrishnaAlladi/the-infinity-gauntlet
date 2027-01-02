@@ -1,9 +1,10 @@
 import '../../screenshot-store.js';
 import '../../utils/time-format.js';
-import { createChoice } from '../../ui/controls.js';
+import { createPillChoice } from '../../ui/controls.js';
 import { createElement } from '../../ui/elements.js';
 import {
-    createChoiceRow, createProblemLine, createRefresher, createSection, createSettingRow, createSwitch
+    createChoiceRow, createProblemLine, createRefresher, createRowDetails, createRowsBox, createSection, createSettingRow,
+    createSwitch
 } from '../../ui/page-parts.js';
 import { watchStorage } from '../../utils/settings-store.js';
 import {
@@ -19,7 +20,7 @@ const SAVE_FAILED = 'Couldn\u2019t save it.';
 
 // The details describe the option in force, followed by the setting's own note.
 function createOptionRow( { title, note, options, problem, save } ) {
-    const details = createElement( 'span', { className: 'choice-details' } );
+    const details = createRowDetails();
     const control = createElement( 'div' );
     const describe = value => {
         const { hint } = options.find( option => option.value === value );
@@ -39,7 +40,7 @@ function createOptionRow( { title, note, options, problem, save } ) {
             describe( selected );
             // Drawing it again would take the focus away from the person using it.
             if ( control.contains( document.activeElement ) ) return;
-            control.replaceChildren( createChoice( { label: title, options, selected, onSelect: select, variant: 'filled' } ) );
+            control.replaceChildren( createPillChoice( { label: title, options, selected, onSelect: select } ) );
         }
     };
 }
@@ -55,7 +56,7 @@ function createNewScreenshotsSection() {
     const element = createSection( {
         title: 'New screenshots',
         children: [
-            createElement( 'div', { className: 'box rows', children: [ captureMode.row, redactionStyle.row ] } ),
+            createRowsBox( { rows: [ captureMode.row, redactionStyle.row ] } ),
             problem.element
         ]
     } );
@@ -88,7 +89,7 @@ function createExportSection() {
     const element = createSection( {
         title: 'Exported files',
         description: 'Used by both the editor and the library.',
-        children: [ createElement( 'div', { className: 'box rows', children: [ row ] } ), problem.element ]
+        children: [ createRowsBox( { rows: [ row ] } ), problem.element ]
     } );
     return {
         element,

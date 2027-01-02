@@ -53,6 +53,11 @@ export function createIcon( name ) {
     return icon;
 }
 
+// The mark of a page that isn't a tool: the same size and place as a tool's stone, without its colour.
+export function createPageMark( iconName ) {
+    return createElement( 'span', { className: 'stone page-mark', children: [ createIcon( iconName ) ] } );
+}
+
 export function createStone( tool ) {
     const stone = createElement( 'span', { className: 'stone', children: [ createSvg( tool.shapes ) ] } );
     stone.style.setProperty( '--tint', `var(--stone-${tool.stone})` );

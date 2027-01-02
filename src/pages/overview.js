@@ -9,8 +9,8 @@ import { getToolList } from '../tools/tool-list.js';
 import { createToolSwitch } from '../tools/tool-switch.js';
 import { createElement, createStone } from '../ui/elements.js';
 import {
-    createEmptyRow, createProblemLine, createRefresher, createRow, createSection, createSiteMark, createSiteText,
-    createTextBlock, replaceRows
+    createEmptyRow, createProblemLine, createRefresher, createRow, createRowsBox, createSection, createSiteMark,
+    createSiteText, createTextBlock, replaceRows
 } from '../ui/page-parts.js';
 import { getSiteInitial } from '../utils/page-context.js';
 import { watchStorage } from '../utils/settings-store.js';
@@ -22,7 +22,7 @@ const RECENT_COUNT = 3;
 
 function createAllowedSection( { signal, announce } ) {
     const problem = createProblemLine();
-    const list = createElement( 'ul', { className: 'box rows', attributes: { 'aria-label': 'Allowed right now' } } );
+    const list = createRowsBox( { tag: 'ul', label: 'Allowed right now' } );
     let countdowns = new AbortController();
     signal.addEventListener( 'abort', () => countdowns.abort(), { once: true } );
 
@@ -54,7 +54,7 @@ function createAllowedSection( { signal, announce } ) {
 
 function createToolsSection( { signal, announce } ) {
     const problem = createProblemLine();
-    const list = createElement( 'ul', { className: 'box rows', attributes: { 'aria-label': 'Tools' } } );
+    const list = createRowsBox( { tag: 'ul', label: 'Tools' } );
     const rows = new Map();
 
     function getToolRow( tool ) {

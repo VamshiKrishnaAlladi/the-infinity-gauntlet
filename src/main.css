@@ -78,7 +78,7 @@ a {
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 0 var(--s2) var(--s1);
+    padding: 0 var(--s1) var(--s1);
     font-weight: 650;
 }
 
@@ -98,9 +98,11 @@ a {
 }
 
 .side nav .cap {
+    overflow: hidden;
     padding: var(--s3) var(--s2) var(--s1);
     font-size: 13px;
     color: var(--text-2);
+    white-space: nowrap;
 }
 
 .side nav a {
@@ -164,7 +166,8 @@ a {
 }
 
 /* Icons only, and the page takes the room. The names stay for screen readers. Under the pointer the whole
-   sidebar opens over the page, which keeps its place. */
+   sidebar opens over the page, which keeps its place. Every row keeps its size and padding, so the logo and
+   icons stay exactly where they are and only the words come and go. */
 @media (min-width: 761px) {
     .app.is-collapsed {
         grid-template-columns: 64px minmax(0, 1fr);
@@ -174,15 +177,6 @@ a {
         z-index: 20;
         width: 224px;
         box-shadow: var(--menu-shadow);
-    }
-
-    .is-collapsed:not(.is-peeking) .side {
-        padding-inline: var(--s2);
-    }
-
-    .is-collapsed:not(.is-peeking) .brand {
-        justify-content: center;
-        padding-inline: 0;
     }
 
     .is-collapsed:not(.is-peeking) .side-text,
@@ -195,18 +189,9 @@ a {
         white-space: nowrap;
     }
 
-    .is-collapsed:not(.is-peeking) .side nav a,
-    .is-collapsed:not(.is-peeking) .side .collapse {
-        justify-content: center;
-        padding: 0;
-    }
-
+    /* A section's name becomes a divider line in the same room. */
     .is-collapsed:not(.is-peeking) .side nav .cap {
-        height: 1px;
-        margin: var(--s2) var(--s2);
-        padding: 0;
-        overflow: hidden;
-        background: var(--line);
+        background: linear-gradient(var(--line), var(--line)) no-repeat center / calc(100% - 2 * var(--s2)) 1px;
         color: transparent;
     }
 }

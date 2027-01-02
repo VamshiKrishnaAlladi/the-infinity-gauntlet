@@ -219,6 +219,44 @@ button {
     filter: none;
 }
 
+/* ---------- dialog ---------- */
+
+.ask-dialog {
+    width: min(420px, calc(100vw - 2 * var(--s5)));
+    padding: var(--s5);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: var(--menu-shadow);
+}
+
+.ask-dialog::backdrop {
+    background: rgb(0 0 0 / .55);
+}
+
+.ask-dialog h2 {
+    margin: 0 0 var(--s2);
+    font-size: 16px;
+    font-weight: 600;
+}
+
+.ask-dialog p {
+    margin: 0;
+    line-height: 20px;
+}
+
+.ask-dialog .actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--s2);
+    margin-top: var(--s5);
+}
+
+.ask-dialog .btn {
+    min-height: 36px;
+}
+
 .split > .btn.primary + .btn.primary:enabled {
     border-left-color: color-mix(in srgb, var(--on-accent) 30%, var(--accent));
 }

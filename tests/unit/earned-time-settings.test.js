@@ -39,6 +39,10 @@ describe( 'Earned time settings', () => {
         await settle();
     }
 
+    const dialog = () => document.querySelector( 'dialog.ask-dialog' );
+    const dialogText = () => [ dialog().querySelector( 'h2' ).textContent, dialog().querySelector( 'p' ).textContent ];
+    const answer = label => click( [ ...dialog().querySelectorAll( 'button' ) ].find( element => element.textContent === label ) );
+
     const siteList = label => [ ...groupForm().querySelectorAll( 'fieldset' ) ].find( list => list.querySelector( 'legend' ).textContent === label );
     const siteInputs = label => [ ...siteList( label ).querySelectorAll( 'input' ) ];
     const rowProblem = label => [ ...siteList( label ).querySelectorAll( '.error:not([hidden])' ) ].map( element => element.textContent ).join();
@@ -168,34 +172,124 @@ describe( 'Earned time settings', () => {
         expect( groupRow( 'Funny' ) ).not.toBeNull();
     } );
 
-    it( 'should ask before opening another group over changes that aren’t saved', async () => {
+    it( 'should ask in a dialog before opening another group over changes that aren’t saved', async () => {
         const BOOKS = { ...FUN, id: 'books', name: 'Books', earnSites: [ 'read.example' ], spendSites: [ 'reddit.com' ] };
         await openBlocking( { synced: { earnedTimeGroups: [ FUN, BOOKS ] } } );
-        const confirm = jest.spyOn( window, 'confirm' ).mockReturnValueOnce( false ).mockReturnValueOnce( true );
+        const confirm = jest.spyOn( window, 'confirm' );
         await click( groupRow( 'Fun' ) );
         type( document.getElementById( 'group-name' ), 'Funny' );
 
         await click( groupRow( 'Books' ) );
-        expect( confirm ).toHaveBeenCalledWith( 'Close “Funny” without saving your changes?' );
+        expect( dialogText() ).toEqual( [ 'Unsaved changes', '\u201cFun\u201d has changes that aren\u2019t saved.' ] );
+        expect( [ ...dialog().querySelectorAll( 'button' ) ].map( element => [ element.textContent, element.className ] ) )
+            .toEqual( [ [ 'Cancel', 'btn' ], [ 'Discard', 'btn' ], [ 'Save', 'btn primary' ] ] );
+        expect( document.activeElement.textContent ).toBe( 'Save' );
+        await answer( 'Cancel' );
+        expect( dialog() ).toBeNull();
         expect( groupForm().getAttribute( 'aria-label' ) ).toBe( 'Edit Fun' );
         expect( document.getElementById( 'group-name' ).value ).toBe( 'Funny' );
 
         await click( groupRow( 'Books' ) );
+        await answer( 'Discard' );
         expect( groupForm().getAttribute( 'aria-label' ) ).toBe( 'Edit Books' );
         expect( savedGroups()[ 0 ].name ).toBe( 'Fun' );
+        expect( confirm ).not.toHaveBeenCalled();
+    } );
+
+    it( 'should stay on the group when the dialog is left with Esc, and keep Tab inside it', async () => {
+        await openBlocking( { synced: { earnedTimeGroups: [ FUN ] } } );
+        await click( groupRow( 'Fun' ) );
+        type( document.getElementById( 'group-name' ), 'Funny' );
+        await click( button( 'New group' ) );
+        const save = document.activeElement;
+        press( save, 'Tab' );
+        expect( document.activeElement.textContent ).toBe( 'Cancel' );
+        press( document.activeElement, 'Escape' );
+        await settle();
+        expect( dialog() ).toBeNull();
+        expect( groupForm().getAttribute( 'aria-label' ) ).toBe( 'Edit Fun' );
+        expect( document.getElementById( 'group-name' ).value ).toBe( 'Funny' );
+    } );
+
+    it( 'should save from the dialog and then do what was asked', async () => {
+        const BOOKS = { ...FUN, id: 'books', name: 'Books', earnSites: [ 'read.example' ], spendSites: [ 'reddit.com' ] };
+        await openBlocking( { synced: { earnedTimeGroups: [ FUN, BOOKS ] } } );
+        await click( groupRow( 'Fun' ) );
+        type( document.getElementById( 'group-name' ), 'Funny' );
+        await click( groupRow( 'Books' ) );
+        await answer( 'Save' );
+        expect( savedGroups()[ 0 ].name ).toBe( 'Funny' );
+        expect( groupForm().getAttribute( 'aria-label' ) ).toBe( 'Edit Books' );
+
+        type( document.getElementById( 'group-name' ), 'Novels' );
+        await click( button( 'New group' ) );
+        await answer( 'Save' );
+        expect( savedGroups()[ 1 ].name ).toBe( 'Novels' );
+        expect( groupForm().getAttribute( 'aria-label' ) ).toBe( 'New group' );
+    } );
+
+    it( 'should let a looser change from the dialog wait, with Keep as it is, and still move on', async () => {
+        const BOOKS = { ...FUN, id: 'books', name: 'Books', earnSites: [ 'read.example' ], spendSites: [ 'reddit.com' ] };
+        await openBlocking( { synced: { earnedTimeGroups: [ FUN, BOOKS ] } } );
+        await click( groupRow( 'Fun' ) );
+        type( document.getElementById( 'group-capAmount' ), '3' );
+        await click( closeButton() );
+        await answer( 'Save' );
+        expect( groupForm() ).toBeNull();
+        expect( savedGroups()[ 0 ].capMinutes ).toBe( 120 );
+        expect( groupRow( 'Fun' ).querySelector( '.head-status' ).textContent ).toBe( 'Changes apply in 60 s' );
+        expect( named( 'Keep as it is Fun' ) ).not.toBeNull();
+    } );
+
+    it( 'should stay on the group and show the problem when Save from the dialog fails', async () => {
+        const BOOKS = { ...FUN, id: 'books', name: 'Books', earnSites: [ 'read.example' ], spendSites: [ 'reddit.com' ] };
+        await openBlocking( { synced: { earnedTimeGroups: [ FUN, BOOKS ] } } );
+        await click( groupRow( 'Fun' ) );
+        type( document.getElementById( 'group-name' ), '' );
+        await click( groupRow( 'Books' ) );
+        await answer( 'Save' );
+        expect( groupForm().getAttribute( 'aria-label' ) ).toBe( 'Edit Fun' );
+        expect( problem() ).toContain( 'Give the group a name.' );
+        expect( savedGroups()[ 0 ].name ).toBe( 'Fun' );
+    } );
+
+    it( 'should not count a change that was undone, whatever the cap’s unit or the sites’ order', async () => {
+        const TWO = { ...FUN, spendSites: [ 'youtube.com/watch', 'reddit.com' ] };
+        const BOOKS = { ...FUN, id: 'books', name: 'Books', earnSites: [ 'read.example' ], spendSites: [ 'x.com' ] };
+        await openBlocking( { synced: { earnedTimeGroups: [ TWO, BOOKS ] } } );
+        await click( groupRow( 'Fun' ) );
+        const name = document.getElementById( 'group-name' );
+        type( name, 'Funny' );
+        type( name, ' Fun ' );
+        type( document.getElementById( 'group-capAmount' ), '120' );
+        const unit = document.getElementById( 'group-capUnit' );
+        unit.value = 'min';
+        unit.dispatchEvent( new Event( 'input', { bubbles: true } ) );
+        setSites( 'Spend sites', ' reddit.com \nyoutube.com/watch' );
+        await setRate( '2' );
+        await setRate( '1' );
+
+        await save();
+        expect( status() ).toBe( 'Saved' );
+        expect( named( 'Earned time groups' ).textContent ).not.toContain( 'Changes apply in' );
+        await click( groupRow( 'Books' ) );
+        expect( dialog() ).toBeNull();
+        expect( groupForm().getAttribute( 'aria-label' ) ).toBe( 'Edit Books' );
+        expect( savedGroups()[ 0 ] ).toEqual( TWO );
     } );
 
     it( 'should ask before closing a group with changes that aren’t saved, and drop them', async () => {
         await openBlocking( { synced: { earnedTimeGroups: [ FUN ] } } );
-        const confirm = jest.spyOn( window, 'confirm' ).mockReturnValueOnce( false ).mockReturnValueOnce( true );
         await click( groupRow( 'Fun' ) );
         type( document.getElementById( 'group-name' ), 'Funny' );
 
         await click( closeButton() );
-        expect( confirm ).toHaveBeenCalledWith( 'Close “Funny” without saving your changes?' );
+        expect( dialogText()[ 1 ] ).toBe( '\u201cFun\u201d has changes that aren\u2019t saved.' );
+        await answer( 'Cancel' );
         expect( groupForm().hidden ).toBe( false );
 
         await click( groupRow( 'Fun' ) );
+        await answer( 'Discard' );
         expect( groupForm() ).toBeNull();
         expect( savedGroups() ).toEqual( [ FUN ] );
         await click( groupRow( 'Fun' ) );
@@ -342,13 +436,15 @@ describe( 'Earned time settings', () => {
 
     it( 'should ask before deleting a closed group from its head, without opening it', async () => {
         await openBlocking( { synced: { earnedTimeGroups: [ { ...FUN, spendSites: [] } ] } } );
-        const confirm = jest.spyOn( window, 'confirm' ).mockReturnValueOnce( false ).mockReturnValueOnce( true );
         await click( named( 'Delete Fun' ) );
-        expect( confirm ).toHaveBeenCalledWith( 'Delete \u201cFun\u201d? Its balance of 1:30 will be discarded.' );
+        expect( dialogText() ).toEqual( [ 'Delete \u201cFun\u201d?', 'Its balance of 1:30 will be discarded.' ] );
+        expect( document.activeElement.textContent ).toBe( 'Cancel' );
+        await answer( 'Cancel' );
         expect( groupForm() ).toBeNull();
         expect( groupRow( 'Fun' ).getAttribute( 'aria-expanded' ) ).toBe( 'false' );
 
         await click( named( 'Delete Fun' ) );
+        await answer( 'Delete' );
         expect( savedGroups() ).toEqual( [] );
         expect( groupForm() ).toBeNull();
     } );
@@ -690,15 +786,15 @@ describe( 'Earned time settings', () => {
 
     it( 'should confirm before deleting a group and its balance', async () => {
         await openBlocking( { synced: { earnedTimeGroups: [ { ...FUN, spendSites: [] } ] } } );
-        const confirm = jest.spyOn( window, 'confirm' ).mockReturnValueOnce( false ).mockReturnValueOnce( true );
-
         await click( groupRow( 'Fun' ) );
         await click( named( 'Delete Fun' ) );
-        expect( confirm ).toHaveBeenCalledWith( 'Delete \u201cFun\u201d? Its balance of 1:30 will be discarded.' );
+        press( dialog(), 'Escape' );
+        await settle();
         expect( savedGroups() ).toHaveLength( 1 );
         expect( groupForm().hidden ).toBe( false );
 
         await click( named( 'Delete Fun' ) );
+        await answer( 'Delete' );
         expect( savedGroups() ).toEqual( [] );
         expect( groupForm() ).toBeNull();
     } );

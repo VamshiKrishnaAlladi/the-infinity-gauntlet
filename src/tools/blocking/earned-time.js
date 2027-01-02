@@ -1,6 +1,7 @@
 import '../../utils/site-rules.js';
 import '../../utils/earned-time.js';
 import { createButton } from '../../ui/controls.js';
+import { askInDialog } from '../../ui/dialog.js';
 import { createElement, createIcon } from '../../ui/elements.js';
 import {
     createEmptyRow, createProblemLine, createRefresher, createRow, createSection, replaceRows
@@ -151,8 +152,18 @@ function createSiteList( { role, label, singular, placeholder } ) {
         return [ ...entries.values() ].map( ( { input } ) => input.value.trim() ).filter( Boolean );
     }
 
+    // The sites as they would be saved, in a fixed order, to tell whether the list really changed.
+    function readSorted() {
+        const sites = [];
+        for ( const text of readAll() ) {
+            const entry = toEntry( text, 'section' ) || text;
+            if ( !sites.some( existing => existing.toLowerCase() === entry.toLowerCase() ) ) sites.push( entry );
+        }
+        return sites.sort();
+    }
+
     return {
-        element, set, read, readAll, findInput, showProblem, clearProblems,
+        element, set, read, readAll, readSorted, findInput, showProblem, clearProblems,
         isEmpty: () => readAll().length === 0,
         has: input => element.contains( input ),
         firstInput: () => entries.values().next().value?.input || null
@@ -244,7 +255,7 @@ function createRateField( { onChange, onInvalid } ) {
         return { rate: current };
     }
 
-    return { element, set, read };
+    return { element, set, read, peek: () => value.textContent };
 }
 
 // − and + step a number field to the next multiple of the step, within its range; the field can still be typed in.
@@ -415,7 +426,8 @@ function createEditor( { onSave, onOpen, onClose, getWaitSeconds } ) {
     let savedUntil = 0;
     let wasWaiting = false;
     let draft = null;
-    let isChanged = false;
+    // The form as it was filled or last saved, to compare with; see readSnapshot.
+    let baseline = '';
 
     function nameEditor( groupName ) {
         form.setAttribute( 'aria-label', groupName ? `Edit ${groupName}` : 'New group' );
@@ -429,8 +441,22 @@ function createEditor( { onSave, onOpen, onClose, getWaitSeconds } ) {
         nameCount.classList.toggle( 'over', length > NAME_MAX );
     }
 
+    // What the group would be, with the cap in minutes whatever its unit, so a change typed and then undone isn't one.
+    function readSnapshot() {
+        return JSON.stringify( {
+            name: name.value.trim(),
+            earnSites: siteLists.earn.readSorted(),
+            spendSites: siteLists.spend.readSorted(),
+            rate: rate.peek(),
+            ...limits.readLoose()
+        } );
+    }
+
+    function hasChanges() {
+        return Boolean( editing ) && readSnapshot() !== baseline;
+    }
+
     function noteChange() {
-        isChanged = true;
         showNameCount();
         clearProblems();
         prompt.hide();
@@ -511,9 +537,9 @@ function createEditor( { onSave, onOpen, onClose, getWaitSeconds } ) {
         if ( result.group ) {
             if ( !result.isWaiting ) editing.saved = result.group;
             else if ( !editing.saved ) editing.isWaitingNew = true;
-            isChanged = false;
             nameEditor( result.group.name );
             syncSites( result.group );
+            baseline = readSnapshot();
         }
         if ( result.isWaiting ) showStatus();
         else if ( result.group ) flashSaved();
@@ -527,27 +553,31 @@ function createEditor( { onSave, onOpen, onClose, getWaitSeconds } ) {
         }
     }
 
+    // Resolves to whether the group was saved or its change is waiting; false while a problem or question shows.
     function save() {
         saving = saving.then( async () => {
-            if ( !editing || !prompt.element.hidden ) return;
+            if ( !editing || !prompt.element.hidden ) return false;
             clearProblems();
             const result = readDraft();
             if ( !result.group ) {
                 showProblem( result.input, result.text );
-                return;
+                return false;
             }
             const sent = JSON.stringify( result.group );
-            if ( sent === lastSent ) {
-                isChanged = false;
+            if ( sent === lastSent || ( editing.saved && !hasChanges() ) ) {
+                baseline = readSnapshot();
                 flashSaved();
-                return;
+                return true;
             }
             lastSent = sent;
-            showResult( await onSave( result.group, editing.saved ) );
+            const outcome = await onSave( result.group, editing.saved );
+            showResult( outcome );
+            return Boolean( outcome?.group );
         } ).catch( error => {
             lastSent = null;
             console.error( 'Main page: Error saving an earned time group:', error );
             problem.show( 'Couldn\u2019t save it. Try again.' );
+            return false;
         } );
         return saving;
     }
@@ -578,15 +608,17 @@ function createEditor( { onSave, onOpen, onClose, getWaitSeconds } ) {
     }
 
     // `isSaved` is false for a new group that is still waiting to be added.
-    function open( group, { isSaved = Boolean( group ), isFocused = true } = {} ) {
-        if ( editing && editing.id !== group?.id && !mayDropChanges() ) return;
+    // Resolves to whether it opened, since leaving a group with unsaved changes asks first.
+    async function open( group, { isSaved = Boolean( group ), isFocused = true } = {} ) {
+        const leaving = editing;
+        if ( leaving && leaving.id !== group?.id && ( !await mayLeave() || editing !== leaving ) ) return false;
         if ( editing && !editing.saved && !editing.isWaitingNew && editing.id !== group?.id ) keepDraft();
         const values = group || draft?.values || { ...earnedTime.DEFAULTS, name: '', earnSites: [], spendSites: [] };
         editing = { id: group?.id || draft?.id || createGroupId(), saved: isSaved ? group : null, isWaitingNew: Boolean( group ) && !isSaved };
         draft = group ? draft : null;
         nameEditor( group?.name );
         fill( values );
-        isChanged = false;
+        baseline = readSnapshot();
         lastSent = group ? JSON.stringify( earnedTime.normalizeGroup( group ) ) : null;
         savedUntil = 0;
         wasWaiting = false;
@@ -596,6 +628,7 @@ function createEditor( { onSave, onOpen, onClose, getWaitSeconds } ) {
         showStatus();
         onOpen( editing.id );
         if ( isFocused ) name.focus();
+        return true;
     }
 
     // A new group that isn't complete yet comes back with New group, unless it was left empty.
@@ -609,10 +642,24 @@ function createEditor( { onSave, onOpen, onClose, getWaitSeconds } ) {
         };
     }
 
-    // A new group's draft is kept instead, so only a saved group asks.
-    function mayDropChanges() {
+    // A new group's draft is kept instead, so only a saved group asks. Save carries on only once it saved, or its
+    // change is waiting; a problem keeps the group open with the problem shown.
+    async function mayLeave() {
         const isNew = !editing.saved && !editing.isWaitingNew;
-        return isNew || !isChanged || window.confirm( `Close \u201c${name.value.trim() || editing.saved?.name || 'this group'}\u201d without saving your changes?` );
+        if ( isNew || !hasChanges() ) return true;
+        const groupName = editing.saved?.name || name.value.trim() || 'this group';
+        const choice = await askInDialog( {
+            title: 'Unsaved changes',
+            text: `\u201c${groupName}\u201d has changes that aren\u2019t saved.`,
+            choices: [
+                { value: 'cancel', label: 'Cancel' },
+                { value: 'discard', label: 'Discard' },
+                { value: 'save', label: 'Save', variant: 'primary' }
+            ],
+            focusValue: 'save'
+        } );
+        if ( choice === 'save' ) return save();
+        return choice === 'discard';
     }
 
     // Closing a saved group drops changes that weren't saved, after asking. `isAsking` is false when the group is
@@ -622,7 +669,7 @@ function createEditor( { onSave, onOpen, onClose, getWaitSeconds } ) {
         const closing = editing;
         if ( !closing ) return;
         const isNew = !closing.saved && !closing.isWaitingNew;
-        if ( isAsking && !mayDropChanges() ) return;
+        if ( isAsking && ( !await mayLeave() || editing !== closing ) ) return;
         if ( isAsking && isNew ) keepDraft();
         form.hidden = true;
         editing = null;
@@ -748,12 +795,17 @@ export function createEarnedTimeSection( { signal, announce } ) {
         if ( isDeleted ) announce( `${group.name} deleted.` );
     }
 
-    function askToDelete( group ) {
+    async function askToDelete( group ) {
         const balanceMs = getGroupBalance( group );
         const balance = earnedTime.formatSignedBalance( balanceMs );
         const owed = earnedTime.isOwing( balanceMs ) ? `, ${isBorrowing( group ) ? LABELS.borrowed : LABELS.owed},` : '';
-        const question = `Delete \u201c${group.name}\u201d? Its ${LABELS.balance.toLowerCase()} of ${balance}${owed} will be discarded.`;
-        if ( !window.confirm( question ) ) return;
+        const choice = await askInDialog( {
+            title: `Delete \u201c${group.name}\u201d?`,
+            text: `Its ${LABELS.balance.toLowerCase()} of ${balance}${owed} will be discarded.`,
+            choices: [ { value: 'cancel', label: 'Cancel' }, { value: 'delete', label: 'Delete', variant: 'danger' } ],
+            focusValue: 'cancel'
+        } );
+        if ( choice !== 'delete' || !groups.some( other => other.id === group.id ) ) return;
         if ( editor.getEditingId() === group.id ) editor.close( { isAsking: false } );
         // Without Spend sites, deleting a group can't open anything, so it needn't wait.
         if ( group.spendSites.length === 0 ) {
@@ -881,15 +933,16 @@ export function createEarnedTimeSection( { signal, announce } ) {
             attributes: { type: 'button', 'aria-label': `Edit ${group.name}`, 'aria-expanded': String( isOpen ) },
             children: [ ...headText, createBalance( group ) ]
         } );
-        button.addEventListener( 'click', () => {
+        button.addEventListener( 'click', async () => {
             if ( editor.getEditingId() === group.id ) {
                 editor.close();
                 return;
             }
             const waiting = getSlowChange( `${EDIT_PREFIX}${group.id}` );
             const isSaved = groups.some( other => other.id === group.id );
-            editor.open( waiting ? JSON.parse( waiting.value ).group : group, { isSaved } );
-            editor.element.scrollIntoView?.( { block: 'nearest' } );
+            if ( await editor.open( waiting ? JSON.parse( waiting.value ).group : group, { isSaved } ) ) {
+                editor.element.scrollIntoView?.( { block: 'nearest' } );
+            }
         } );
         return button;
     }
@@ -994,9 +1047,8 @@ export function createEarnedTimeSection( { signal, announce } ) {
 
     const newGroup = createButton( {
         label: 'New group',
-        onClick() {
-            editor.open( null );
-            editor.element.scrollIntoView?.( { block: 'nearest' } );
+        async onClick() {
+            if ( await editor.open( null ) ) editor.element.scrollIntoView?.( { block: 'nearest' } );
         }
     } );
     const editor = createEditor( {

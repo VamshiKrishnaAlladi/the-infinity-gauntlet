@@ -157,10 +157,20 @@
     }
 
     // Saved settings can still disagree, such as after two computers changed them at once. The hard block wins.
+    // A group saved with no name and no sites is a new one that was never filled in, so it is left out, and the next
+    // save drops it.
+    function isUnfinishedGroup( group ) {
+        if ( !group || typeof group !== 'object' ) return false;
+        const hasName = typeof group.name === 'string' && group.name.trim().length > 0;
+        return !hasName && toEntries( group.earnSites ).length === 0 && toEntries( group.spendSites ).length === 0;
+    }
+
     function readGroups( settings ) {
         const saved = settings?.[ GROUPS_KEY ];
         if ( !Array.isArray( saved ) ) return [];
-        const groups = keepSitesApart( saved.filter( group => typeof group?.id === 'string' && group.id ).map( normalizeGroup ) );
+        const groups = keepSitesApart( saved
+            .filter( group => typeof group?.id === 'string' && group.id && !isUnfinishedGroup( group ) )
+            .map( normalizeGroup ) );
         return removeSameSites( groups, toEntries( settings[ BLOCK_LIST_KEY ] ) );
     }
 
@@ -465,6 +475,7 @@
         MINUTE_MS,
         normalizeGroup,
         readGroups,
+        isUnfinishedGroup,
         findSiteGroups,
         findGroupProblems,
         findBlockListClashes,

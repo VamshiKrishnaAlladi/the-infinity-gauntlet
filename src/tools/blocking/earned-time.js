@@ -54,6 +54,14 @@ function saveGroups( groups ) {
     return saveSettings( { [ GROUPS_KEY ]: groups } );
 }
 
+// Settings can't save a group with no name and no sites, so one in storage is left over from a new group that was
+// never filled in. Only those are taken out; every other group stays exactly as it was saved.
+async function dropUnfinishedGroups() {
+    const saved = ( await readSettings( { [ GROUPS_KEY ]: undefined } ) )[ GROUPS_KEY ];
+    if ( !Array.isArray( saved ) || !saved.some( earnedTime.isUnfinishedGroup ) ) return;
+    await saveGroups( saved.filter( group => !earnedTime.isUnfinishedGroup( group ) ) );
+}
+
 // ---------- the editor ----------
 
 function createRowProblem( id ) {
@@ -164,7 +172,6 @@ function createSiteList( { role, label, singular, placeholder } ) {
 
     return {
         element, set, read, readAll, readSorted, findInput, showProblem, clearProblems,
-        isEmpty: () => readAll().length === 0,
         has: input => element.contains( input ),
         firstInput: () => entries.values().next().value?.input || null
     };
@@ -363,7 +370,7 @@ function createLimitFields() {
         return { values: { expiryDays, capMinutes } };
     }
 
-    // What a draft keeps, even while it isn't valid.
+    // What the fields hold, even while they aren't valid.
     function readLoose() {
         return { expiryDays: Number( expiry.value ) || 0, capMinutes: readCap() || 0 };
     }
@@ -377,7 +384,7 @@ function formatWait( seconds ) {
     return earnedTime.formatBalance( seconds * 1000 );
 }
 
-// Changes stay in the form until Save. A new group is a draft until it has a name, an Earn site and a Spend site.
+// Changes stay in the form until Save. A new group is saved only once it has a name, an Earn site and a Spend site.
 function createEditor( { onSave, onOpen, onClose, getWaitSeconds } ) {
     const problem = createProblemLine( 'group-problem' );
     const prompt = createChoicePrompt( 'Sites on the block list' );
@@ -425,7 +432,6 @@ function createEditor( { onSave, onOpen, onClose, getWaitSeconds } ) {
     let lastSent = null;
     let savedUntil = 0;
     let wasWaiting = false;
-    let draft = null;
     // The form as it was filled or last saved, to compare with; see readSnapshot.
     let baseline = '';
 
@@ -505,10 +511,6 @@ function createEditor( { onSave, onOpen, onClose, getWaitSeconds } ) {
         return { group: earnedTime.normalizeGroup( {
             id: editing.id, name: name.value, earnSites: earn.sites, spendSites: spend.sites, ...values
         } ) };
-    }
-
-    function isEmpty() {
-        return !name.value.trim() && siteLists.earn.isEmpty() && siteLists.spend.isEmpty();
     }
 
     function showStatus() {
@@ -612,10 +614,8 @@ function createEditor( { onSave, onOpen, onClose, getWaitSeconds } ) {
     async function open( group, { isSaved = Boolean( group ), isFocused = true } = {} ) {
         const leaving = editing;
         if ( leaving && leaving.id !== group?.id && ( !await mayLeave() || editing !== leaving ) ) return false;
-        if ( editing && !editing.saved && !editing.isWaitingNew && editing.id !== group?.id ) keepDraft();
-        const values = group || draft?.values || { ...earnedTime.DEFAULTS, name: '', earnSites: [], spendSites: [] };
-        editing = { id: group?.id || draft?.id || createGroupId(), saved: isSaved ? group : null, isWaitingNew: Boolean( group ) && !isSaved };
-        draft = group ? draft : null;
+        const values = group || { ...earnedTime.DEFAULTS, name: '', earnSites: [], spendSites: [] };
+        editing = { id: group?.id || createGroupId(), saved: isSaved ? group : null, isWaitingNew: Boolean( group ) && !isSaved };
         nameEditor( group?.name );
         fill( values );
         baseline = readSnapshot();
@@ -631,26 +631,17 @@ function createEditor( { onSave, onOpen, onClose, getWaitSeconds } ) {
         return true;
     }
 
-    // A new group that isn't complete yet comes back with Add group, unless it was left empty.
-    function keepDraft() {
-        draft = isEmpty() ? null : {
-            id: editing.id,
-            values: {
-                ...earnedTime.DEFAULTS, ...limits.readLoose(), ...rate.read().rate,
-                name: name.value, earnSites: siteLists.earn.readAll(), spendSites: siteLists.spend.readAll()
-            }
-        };
-    }
-
-    // A new group's draft is kept instead, so only a saved group asks. Save carries on only once it saved, or its
-    // change is waiting; a problem keeps the group open with the problem shown.
+    // A new group left as it opened just goes; one with anything in it asks like a saved group. Save carries on only
+    // once it saved, or its change is waiting; a problem, such as a missing site, keeps the group open and shown.
     async function mayLeave() {
+        if ( !hasChanges() ) return true;
         const isNew = !editing.saved && !editing.isWaitingNew;
-        if ( isNew || !hasChanges() ) return true;
-        const groupName = editing.saved?.name || name.value.trim() || 'this group';
+        const groupName = editing.saved?.name || name.value.trim();
         const choice = await askInDialog( {
             title: 'Unsaved changes',
-            text: `\u201c${groupName}\u201d has changes that aren\u2019t saved.`,
+            text: isNew
+                ? `The new group${groupName ? ` \u201c${groupName}\u201d` : ''} isn\u2019t saved yet.`
+                : `\u201c${groupName}\u201d has changes that aren\u2019t saved.`,
             choices: [
                 { value: 'cancel', label: 'Cancel' },
                 { value: 'discard', label: 'Discard' },
@@ -668,9 +659,7 @@ function createEditor( { onSave, onOpen, onClose, getWaitSeconds } ) {
         await saving;
         const closing = editing;
         if ( !closing ) return;
-        const isNew = !closing.saved && !closing.isWaitingNew;
         if ( isAsking && ( !await mayLeave() || editing !== closing ) ) return;
-        if ( isAsking && isNew ) keepDraft();
         form.hidden = true;
         editing = null;
         onClose( closing.id );
@@ -912,7 +901,10 @@ export function createEarnedTimeSection( { signal, announce } ) {
 
     function placeEditor( id ) {
         const row = [ ...list.children ].find( ( { dataset } ) => dataset.key === id ) || createDraftCard( id );
-        if ( openRow && openRow !== row ) openRow.classList.remove( 'open' );
+        if ( openRow && openRow !== row ) {
+            openRow.classList.remove( 'open' );
+            if ( !isListed( openRow.dataset.key ) ) openRow.remove();
+        }
         openRow = row;
         row.classList.add( 'open' );
         row.append( editor.element );
@@ -976,6 +968,11 @@ export function createEarnedTimeSection( { signal, announce } ) {
     }
 
     // A new group that waits isn't saved yet, so its row comes from the change itself.
+    // A saved group or a new one waiting to be added; a new group's card is only there while it is open.
+    function isListed( id ) {
+        return groups.some( group => group.id === id ) || findWaitingNewGroups().some( group => group.id === id );
+    }
+
     function findWaitingNewGroups() {
         return getPendingIds()
             .filter( id => id.startsWith( EDIT_PREFIX ) && !groups.some( group => id === `${EDIT_PREFIX}${group.id}` ) )
@@ -1060,9 +1057,8 @@ export function createEarnedTimeSection( { signal, announce } ) {
             openRow?.classList.remove( 'open' );
             openRow = null;
             refreshExpanded();
-            const isListed = groups.some( group => group.id === id ) || findWaitingNewGroups().some( group => group.id === id );
-            const row = isListed ? [ ...list.children ].find( ( { dataset } ) => dataset.key === id ) : null;
-            if ( !isListed ) refresh();
+            const row = isListed( id ) ? [ ...list.children ].find( ( { dataset } ) => dataset.key === id ) : null;
+            if ( !row ) refresh();
             if ( hadFocus ) ( row?.querySelector( '.row-open' ) || newGroup ).focus();
         },
         getWaitSeconds: id => getSlowChange( `${EDIT_PREFIX}${id}` )?.remaining
@@ -1089,5 +1085,6 @@ export function createEarnedTimeSection( { signal, announce } ) {
         ]
     } );
     watchSlowChanges( showPending, signal );
+    dropUnfinishedGroups().catch( error => console.error( 'Main page: Error removing unfinished earned time groups:', error ) );
     return { element, refresh };
 }

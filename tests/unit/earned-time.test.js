@@ -89,6 +89,16 @@ describe( 'Earned time', () => {
             expect( earnedTime.readGroups( { earnedTimeGroups: 'nope' } ) ).toEqual( [] );
         } );
 
+        it( 'leaves out a group that was never filled in, but keeps a named one without sites', () => {
+            const groups = earnedTime.readGroups( { earnedTimeGroups: [
+                { id: 'stuck', name: ' ', earnSites: [], spendSites: [] },
+                { id: 'bare' },
+                { id: 'kept', name: 'Kept', earnSites: [], spendSites: [] },
+                { id: 'sites', earnSites: [ 'x.com' ] }
+            ] } );
+            expect( groups.map( group => [ group.id, group.name ] ) ).toEqual( [ [ 'kept', 'Kept' ], [ 'sites', 'Untitled group' ] ] );
+        } );
+
         it( 'keeps saved groups apart, the first group winning', () => {
             const groups = earnedTime.readGroups( { earnedTimeGroups: [
                 { id: 'a', name: 'A', earnSites: [ 'x.com' ] },

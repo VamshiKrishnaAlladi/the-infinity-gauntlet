@@ -474,26 +474,74 @@ describe( 'Earned time settings', () => {
         expect( add.classList.contains( 'add-site' ) ).toBe( true );
     } );
 
-    it( 'should keep a new group as a draft until it has a name, an Earn site and a Spend site', async () => {
+    it( 'should save a new group only once it has a name, an Earn site and a Spend site', async () => {
         await openBlocking();
         await click( button( 'Add group' ) );
         await fillGroup( { name: 'Books', earn: 'learn.example' } );
         expect( savedGroups() ).toBeUndefined();
         expect( rowProblem( 'Spend sites' ) ).toBe( 'Add a Spend site.' );
 
-        await click( closeButton() );
-        await click( button( 'Add group' ) );
-        expect( document.getElementById( 'group-name' ).value ).toBe( 'Books' );
-        expect( siteInputs( 'Earn sites' ).map( input => input.value ) ).toEqual( [ 'learn.example' ] );
-
-        await fillGroup( { name: '', earn: '' } );
-        expect( problem() ).toBe( 'Give the group a name.' );
-        await click( closeButton() );
-        await click( button( 'Add group' ) );
-        expect( document.getElementById( 'group-name' ).value ).toBe( '' );
-
         await fillGroup( { name: 'Books', earn: 'learn.example', spend: 'youtube.com/watch' } );
         expect( savedGroups().map( group => group.name ) ).toEqual( [ 'Books' ] );
+    } );
+
+    // Regression: leaving an untouched new group by opening another one left its card behind, with nothing but a
+    // button that closed whatever else was open.
+    it( 'should let an untouched new group go, however it is left, without a card left behind', async () => {
+        const BOOKS = { ...FUN, id: 'books', name: 'Books', earnSites: [ 'read.example' ], spendSites: [ 'reddit.com' ] };
+        await openBlocking( { synced: { earnedTimeGroups: [ FUN, BOOKS ] } } );
+        const rows = () => [ ...named( 'Earning groups' ).children ].map( row => row.dataset.key );
+
+        await click( button( 'Add group' ) );
+        await click( groupRow( 'Books' ) );
+        expect( rows() ).toEqual( [ 'fun', 'books' ] );
+        expect( groupForm().getAttribute( 'aria-label' ) ).toBe( 'Edit Books' );
+
+        await click( groupRow( 'Books' ) );
+        await click( button( 'Add group' ) );
+        await click( button( 'Add group' ) );
+        expect( rows() ).toHaveLength( 3 );
+        type( document.getElementById( 'group-name' ), 'Half' );
+        type( document.getElementById( 'group-name' ), '' );
+        await click( closeButton() );
+        expect( dialog() ).toBeNull();
+        expect( rows() ).toEqual( [ 'fun', 'books' ] );
+        for ( const key of rows() ) {
+            const head = named( 'Earning groups' ).querySelector( `[data-key="${key}"] .group-head` );
+            expect( [ ...head.querySelectorAll( 'button' ) ].map( element => element.getAttribute( 'aria-label' ).split( ' ' )[ 0 ] ) ).toEqual( [ 'Edit', 'Delete' ] );
+        }
+        expect( savedGroups() ).toEqual( [ FUN, BOOKS ] );
+    } );
+
+    it( 'should ask before leaving a new group with anything in it, and keep it open if Save finds it unfinished', async () => {
+        await openBlocking( { synced: { earnedTimeGroups: [ FUN ] } } );
+        await click( button( 'Add group' ) );
+        await fillGroup( { name: 'Books', earn: 'learn.example', isSaving: false } );
+
+        await click( groupRow( 'Fun' ) );
+        expect( dialogText() ).toEqual( [ 'Unsaved changes', 'The new group \u201cBooks\u201d isn\u2019t saved yet.' ] );
+        await answer( 'Save' );
+        expect( groupForm().getAttribute( 'aria-label' ) ).toBe( 'New group' );
+        expect( rowProblem( 'Spend sites' ) ).toBe( 'Add a Spend site.' );
+
+        await click( closeButton() );
+        await answer( 'Discard' );
+        expect( [ ...named( 'Earning groups' ).children ].map( row => row.dataset.key ) ).toEqual( [ 'fun' ] );
+        await click( button( 'Add group' ) );
+        expect( document.getElementById( 'group-name' ).value ).toBe( '' );
+        expect( savedGroups() ).toEqual( [ FUN ] );
+    } );
+
+    it( 'should take a group saved with no name and no sites out of storage, leaving the rest as saved', async () => {
+        const ODD = { id: 'odd', name: 'Odd', earnSites: [ ' learn.example ' ], spendSites: [] };
+        await openBlocking( { synced: { earnedTimeGroups: [ FUN, { id: 'stuck', name: '', earnSites: [], spendSites: [] }, ODD ] } } );
+        expect( [ ...named( 'Earning groups' ).children ].map( row => row.dataset.key ) ).toEqual( [ 'fun', 'odd' ] );
+        expect( savedGroups() ).toEqual( [ FUN, ODD ] );
+    } );
+
+    it( 'should not write the groups when none is unfinished', async () => {
+        await openBlocking( { synced: { earnedTimeGroups: [ FUN ] } } );
+        expect( chrome.storage.sync.set.mock.calls.filter( ( [ values ] ) => 'earnedTimeGroups' in values ) ).toEqual( [] );
     } );
 
     it( 'should edit the rate in its own label, taking it with Enter or by leaving it', async () => {

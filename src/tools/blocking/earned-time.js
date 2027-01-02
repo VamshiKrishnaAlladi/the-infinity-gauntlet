@@ -16,8 +16,6 @@ const earnedTime = globalThis.InfinityGauntletEarnedTime;
 const { LABELS, GROUPS_KEY, BLOCK_LIST_KEY, LIMITS } = earnedTime;
 const EDIT_PREFIX = 'group-edit:';
 const DELETE_PREFIX = 'group-delete:';
-// Saving waits this long after the last keystroke.
-const SAVE_DELAY_MS = 600;
 const SAVED_SHOWN_MS = 2000;
 const NUMBER_FIELDS = [
     { name: 'expiryDays', unit: 'days', label: 'Earned time expires after', after: 'days' },
@@ -161,7 +159,8 @@ function createSiteList( { role, label, singular, placeholder } ) {
     return {
         element, set, read, readAll, findInput, showProblem, clearProblems,
         isEmpty: () => readAll().length === 0,
-        has: input => element.contains( input )
+        has: input => element.contains( input ),
+        firstInput: () => entries.values().next().value?.input || null
     };
 }
 
@@ -184,55 +183,92 @@ function createInlineField( { id, label, input, after } ) {
     ] } );
 }
 
-function createRateField() {
+// Clicking the pill turns only its number into a field, in place. Enter or leaving it takes the number and puts the
+// label back; a number out of range keeps the rate as it was and says why.
+function createRateField( { onChange, onInvalid } ) {
     const [ lowest, highest ] = earnedTime.RATE_FACTOR_LIMITS;
-    const shown = createElement( 'b', { className: 'num' } );
-    const pill = createElement( 'span', { className: 'rate-pill num', children: [ '1 : ', shown ] } );
+    const hint = createElement( 'span', { attributes: { id: 'group-rate-hint' }, children: [ 'Minutes to spend per minute earned' ] } );
+    hint.hidden = true;
+    const value = createElement( 'button', {
+        className: 'rate-value num',
+        attributes: { type: 'button', 'aria-label': 'Change rate', 'aria-describedby': 'group-rate-hint' }
+    } );
     const input = createElement( 'input', {
-        className: 'field rate',
+        className: 'rate-input num',
         attributes: {
             id: 'group-rate', inputmode: 'decimal', autocomplete: 'off', spellcheck: 'false',
-            'aria-label': 'Minutes to spend per minute earned', 'aria-describedby': 'group-rate-hint group-problem'
+            'aria-label': 'Minutes to spend per minute earned', 'aria-describedby': 'group-problem'
         }
     } );
-    const entry = createElement( 'span', { className: 'rate-entry num', children: [ '1 : ', input ] } );
-    const hint = createElement( 'span', { className: 'small muted', attributes: { id: 'group-rate-hint' }, children: [ 'min to spend per min earned' ] } );
-    const change = createButton( { label: 'Change', variant: 'quiet', ariaLabel: 'Change rate', onClick: () => edit() } );
-    change.classList.add( 'link' );
+    const pill = createElement( 'span', { className: 'rate-pill num', children: [ '1 : ', value ] } );
     const element = createElement( 'div', { className: 'flow-rate', attributes: { role: 'group', 'aria-label': 'Rate' }, children: [
         createElement( 'span', { className: 'flow-arrow', attributes: { 'aria-hidden': 'true' }, children: [ '\u2192' ] } ),
-        pill, entry, hint, change
+        pill, hint
     ] } );
-    let saved = null;
-
-    function show( isEditing ) {
-        pill.hidden = isEditing;
-        change.hidden = isEditing;
-        entry.hidden = !isEditing;
-        hint.hidden = !isEditing;
-    }
+    let current = null;
+    // Taking the field out blurs it, which would take it out again.
+    let isLeaving = false;
 
     function edit() {
-        show( true );
+        if ( input.isConnected ) return;
+        input.value = value.textContent;
+        value.replaceWith( input );
         input.focus();
         input.select();
     }
 
+    function showLabel() {
+        if ( !input.isConnected || isLeaving ) return;
+        const hadFocus = document.activeElement === input;
+        isLeaving = true;
+        input.replaceWith( value );
+        isLeaving = false;
+        if ( hadFocus ) value.focus();
+    }
+
+    function commit() {
+        if ( !input.isConnected || isLeaving ) return;
+        const text = input.value.trim();
+        if ( text !== value.textContent ) {
+            const rate = earnedTime.parseRateFactor( text );
+            if ( rate ) {
+                current = rate;
+                value.textContent = earnedTime.formatRateFactor( rate );
+                onChange();
+            } else {
+                onInvalid( value, `Enter a number from ${lowest} to ${highest}, such as 0.5. The rate stays 1 : ${value.textContent}.` );
+            }
+        }
+        showLabel();
+    }
+
+    pill.addEventListener( 'click', edit );
+    input.addEventListener( 'keydown', event => {
+        if ( event.key === 'Enter' ) {
+            event.preventDefault();
+            commit();
+        } else if ( event.key === 'Escape' ) {
+            event.preventDefault();
+            showLabel();
+        }
+    } );
+    input.addEventListener( 'blur', commit );
+    // The field's own typing isn't a change until it is taken.
+    input.addEventListener( 'input', event => event.stopPropagation() );
+
     function set( group ) {
-        saved = { earnMinutes: group.earnMinutes, spendMinutes: group.spendMinutes };
-        shown.textContent = earnedTime.formatRateFactor( saved );
-        input.value = shown.textContent;
-        show( false );
+        current = { earnMinutes: group.earnMinutes, spendMinutes: group.spendMinutes };
+        value.textContent = earnedTime.formatRateFactor( current );
+        showLabel();
     }
 
-    // An untouched rate keeps its exact minutes, so a group saved with another ratio doesn't change.
+    // A rate that wasn't changed keeps its exact minutes, so a group saved with another ratio stays as it is.
     function read() {
-        if ( entry.hidden || input.value.trim() === shown.textContent ) return { rate: saved };
-        const rate = earnedTime.parseRateFactor( input.value );
-        return rate ? { rate } : { input, text: `Enter a number from ${lowest} to ${highest}, such as 0.5.` };
+        commit();
+        return { rate: current };
     }
 
-    return { element, input, set, read };
+    return { element, set, read };
 }
 
 function describeLimits( values ) {
@@ -243,9 +279,8 @@ function formatWait( seconds ) {
     return earnedTime.formatBalance( seconds * 1000 );
 }
 
-// Changes save by themselves once typing stops or a field is left. A new group is a draft until it has a name,
-// an Earn site and a Spend site.
-function createEditor( { onSave, onDelete, onOpen, onClose, getWaitSeconds } ) {
+// Changes stay in the form until Save. A new group is a draft until it has a name, an Earn site and a Spend site.
+function createEditor( { onSave, onOpen, onClose, getWaitSeconds } ) {
     const problem = createProblemLine( 'group-problem' );
     const prompt = createChoicePrompt( 'Sites on the block list' );
     const name = createElement( 'input', {
@@ -258,7 +293,13 @@ function createEditor( { onSave, onDelete, onOpen, onClose, getWaitSeconds } ) {
         earn: createSiteList( { role: 'earn', label: LABELS.earnSites, singular: LABELS.earnSite, placeholder: 'linkedin.com/learning' } ),
         spend: createSiteList( { role: 'spend', label: LABELS.spendSites, singular: LABELS.spendSite, placeholder: 'youtube.com' } )
     };
-    const rate = createRateField();
+    const rate = createRateField( {
+        onChange: () => noteChange(),
+        onInvalid: ( target, text ) => {
+            problem.show( text );
+            markInvalid( target );
+        }
+    } );
     const numbers = Object.fromEntries( NUMBER_FIELDS.map( ( { name: field, label } ) => [ field, createNumberInput( { name: field, label } ) ] ) );
     const limits = createElement( 'summary', { className: 'small muted' } );
     const more = createElement( 'details', { className: 'more', children: [
@@ -268,10 +309,7 @@ function createEditor( { onSave, onDelete, onOpen, onClose, getWaitSeconds } ) {
         } ) )
     ] } );
     const status = createElement( 'span', { className: 'save-status small muted', attributes: { role: 'status' } } );
-    const remove = createButton( {
-        variant: 'quiet', children: [ createIcon( 'trash' ), 'Delete group' ], onClick: () => onDelete( editing.id )
-    } );
-    remove.classList.add( 'danger' );
+    const submit = createElement( 'button', { className: 'btn primary', attributes: { type: 'submit' }, children: [ 'Save' ] } );
     const form = createElement( 'form', {
         className: 'editor',
         attributes: { novalidate: '', 'aria-label': 'Group' },
@@ -280,22 +318,28 @@ function createEditor( { onSave, onDelete, onOpen, onClose, getWaitSeconds } ) {
             createElement( 'div', { className: 'group-flow', children: [ siteLists.earn.element, rate.element, siteLists.spend.element ] } ),
             problem.element,
             prompt.element,
-            createElement( 'div', { className: 'editor-foot', children: [ more, status, remove ] } )
+            createElement( 'div', { className: 'editor-foot', children: [ more, status, submit ] } )
         ]
     } );
     form.hidden = true;
     let editing = null;
-    let timer = null;
     let saving = Promise.resolve();
     let lastSent = null;
     let savedUntil = 0;
     let wasWaiting = false;
     let draft = null;
+    let isChanged = false;
 
     function nameEditor( groupName ) {
         form.setAttribute( 'aria-label', groupName ? `Edit ${groupName}` : 'New group' );
-        remove.setAttribute( 'aria-label', groupName ? `Delete ${groupName}` : 'Delete group' );
         close.setAttribute( 'aria-label', groupName ? `Close ${groupName}` : 'Close new group' );
+    }
+
+    function noteChange() {
+        isChanged = true;
+        clearProblems();
+        prompt.hide();
+        status.replaceChildren();
     }
 
     function markInvalid( input ) {
@@ -339,7 +383,12 @@ function createEditor( { onSave, onDelete, onOpen, onClose, getWaitSeconds } ) {
         const { values, ...numberProblem } = readNumbers();
         if ( !values ) return numberProblem;
         const isComplete = name.value.trim() && ( editing.saved || ( earn.sites.length > 0 && spend.sites.length > 0 ) );
-        if ( !isComplete ) return { isIncomplete: true };
+        if ( !isComplete ) {
+            if ( !name.value.trim() ) return { input: name, text: 'Give the group a name.' };
+            const missing = earn.sites.length === 0 ? siteLists.earn : siteLists.spend;
+            const label = missing === siteLists.earn ? `an ${LABELS.earnSite}` : `a ${LABELS.spendSite}`;
+            return { input: missing.firstInput(), text: `Add ${label}.` };
+        }
         return { group: earnedTime.normalizeGroup( {
             id: editing.id, name: name.value, earnSites: earn.sites, spendSites: spend.sites, ...values
         } ) };
@@ -375,7 +424,7 @@ function createEditor( { onSave, onDelete, onOpen, onClose, getWaitSeconds } ) {
         if ( result.group ) {
             if ( !result.isWaiting ) editing.saved = result.group;
             else if ( !editing.saved ) editing.isWaitingNew = true;
-            remove.hidden = !editing.saved;
+            isChanged = false;
             nameEditor( result.group.name );
             syncSites( result.group );
         }
@@ -392,18 +441,20 @@ function createEditor( { onSave, onDelete, onOpen, onClose, getWaitSeconds } ) {
     }
 
     function save() {
-        clearTimeout( timer );
-        timer = null;
         saving = saving.then( async () => {
             if ( !editing || !prompt.element.hidden ) return;
+            clearProblems();
             const result = readDraft();
-            if ( result.input ) {
+            if ( !result.group ) {
                 showProblem( result.input, result.text );
                 return;
             }
-            if ( !result.group ) return;
             const sent = JSON.stringify( result.group );
-            if ( sent === lastSent ) return;
+            if ( sent === lastSent ) {
+                isChanged = false;
+                flashSaved();
+                return;
+            }
             lastSent = sent;
             showResult( await onSave( result.group, editing.saved ) );
         } ).catch( error => {
@@ -419,14 +470,8 @@ function createEditor( { onSave, onDelete, onOpen, onClose, getWaitSeconds } ) {
         save();
     } );
     form.addEventListener( 'input', event => {
-        clearProblems();
-        prompt.hide();
+        noteChange();
         if ( NUMBER_FIELDS.some( ( { name: field } ) => numbers[ field ] === event.target ) ) limits.textContent = describeLimits( readLimits() );
-        clearTimeout( timer );
-        timer = setTimeout( save, SAVE_DELAY_MS );
-    } );
-    form.addEventListener( 'focusout', event => {
-        if ( event.target.matches?.( 'input' ) ) save();
     } );
 
     function readLimits() {
@@ -461,7 +506,7 @@ function createEditor( { onSave, onDelete, onOpen, onClose, getWaitSeconds } ) {
         nameEditor( group?.name );
         fill( values );
         more.open = false;
-        remove.hidden = !isSaved;
+        isChanged = false;
         lastSent = group ? JSON.stringify( earnedTime.normalizeGroup( group ) ) : null;
         savedUntil = 0;
         wasWaiting = false;
@@ -484,14 +529,15 @@ function createEditor( { onSave, onDelete, onOpen, onClose, getWaitSeconds } ) {
         };
     }
 
-    // `isSaving` is false when the group is being deleted.
-    async function closeEditor( { isSaving = true } = {} ) {
-        if ( isSaving ) await save();
+    // Closing a saved group drops changes that weren't saved, after asking. `isAsking` is false when the group is
+    // being deleted.
+    async function closeEditor( { isAsking = true } = {} ) {
+        await saving;
         const closing = editing;
         if ( !closing ) return;
-        if ( isSaving && !closing.saved && !closing.isWaitingNew ) keepDraft();
-        clearTimeout( timer );
-        timer = null;
+        const isNew = !closing.saved && !closing.isWaitingNew;
+        if ( isAsking && isChanged && !isNew && !window.confirm( `Close \u201c${name.value.trim() || closing.saved?.name || 'this group'}\u201d without saving your changes?` ) ) return;
+        if ( isAsking && isNew ) keepDraft();
         form.hidden = true;
         editing = null;
         onClose( closing.id );
@@ -503,7 +549,6 @@ function createEditor( { onSave, onDelete, onOpen, onClose, getWaitSeconds } ) {
         if ( !saved || editing.saved ) return;
         editing.saved = saved;
         editing.isWaitingNew = false;
-        remove.hidden = false;
     }
 
     return {
@@ -623,7 +668,7 @@ export function createEarnedTimeSection( { signal, announce } ) {
         const owed = earnedTime.isOwing( balanceMs ) ? `, ${isBorrowing( group ) ? LABELS.borrowed : LABELS.owed},` : '';
         const question = `Delete \u201c${group.name}\u201d? Its ${LABELS.balance.toLowerCase()} of ${balance}${owed} will be discarded.`;
         if ( !window.confirm( question ) ) return;
-        if ( editor.getEditingId() === group.id ) editor.close( { isSaving: false } );
+        if ( editor.getEditingId() === group.id ) editor.close( { isAsking: false } );
         // Without Spend sites, deleting a group can't open anything, so it needn't wait.
         if ( group.spendSites.length === 0 ) {
             focusAfterLoad = { key: null };
@@ -666,7 +711,7 @@ export function createEarnedTimeSection( { signal, announce } ) {
                 if ( editor.getEditingId() === group.id && changeId.startsWith( EDIT_PREFIX ) ) {
                     const saved = groups.find( other => other.id === group.id );
                     if ( saved ) editor.open( saved, { isFocused: false } );
-                    else editor.close( { isSaving: false } );
+                    else editor.close( { isAsking: false } );
                 }
             }
         } );
@@ -736,9 +781,32 @@ export function createEarnedTimeSection( { signal, announce } ) {
         return button;
     }
 
+    function createDeleteButton( group ) {
+        const button = createButton( {
+            ariaLabel: `Delete ${group.name}`,
+            variant: 'quiet icon-only',
+            children: [ createIcon( 'trash' ) ],
+            onClick() {
+                const latest = groups.find( other => other.id === group.id );
+                if ( latest ) askToDelete( latest );
+            }
+        } );
+        button.classList.add( 'danger', 'group-delete' );
+        return button;
+    }
+
+    // Only the open card of a saved group shows its delete button, at the end of its head.
     function refreshExpanded() {
-        for ( const button of list.querySelectorAll( '.group-head .row-open' ) ) {
-            button.setAttribute( 'aria-expanded', String( button.closest( 'li' ).dataset.key === editor.getEditingId() ) );
+        const openId = editor.getEditingId();
+        for ( const head of list.querySelectorAll( '.group-head' ) ) {
+            const key = head.closest( 'li' ).dataset.key;
+            head.querySelector( ':scope > .row-open' )?.setAttribute( 'aria-expanded', String( key === openId ) );
+            const group = key === openId && !getSlowChange( `${DELETE_PREFIX}${key}` ) ? groups.find( other => other.id === key ) : null;
+            const shown = head.querySelector( ':scope > .group-delete' );
+            if ( group && shown?.getAttribute( 'aria-label' ) !== `Delete ${group.name}` ) {
+                shown?.remove();
+                head.append( createDeleteButton( group ) );
+            } else if ( !group ) shown?.remove();
         }
     }
 
@@ -787,6 +855,7 @@ export function createEarnedTimeSection( { signal, announce } ) {
             'No groups yet.'
         ) ] );
         editor.noteGroups( groups );
+        refreshExpanded();
         if ( focusAfterLoad ) moveFocus();
     }
 
@@ -812,10 +881,6 @@ export function createEarnedTimeSection( { signal, announce } ) {
     } );
     const editor = createEditor( {
         onSave: saveGroup,
-        onDelete( id ) {
-            const group = groups.find( other => other.id === id );
-            if ( group ) askToDelete( group );
-        },
         onOpen: placeEditor,
         onClose( id ) {
             const hadFocus = editor.element.contains( document.activeElement ) || openRow?.contains( document.activeElement ) ||

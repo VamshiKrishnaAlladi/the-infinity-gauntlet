@@ -495,40 +495,83 @@ main {
     line-height: 1;
 }
 
+/* The number turns into a field in place, so the pill keeps its size and shape while it is edited. */
 .rate-pill {
+    display: inline-block;
     padding: 4px 12px;
     border-radius: 999px;
     background: var(--sunken);
     font-size: 13px;
+    cursor: pointer;
 }
 
-.rate-pill b {
-    font-weight: inherit;
+.rate-pill:hover {
+    background: var(--line);
 }
 
-.rate-entry {
-    display: flex;
-    align-items: center;
-    gap: var(--s1);
+.rate-value,
+.rate-input {
+    min-width: 1ch;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    line-height: inherit;
 }
 
-.btn.link {
-    min-height: 24px;
-    padding: 0 var(--s1);
-    color: var(--accent-text);
+.rate-value {
+    cursor: pointer;
+}
+
+.rate-input {
+    field-sizing: content;
+    max-width: 6ch;
+    outline: none;
+    box-shadow: 0 1px 0 currentColor;
+    cursor: text;
+}
+
+.rate-pill:has(.rate-input),
+.rate-pill:has(.rate-value:focus-visible) {
+    outline: 2px solid var(--focus);
+    outline-offset: 1px;
+}
+
+.rate-value:focus-visible {
+    outline: none;
 }
 
 .btn.danger {
     color: var(--danger);
 }
 
-.add-site.btn {
+/* As wide as the site fields above it, not under their delete buttons. */
+.site-list > .add-site.btn {
+    justify-self: start;
     justify-content: flex-start;
     gap: var(--s1);
-    border-style: dashed;
+    width: calc(100% - 32px - var(--s1));
+    border: 0;
     background: none;
     color: var(--text-2);
     font-weight: 400;
+}
+
+.site-list > .add-site.btn:hover {
+    background: var(--sunken);
+    color: var(--text);
+}
+
+.group-head > .group-delete {
+    margin-top: 0;
+    margin-right: calc(-1 * var(--s2));
+}
+
+.group-head > .btn.group-delete:hover:enabled {
+    background: var(--line);
 }
 
 .editor-foot {
@@ -599,13 +642,13 @@ main {
     margin-left: var(--s3);
 }
 
-/* Beside a flat button the whole head lights up, so the button never sits on another colour. */
-.group-head:has(> .btn.flat) > .row-open {
+/* Beside a flat button or the delete button the whole head lights up, so the button never sits on another colour. */
+.group-head:has(> .btn.flat, > .group-delete) > .row-open {
     background: none;
 }
 
-.group-head:has(> .btn.flat):hover,
-.group-head:has(> .btn.flat):has(> .row-open[aria-expanded="true"]) {
+.group-head:has(> .btn.flat, > .group-delete):hover,
+.group-head:has(> .btn.flat, > .group-delete):has(> .row-open[aria-expanded="true"]) {
     background: var(--sunken);
 }
 
@@ -701,16 +744,11 @@ main {
     justify-self: stretch;
 }
 
-.field.number,
-.field.rate {
+.field.number {
     display: inline-block;
     width: 80px;
     min-height: 32px;
     padding: 0 var(--s2);
-}
-
-.field.rate {
-    width: 64px;
 }
 
 .more summary {

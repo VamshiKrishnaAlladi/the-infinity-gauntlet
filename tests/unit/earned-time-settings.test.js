@@ -49,9 +49,26 @@ describe( 'Earned time settings', () => {
         input.dispatchEvent( new Event( 'input', { bubbles: true } ) );
     }
 
-    // Leaving a field saves at once.
-    async function leave( input = document.getElementById( 'group-name' ) ) {
-        input.dispatchEvent( new FocusEvent( 'focusout', { bubbles: true } ) );
+    const saveButton = () => groupForm().querySelector( 'button[type="submit"]' );
+    const ratePill = () => groupForm().querySelector( '.rate-pill' );
+
+    async function save() {
+        await click( saveButton() );
+    }
+
+    function press( element, key ) {
+        const event = new KeyboardEvent( 'keydown', { key, bubbles: true, cancelable: true } );
+        element.dispatchEvent( event );
+        return event;
+    }
+
+    // Clicking the pill turns its number into a field; `how` takes it with Enter or by leaving it.
+    async function setRate( value, how = 'Enter' ) {
+        await click( ratePill() );
+        const input = rateInput();
+        type( input, value );
+        if ( how === 'Enter' ) press( input, 'Enter' );
+        else input.dispatchEvent( new FocusEvent( 'blur' ) );
         await settle();
     }
 
@@ -62,15 +79,12 @@ describe( 'Earned time settings', () => {
         siteInputs( label ).forEach( ( input, index ) => type( input, sites[ index ] || '' ) );
     }
 
-    async function fillGroup( { name = 'Fun', earn = '', spend = '', rate } = {} ) {
+    async function fillGroup( { name = 'Fun', earn = '', spend = '', rate, isSaving = true } = {} ) {
         type( document.getElementById( 'group-name' ), name );
-        if ( rate !== undefined ) {
-            if ( rateInput().closest( '[hidden]' ) ) named( 'Change rate' ).click();
-            type( rateInput(), rate );
-        }
+        if ( rate !== undefined ) await setRate( rate );
         setSites( 'Earn sites', earn );
         setSites( 'Spend sites', spend );
-        await leave();
+        if ( isSaving ) await save();
     }
 
     async function blockSite( address ) {
@@ -123,20 +137,41 @@ describe( 'Earned time settings', () => {
         } ) ] );
         expect( groupForm().hidden ).toBe( false );
         expect( status() ).toBe( 'Saved' );
-        expect( button( 'Save group' ) ).toBeUndefined();
+        expect( saveButton().textContent ).toBe( 'Save' );
     } );
 
-    it( 'should save shortly after typing stops, without leaving the field', async () => {
+    it( 'should keep changes in the form until Save, however long it waits or a field is left', async () => {
         await openBlocking( { synced: { earnedTimeGroups: [ FUN ] } } );
         await click( groupRow( 'Fun' ) );
-        type( document.getElementById( 'group-name' ), 'Funny' );
-        await settle();
-        expect( savedGroups()[ 0 ].name ).toBe( 'Fun' );
+        const name = document.getElementById( 'group-name' );
+        type( name, 'Funny' );
+        name.dispatchEvent( new FocusEvent( 'focusout', { bubbles: true } ) );
         await new Promise( resolve => setTimeout( resolve, 700 ) );
         await settle();
+        expect( savedGroups()[ 0 ].name ).toBe( 'Fun' );
+        expect( groupRow( 'Funny' ) ).toBeNull();
+
+        await save();
         expect( savedGroups()[ 0 ].name ).toBe( 'Funny' );
         expect( status() ).toBe( 'Saved' );
         expect( groupRow( 'Funny' ) ).not.toBeNull();
+    } );
+
+    it( 'should ask before closing a group with changes that aren’t saved, and drop them', async () => {
+        await openBlocking( { synced: { earnedTimeGroups: [ FUN ] } } );
+        const confirm = jest.spyOn( window, 'confirm' ).mockReturnValueOnce( false ).mockReturnValueOnce( true );
+        await click( groupRow( 'Fun' ) );
+        type( document.getElementById( 'group-name' ), 'Funny' );
+
+        await click( closeButton() );
+        expect( confirm ).toHaveBeenCalledWith( 'Close “Funny” without saving your changes?' );
+        expect( groupForm().hidden ).toBe( false );
+
+        await click( groupRow( 'Fun' ) );
+        expect( groupForm() ).toBeNull();
+        expect( savedGroups() ).toEqual( [ FUN ] );
+        await click( groupRow( 'Fun' ) );
+        expect( document.getElementById( 'group-name' ).value ).toBe( 'Fun' );
     } );
 
     it( 'should open a group by its whole row, and close it again', async () => {
@@ -217,12 +252,29 @@ describe( 'Earned time settings', () => {
         expect( document.activeElement ).toBe( name );
     } );
 
-    it( 'should use the trash icon to remove a site and to delete a group', async () => {
+    it( 'should use the trash icon to remove a site, and to delete a group from the end of its open head', async () => {
         await openBlocking( { synced: { earnedTimeGroups: [ FUN ] } } );
         await click( groupRow( 'Fun' ) );
         expect( named( 'Remove learn.example' ).querySelector( '.icon' ).dataset.icon ).toBe( 'trash' );
-        expect( named( 'Delete Fun' ).querySelector( '.icon' ).dataset.icon ).toBe( 'trash' );
-        expect( named( 'Delete Fun' ).textContent ).toBe( 'Delete group' );
+        const remove = named( 'Delete Fun' );
+        expect( remove.querySelector( '.icon' ).dataset.icon ).toBe( 'trash' );
+        expect( remove.textContent ).toBe( '' );
+        expect( remove.parentElement.classList.contains( 'group-head' ) ).toBe( true );
+        expect( remove.parentElement.lastElementChild ).toBe( remove );
+        expect( groupForm().contains( remove ) ).toBe( false );
+        expect( button( 'Delete group' ) ).toBeUndefined();
+
+        await click( closeButton() );
+        expect( named( 'Delete Fun' ) ).toBeNull();
+    } );
+
+    it( 'should show Add site as plain text with a plus', async () => {
+        await openBlocking();
+        await click( button( 'New group' ) );
+        const add = named( 'Add Earn site' );
+        expect( add.textContent ).toBe( 'Add site' );
+        expect( add.querySelector( '.icon' ).dataset.icon ).toBe( 'plus' );
+        expect( add.classList.contains( 'add-site' ) ).toBe( true );
     } );
 
     it( 'should keep a new group as a draft until it has a name, an Earn site and a Spend site', async () => {
@@ -230,7 +282,7 @@ describe( 'Earned time settings', () => {
         await click( button( 'New group' ) );
         await fillGroup( { name: 'Books', earn: 'learn.example' } );
         expect( savedGroups() ).toBeUndefined();
-        expect( problem() ).toBe( '' );
+        expect( rowProblem( 'Spend sites' ) ).toBe( 'Add a Spend site.' );
 
         await click( closeButton() );
         await click( button( 'New group' ) );
@@ -238,6 +290,7 @@ describe( 'Earned time settings', () => {
         expect( siteInputs( 'Earn sites' ).map( input => input.value ) ).toEqual( [ 'learn.example' ] );
 
         await fillGroup( { name: '', earn: '' } );
+        expect( problem() ).toBe( 'Give the group a name.' );
         await click( closeButton() );
         await click( button( 'New group' ) );
         expect( document.getElementById( 'group-name' ).value ).toBe( '' );
@@ -246,17 +299,41 @@ describe( 'Earned time settings', () => {
         expect( savedGroups().map( group => group.name ) ).toEqual( [ 'Books' ] );
     } );
 
-    it( 'should show the rate, and take a new one only after Change', async () => {
+    it( 'should edit the rate in its own label, taking it with Enter or by leaving it', async () => {
         await openBlocking();
         await click( button( 'New group' ) );
         const shownRate = () => [ ...groupForm().querySelector( '.flow-rate' ).children ].filter( part => !part.hidden ).map( part => part.textContent ).join( ' ' );
-        expect( shownRate() ).toBe( '\u2192 1 : 1 Change' );
-        await click( named( 'Change rate' ) );
-        expect( shownRate() ).toBe( '\u2192 1 :  min to spend per min earned' );
+        expect( shownRate() ).toBe( '\u2192 1 : 1' );
+        expect( button( 'Change' ) ).toBeUndefined();
+
+        const pill = ratePill();
+        await click( pill );
+        expect( ratePill() ).toBe( pill );
+        expect( pill.firstChild.textContent ).toBe( '1 : ' );
+        expect( pill.contains( rateInput() ) ).toBe( true );
+        expect( rateInput().value ).toBe( '1' );
         expect( document.activeElement ).toBe( rateInput() );
+
+        type( rateInput(), '0.5' );
+        expect( press( rateInput(), 'Enter' ).defaultPrevented ).toBe( true );
+        await settle();
+        expect( rateInput() ).toBeNull();
+        expect( shownRate() ).toBe( '\u2192 1 : 0.5' );
+
+        await setRate( '2', 'blur' );
+        expect( rateInput() ).toBeNull();
+        expect( shownRate() ).toBe( '\u2192 1 : 2' );
+
+        await click( pill );
+        type( rateInput(), '3' );
+        press( rateInput(), 'Escape' );
+        await settle();
+        expect( shownRate() ).toBe( '\u2192 1 : 2' );
+        expect( savedGroups() ).toBeUndefined();
+
         await click( closeButton() );
         await click( button( 'New group' ) );
-        expect( rateInput().closest( '[hidden]' ) ).not.toBeNull();
+        expect( rateInput() ).toBeNull();
 
         await fillGroup( { name: 'Half', earn: 'a.example', spend: 'c.example', rate: '0.5' } );
         await click( closeButton() );
@@ -270,15 +347,18 @@ describe( 'Earned time settings', () => {
     it( 'should refuse a rate that isn\u2019t a number within the limits', async () => {
         await openBlocking();
         await click( button( 'New group' ) );
-        await click( named( 'Change rate' ) );
-        await fillGroup( { earn: 'a.example', spend: 'c.example', rate: 'fast' } );
-        for ( const rate of [ 'fast', '0', '-1', '11' ] ) {
-            type( rateInput(), rate );
-            await leave( rateInput() );
-            expect( problem() ).toContain( 'Enter a number from 0.05 to 10, such as 0.5.' );
-            expect( rateInput().getAttribute( 'aria-invalid' ) ).toBe( 'true' );
+        await fillGroup( { earn: 'a.example', spend: 'c.example', isSaving: false } );
+        for ( const [ rate, how ] of [ [ 'fast', 'Enter' ], [ '0', 'blur' ], [ '-1', 'Enter' ], [ '11', 'blur' ] ] ) {
+            await setRate( rate, how );
+            expect( problem() ).toBe( 'Enter a number from 0.05 to 10, such as 0.5. The rate stays 1 : 1.' );
+            expect( rateInput() ).toBeNull();
+            expect( named( 'Change rate' ).textContent ).toBe( '1' );
         }
         expect( savedGroups() ).toBeUndefined();
+
+        await save();
+        expect( problem() ).toBe( '' );
+        expect( savedGroups()[ 0 ] ).toEqual( expect.objectContaining( { earnMinutes: 10, spendMinutes: 10 } ) );
     } );
 
     it( 'should keep a saved ratio exactly unless the rate is changed', async () => {
@@ -365,7 +445,7 @@ describe( 'Earned time settings', () => {
         await click( button( 'Keep it hard-blocked' ) );
         expect( savedGroups()[ 0 ].spendSites ).toEqual( [] );
         expect( siteInputs( 'Spend sites' ).map( input => input.value ) ).toEqual( [ '' ] );
-        await leave();
+        await save();
         expect( prompt() ).toBe( '' );
         expect( extension.state.synced.blockedUrls ).toEqual( [ 'youtube.com/watch' ] );
     } );
@@ -415,12 +495,12 @@ describe( 'Earned time settings', () => {
         const confirm = jest.spyOn( window, 'confirm' ).mockReturnValueOnce( false ).mockReturnValueOnce( true );
 
         await click( groupRow( 'Fun' ) );
-        await click( groupForm().querySelector( '[aria-label="Delete Fun"]' ) );
+        await click( named( 'Delete Fun' ) );
         expect( confirm ).toHaveBeenCalledWith( 'Delete \u201cFun\u201d? Its balance of 1:30 will be discarded.' );
         expect( savedGroups() ).toHaveLength( 1 );
         expect( groupForm().hidden ).toBe( false );
 
-        await click( groupForm().querySelector( '[aria-label="Delete Fun"]' ) );
+        await click( named( 'Delete Fun' ) );
         expect( savedGroups() ).toEqual( [] );
         expect( groupForm() ).toBeNull();
     } );

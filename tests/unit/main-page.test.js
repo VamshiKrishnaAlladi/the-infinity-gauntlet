@@ -574,16 +574,16 @@ describe( 'Main page', () => {
         it( 'should show the features with their defaults and save only the one changed', async () => {
             await openMainPage( { hash: '#/youtube' } );
             expect( named( 'Hide Shorts on the Home page' ).checked ).toBe( true );
-            expect( named( 'Hide Shorts everywhere else too' ).checked ).toBe( false );
-            await change( named( 'Show the mini player button' ) );
+            expect( named( 'Hide Shorts everywhere else' ).checked ).toBe( false );
+            await change( named( 'Mini player on YouTube and YouTube Music' ) );
             expect( extension.state.synced ).toEqual( { youtubeMiniPlayer: false } );
-            await change( named( 'Hide Shorts everywhere else too' ) );
+            await change( named( 'Hide Shorts everywhere else' ) );
             expect( extension.state.synced ).toEqual( { youtubeMiniPlayer: false, youtubeHideShortsElsewhere: true } );
         } );
 
         it.each( [
-            [ 'Show it on LinkedIn Learning', 'linkedinLearningMiniPlayer' ],
-            [ 'Show it on learn.cantrill.io', 'cantrillMiniPlayer' ]
+            [ 'Mini player on LinkedIn Learning', 'linkedinLearningMiniPlayer' ],
+            [ 'Mini player on learn.cantrill.io', 'cantrillMiniPlayer' ]
         ] )( 'should switch "%s" by itself', async ( title, key ) => {
             await openMainPage( { hash: '#/youtube' } );
             expect( named( title ).checked ).toBe( true );
@@ -601,17 +601,13 @@ describe( 'Main page', () => {
             expect( document.body.textContent ).toMatch( new RegExp( `mini player button ${place}(?! only)` ) );
         } );
 
-        it( 'should offer to reset the mini player\u2019s size and position only when one is saved', async () => {
-            const local = { miniPlayerLayout: { left: 10, top: 20, width: 500, height: 300 } };
-            await openMainPage( { hash: '#/youtube', local } );
-            const reset = named( 'Reset the mini player\u2019s size and position' );
-            expect( reset.disabled ).toBe( false );
-            await click( reset );
-            expect( local.miniPlayerLayout ).toBeUndefined();
-            expect( reset.disabled ).toBe( true );
-            expect( document.activeElement ).toBe( named( 'Show the mini player button' ) );
-            extension.write( extension.state.local, 'local', { miniPlayerLayout: { left: 1, top: 2, width: 400, height: 259 } } );
-            expect( reset.disabled ).toBe( false );
+        it( 'should list the mini player\u2019s sites with their marks, and nothing about its size', async () => {
+            await openMainPage( { hash: '#/youtube', local: { miniPlayerLayout: { left: 10, top: 20, width: 500, height: 300 } } } );
+            const rows = [ ...document.querySelectorAll( '.rows' )[ 0 ].children ];
+            expect( rows.map( row => row.textContent ) ).toEqual( [
+                'YYouTube and YouTube Music', 'LLinkedIn Learning', 'Clearn.cantrill.io'
+            ] );
+            expect( document.body.textContent ).not.toMatch( /Size and position/ );
         } );
 
         it( 'should follow a change made in the popup', async () => {
@@ -619,7 +615,7 @@ describe( 'Main page', () => {
             extension.write( extension.state.synced, 'sync', { youtubeHideShorts: false } );
             expect( named( 'Hide Shorts on the Home page' ).checked ).toBe( false );
             extension.write( extension.state.synced, 'sync', { youtubeHideShortsElsewhere: true } );
-            expect( named( 'Hide Shorts everywhere else too' ).checked ).toBe( true );
+            expect( named( 'Hide Shorts everywhere else' ).checked ).toBe( true );
         } );
 
         it.each( [

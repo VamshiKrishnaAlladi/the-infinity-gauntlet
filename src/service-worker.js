@@ -1542,7 +1542,7 @@ chrome.runtime.onMessage.addListener( ( message, sender, sendResponse ) => {
 
 async function handleMessage( message, sender ) {
     await bypassesReady;
-    const { type, url, key, minutes, tabId, mode, fallbackDownloadId } = message;
+    const { type, url, key, minutes, tabId, mode, fallbackDownloadId, frame } = message;
 
     switch ( type ) {
         case 'getBlockedUrls':
@@ -1601,6 +1601,10 @@ async function handleMessage( message, sender ) {
 
         case 'placeMiniPlayer':
             await miniPlayerLayout.placeMiniPlayer( readMainScreen );
+            return { success: true };
+
+        case 'resetMiniPlayer':
+            await miniPlayerLayout.resetMiniPlayer( frame, readMainScreen );
             return { success: true };
 
         case 'downloadCapturedScreenshotFallback':

@@ -180,7 +180,7 @@ Two separate switches, both done with CSS in `src/youtube-shorts.js`. `youtubeHi
 
 ### Mini Player
 
-A button in the player on YouTube, YouTube Music, LinkedIn Learning and learn.cantrill.io that shows the video in a small window on top. It moves the video there, except on learn.cantrill.io, where the lesson keeps playing in the page and the window shows a live copy of its picture. The `youtubeMiniPlayer`, `linkedinLearningMiniPlayer` and `cantrillMiniPlayer` switches are on when missing. Its last size and position are `miniPlayerLayout` in Chrome local storage, shared by every video. See `docs/mini-player.md`.
+A button in the player on YouTube, YouTube Music, LinkedIn Learning and learn.cantrill.io that shows the video in a small window on top. It moves the video there, except on learn.cantrill.io, where the lesson keeps playing in the page and the window shows a live copy of its picture. The `youtubeMiniPlayer`, `linkedinLearningMiniPlayer` and `cantrillMiniPlayer` switches are on when missing. Its last size and position are `miniPlayerLayout` in Chrome local storage, shared by every video; the player's reset button forgets them. See `docs/mini-player.md`.
 
 ## Flagged Ambiguities
 

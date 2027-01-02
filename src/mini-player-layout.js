@@ -8,9 +8,13 @@
     if ( typeof module !== 'undefined' && module.exports ) {
         module.exports = api;
     }
-} )( typeof globalThis !== 'undefined' ? globalThis : this, function ( { MINI_PLAYER_LAYOUT_KEY } ) {
+} )( typeof globalThis !== 'undefined' ? globalThis : this, function ( { MINI_PLAYER_LAYOUT_KEY, MINI_PLAYER_SIZE } ) {
     // Where the open mini player was put, so a later change can be told apart from our own placing.
     const PLACED_KEY = 'miniPlayerPlaced';
+    // The browser's title bar is never this tall; a larger frame from a page is not believed.
+    const MAX_FRAME = 200;
+    // Chrome keeps a new picture-in-picture window off the screen's corner by 2% of the room left around it.
+    const CORNER_GAP_SHARE = 0.02;
     let isPlacing = false;
 
     const getBounds = ( { left, top, width, height } ) => ( { left, top, width, height } );
@@ -53,20 +57,53 @@
         await moveWindow( id, fitInside( layout, mainScreen ) );
     }
 
-    async function placeMiniPlayer( readMainScreen ) {
+    function getDefaultBounds( frame, area ) {
+        const width = MINI_PLAYER_SIZE.width + frame.width;
+        const height = MINI_PLAYER_SIZE.height + frame.height;
+        const roomRight = area.left + area.width - width;
+        const roomBelow = area.top + area.height - height;
+        const gap = Math.floor( ( roomRight + roomBelow ) / 2 * CORNER_GAP_SHARE );
+        return fitInside( { left: roomRight - gap, top: roomBelow - gap, width, height }, area );
+    }
+
+    function readFrameSide( value ) {
+        return Number.isInteger( value ) && value >= 0 && value <= MAX_FRAME ? value : 0;
+    }
+
+    // The browser allows one picture-in-picture window at a time, and only that one is always on top.
+    async function findMiniPlayer() {
+        return ( await chrome.windows.getAll() ).find( ( { alwaysOnTop } ) => alwaysOnTop );
+    }
+
+    // Whatever moves the window meanwhile is our own placing, so it is neither saved nor mistaken for the user's.
+    async function placeWithoutSaving( place, { isForgetting = false } = {} ) {
         isPlacing = true;
         try {
-            // The browser allows one picture-in-picture window at a time, and only that one is always on top.
-            const miniPlayer = ( await chrome.windows.getAll() ).find( ( { alwaysOnTop } ) => alwaysOnTop );
+            if ( isForgetting ) await chrome.storage.local.remove( MINI_PLAYER_LAYOUT_KEY );
+            const miniPlayer = await findMiniPlayer();
             if ( !miniPlayer ) return;
-            const { [ MINI_PLAYER_LAYOUT_KEY ]: layout } = await chrome.storage.local.get( [ MINI_PLAYER_LAYOUT_KEY ] );
-            const isInPlace = layout && isSameSize( layout, miniPlayer ) && isSamePosition( layout, miniPlayer );
-            if ( layout && !isInPlace ) await applyLayout( miniPlayer.id, layout, await readMainScreen() );
+            await place( miniPlayer );
             const placed = { id: miniPlayer.id, ...getBounds( await chrome.windows.get( miniPlayer.id ) ) };
             await chrome.storage.session.set( { [ PLACED_KEY ]: placed } );
         } finally {
             isPlacing = false;
         }
+    }
+
+    function placeMiniPlayer( readMainScreen ) {
+        return placeWithoutSaving( async miniPlayer => {
+            const { [ MINI_PLAYER_LAYOUT_KEY ]: layout } = await chrome.storage.local.get( [ MINI_PLAYER_LAYOUT_KEY ] );
+            const isInPlace = layout && isSameSize( layout, miniPlayer ) && isSamePosition( layout, miniPlayer );
+            if ( layout && !isInPlace ) await applyLayout( miniPlayer.id, layout, await readMainScreen() );
+        } );
+    }
+
+    // The frame is the browser's bar around the picture, which only the page can measure.
+    function resetMiniPlayer( frame, readMainScreen ) {
+        const measured = { width: readFrameSide( frame?.width ), height: readFrameSide( frame?.height ) };
+        return placeWithoutSaving( async miniPlayer => {
+            await moveWindow( miniPlayer.id, getDefaultBounds( measured, await readMainScreen() ) );
+        }, { isForgetting: true } );
     }
 
     // The size and the position are kept apart, so moving a player that had to be shrunk to fit keeps the larger size.
@@ -85,5 +122,5 @@
         await chrome.storage.local.set( { [ MINI_PLAYER_LAYOUT_KEY ]: { left, top, width, height } } );
     }
 
-    return { fitInside, placeMiniPlayer, handleBoundsChanged };
+    return { fitInside, placeMiniPlayer, resetMiniPlayer, handleBoundsChanged };
 } );

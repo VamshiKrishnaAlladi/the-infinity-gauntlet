@@ -6,8 +6,10 @@ On LinkedIn Learning and learn.cantrill.io, it is beside the full screen button.
 Keep the source tab open. Songs show their current artwork; music videos retain
 the video view. All of them use the same hover controls and keyboard shortcuts.
 
-Hover over the mini player or tab into it to reveal play/pause, mute, captions, the timeline,
-and return-to-page controls in a floating overlay on the video. Left/Right arrow
+Move the pointer over the mini player, press a key or tab into it to reveal play/pause, mute, captions, the timeline,
+reset and return-to-page controls in a floating overlay on the video. After 3 seconds without a move or
+a key they fade out, with the pointer, unless the pointer is on a control or the video is paused under it.
+A keyboard focus ring keeps them up. Left/Right arrow
 keys and the left/right overlay buttons rewind/advance 10 seconds. Holding either
 increases the total seek from the starting position to 20s, 30s, 1m, and 3m at
 750ms intervals, then stops at 3m until released. Space or K toggles playback,
@@ -104,8 +106,8 @@ This was tested on the free preview lessons, not on a signed-in course.
 ## Size and position
 
 The mini player opens the way it was last left, for every video, tab and restart.
-Every site shares one layout. "Reset" on the extension's Video page
-goes back to the default size, in the place the browser picks.
+Every site shares one layout. The target-in-a-frame button just before "Return to" forgets it and
+puts the open window back at 400 × 225 in the browser's own first place, without saving that.
 
 - The layout is `miniPlayerLayout` in Chrome local storage, so it stays on one computer.
 - A page can't move the window, so `src/mini-player-layout.js` does it from the service
@@ -116,6 +118,8 @@ goes back to the default size, in the place the browser picks.
 - Chrome lets an extension open the window at up to a quarter of the screen's area. A
   larger saved size opens at that limit, except again in the same tab, and is not forgotten.
 - On a second screen Chrome only checks that half of the window is visible.
+- Chrome's first place is the bottom-right corner of the main screen, less a gap of 2% of the
+  room left around the window. The page measures the browser's bar, so the reset matches it.
 
 ## Switching it off
 

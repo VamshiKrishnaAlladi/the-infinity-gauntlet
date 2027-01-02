@@ -17,6 +17,8 @@
     const CANTRILL_MINI_PLAYER_KEY = 'cantrillMiniPlayer';
     // In Chrome local storage, because a place on one computer's screen means nothing on another's.
     const MINI_PLAYER_LAYOUT_KEY = 'miniPlayerLayout';
+    // The picture inside the window; the browser's own bar comes on top of it.
+    const MINI_PLAYER_SIZE = { width: 400, height: 225 };
     const DEFAULT_SETTINGS = {
         [ HIDE_SHORTS_KEY ]: true,
         [ HIDE_OTHER_SHORTS_KEY ]: false,
@@ -69,6 +71,7 @@
         LINKEDIN_MINI_PLAYER_KEY,
         CANTRILL_MINI_PLAYER_KEY,
         MINI_PLAYER_LAYOUT_KEY,
+        MINI_PLAYER_SIZE,
         isFeatureEnabled,
         watchFeature
     };

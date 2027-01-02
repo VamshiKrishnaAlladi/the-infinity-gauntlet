@@ -1,44 +1,27 @@
 import '../../utils/tool-state.js';
 import '../../youtube-settings.js';
-import { createButton } from '../../ui/controls.js';
 import { createElement } from '../../ui/elements.js';
-import { createProblemLine, createSection, createSettingRow, createSwitch } from '../../ui/page-parts.js';
+import { createProblemLine, createSection, createSettingRow, createSiteMark, createSwitch } from '../../ui/page-parts.js';
 import { readSettings, saveSettings, watchStorage } from '../../utils/settings-store.js';
 
 const {
     HIDE_SHORTS_KEY, HIDE_OTHER_SHORTS_KEY, MINI_PLAYER_KEY, LINKEDIN_MINI_PLAYER_KEY, CANTRILL_MINI_PLAYER_KEY,
-    MINI_PLAYER_LAYOUT_KEY, DEFAULT_SETTINGS, isFeatureEnabled
+    DEFAULT_SETTINGS, isFeatureEnabled
 } = globalThis.InfinityGauntletYouTube;
 const SECTIONS = [
     {
         title: 'Mini player',
         settings: [
-            {
-                key: MINI_PLAYER_KEY,
-                title: 'Show the mini player button',
-                description: 'On YouTube and YouTube Music. Opens the video in a small window on top.'
-            },
-            {
-                key: LINKEDIN_MINI_PLAYER_KEY,
-                title: 'Show it on LinkedIn Learning',
-                description: 'The same button, for course videos.'
-            },
-            {
-                key: CANTRILL_MINI_PLAYER_KEY,
-                title: 'Show it on learn.cantrill.io',
-                description: 'The same button, for Adrian Cantrill\u2019s courses.'
-            }
-        ]
+            { key: MINI_PLAYER_KEY, mark: 'Y', title: 'YouTube and YouTube Music' },
+            { key: LINKEDIN_MINI_PLAYER_KEY, mark: 'L', title: 'LinkedIn Learning' },
+            { key: CANTRILL_MINI_PLAYER_KEY, mark: 'C', title: 'learn.cantrill.io' }
+        ].map( setting => ( { ...setting, label: `Mini player on ${setting.title}` } ) )
     },
     {
         title: 'YouTube Shorts',
         settings: [
-            { key: HIDE_SHORTS_KEY, title: 'Hide Shorts on the Home page' },
-            {
-                key: HIDE_OTHER_SHORTS_KEY,
-                title: 'Hide Shorts everywhere else too',
-                description: 'Search, channels and the sidebar. May stop working when YouTube changes its pages.'
-            }
+            { key: HIDE_SHORTS_KEY, title: 'Hide on the Home page', label: 'Hide Shorts on the Home page' },
+            { key: HIDE_OTHER_SHORTS_KEY, title: 'Hide everywhere else', label: 'Hide Shorts everywhere else' }
         ]
     }
 ];
@@ -66,55 +49,25 @@ export async function describeStatus() {
 function createSettingsSection( { title: sectionTitle, settings: sectionSettings }, settings ) {
     const problem = createProblemLine();
     const switches = new Map();
-    const rows = sectionSettings.map( ( { key, title, description } ) => {
+    const rows = sectionSettings.map( ( { key, mark, title, label } ) => {
         const control = createSwitch( {
-            label: title,
+            label,
             checked: isFeatureEnabled( settings, key ),
             onChange: isOn => problem.guard( () => saveSettings( { [ key ]: isOn } ), 'Couldn\u2019t save it.' )
         } );
         switches.set( key, control );
-        return createSettingRow( { title, description, control } );
+        return createSettingRow( { lead: mark && createSiteMark( mark ), title, control } );
     } );
     const element = createSection( {
         title: sectionTitle,
         children: [ createElement( 'div', { className: 'box rows', children: rows } ), problem.element ]
     } );
-    return { element, switches, rows: element.querySelector( '.rows' ), problem };
+    return { element, switches };
 }
 
-async function addPlaceRow( { rows, problem }, { signal, announce } ) {
-    const { [ MINI_PLAYER_LAYOUT_KEY ]: saved } = await chrome.storage.local.get( [ MINI_PLAYER_LAYOUT_KEY ] );
-    const reset = createButton( {
-        label: 'Reset',
-        ariaLabel: 'Reset the mini player\u2019s size and position',
-        onClick: async () => {
-            const isReset = await problem.guard(
-                () => chrome.storage.local.remove( MINI_PLAYER_LAYOUT_KEY ), 'Couldn\u2019t reset it.'
-            );
-            if ( !isReset ) return;
-            rows.querySelector( 'input' ).focus();
-            announce( 'The mini player will open at its default size and position.' );
-        }
-    } );
-    reset.disabled = !saved;
-    watchStorage( {
-        areas: [ 'local' ],
-        isRelevant: key => key === MINI_PLAYER_LAYOUT_KEY,
-        onChange: changes => { reset.disabled = !changes[ MINI_PLAYER_LAYOUT_KEY ].newValue; },
-        signal
-    } );
-    rows.append( createSettingRow( {
-        title: 'Size and position',
-        description: 'The mini player opens the way you last left it.',
-        control: reset,
-        tag: 'div'
-    } ) );
-}
-
-export async function mountPage( container, { signal, announce } ) {
+export async function mountPage( container, { signal } ) {
     const settings = await readSettings( DEFAULT_SETTINGS );
     const sections = SECTIONS.map( section => createSettingsSection( section, settings ) );
-    await addPlaceRow( sections.find( section => section.switches.has( MINI_PLAYER_KEY ) ), { signal, announce } );
     watchStorage( {
         isRelevant: key => key in DEFAULT_SETTINGS,
         onChange( changes ) {

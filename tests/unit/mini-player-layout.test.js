@@ -1,4 +1,4 @@
-const { fitInside, placeMiniPlayer, handleBoundsChanged } = require( '../../src/mini-player-layout' );
+const { fitInside, placeMiniPlayer, resetMiniPlayer, handleBoundsChanged } = require( '../../src/mini-player-layout' );
 
 const SCREEN = { left: 0, top: 25, width: 1500, height: 900 };
 const DEFAULT_PLACE = { left: 1080, top: 640, width: 400, height: 259 };
@@ -119,6 +119,45 @@ describe( 'Mini player layout', () => {
         chrome.windows.getAll.mockResolvedValue( [ { id: 99, alwaysOnTop: false } ] );
         await placeMiniPlayer( readMainScreen );
         expect( chrome.windows.update ).not.toHaveBeenCalled();
+    } );
+
+    describe( 'reset', () => {
+        const FRAME = { width: 0, height: 34 };
+        // Chrome's own first place: the room left around the window, less 2% of it as a gap.
+        const CHROME_DEFAULT = { left: 1083, top: 649, width: 400, height: 259 };
+
+        beforeEach( async () => {
+            chrome.storage.local.remove.mockImplementation( async key => { delete local[ key ]; } );
+            await open( SAVED );
+            await drag( { left: 200 } );
+        } );
+
+        it( 'should forget the saved layout and put the open window where Chrome first puts one, without saving that', async () => {
+            await resetMiniPlayer( FRAME, readMainScreen );
+            expect( bounds() ).toEqual( CHROME_DEFAULT );
+            expect( local.miniPlayerLayout ).toBeUndefined();
+            await drag( {} );
+            expect( local.miniPlayerLayout ).toBeUndefined();
+        } );
+
+        it( 'should save the next move from the new place', async () => {
+            await resetMiniPlayer( FRAME, readMainScreen );
+            await drag( { left: 700 } );
+            expect( local.miniPlayerLayout ).toEqual( { ...CHROME_DEFAULT, left: 700 } );
+        } );
+
+        it.each( [ undefined, { width: -5, height: 'x' }, { width: 1.5, height: 900 } ] )( 'should not believe a frame of %j', async frame => {
+            await resetMiniPlayer( frame, readMainScreen );
+            expect( bounds() ).toEqual( { left: 1082, top: 682, width: 400, height: 225 } );
+        } );
+
+        it( 'should only forget the layout when the window is already gone', async () => {
+            chrome.windows.getAll.mockResolvedValue( [ { id: 99, alwaysOnTop: false } ] );
+            chrome.windows.update.mockClear();
+            await resetMiniPlayer( FRAME, readMainScreen );
+            expect( local.miniPlayerLayout ).toBeUndefined();
+            expect( chrome.windows.update ).not.toHaveBeenCalled();
+        } );
     } );
 
     it( 'should shrink a layout that is larger than the screen', () => {

@@ -1,10 +1,11 @@
 (() => {
     'use strict';
 
-    const { MINI_PLAYER_LAYOUT_KEY, watchFeature } = globalThis.InfinityGauntletYouTube;
+    const { MINI_PLAYER_LAYOUT_KEY, MINI_PLAYER_SIZE, watchFeature } = globalThis.InfinityGauntletYouTube;
     const BUTTON_ID = 'infinity-mini-player-button';
     const NEXT_VIDEO_WAIT_MS = 10000;
     const LOADING_WAIT_MS = 10000;
+    const CONTROLS_IDLE_MS = 3000;
 
     const icons = {
         popout: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v8h9"/><path d="m12 12 8-7"/>',
@@ -15,7 +16,8 @@
         volume: '<path d="m11 5-5 4H3v6h3l5 4Z"/><path d="M15 8a6 6 0 0 1 0 8M18 5a10 10 0 0 1 0 14"/>',
         muted: '<path d="m11 5-5 4H3v6h3l5 4Z"/><path d="m16 9 6 6m0-6-6 6"/>',
         captions: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10.5 10.5a2 2 0 1 0 0 3m6.5-3a2 2 0 1 0 0 3"/>',
-        back: '<path d="M9 4H4v16h16v-5M20 4l-9 9m0-7v7h7"/>'
+        back: '<path d="M9 4H4v16h16v-5M20 4l-9 9m0-7v7h7"/>',
+        target: '<path d="M3 8V5a1 1 0 0 1 1-1h3M17 4h3a1 1 0 0 1 1 1v3M21 16v3a1 1 0 0 1-1 1h-3M7 20H4a1 1 0 0 1-1-1v-3"/><circle cx="12" cy="12" r="3"/><path d="M12 6.5v2M12 15.5v2M6.5 12h2M15.5 12h2"/>'
     };
 
     // Browsers drop a click whose icon was replaced mid-press, and playing videos sync many times a second.
@@ -40,6 +42,12 @@
         const total = Math.max(0, Math.floor(seconds));
         const hours = Math.floor(total / 3600);
         return `${hours ? `${hours}:` : ''}${String(Math.floor(total / 60) % 60).padStart(hours ? 2 : 1, '0')}:${String(total % 60).padStart(2, '0')}`;
+    }
+
+    async function resetPlace(pip) {
+        const frame = { width: pip.outerWidth - pip.innerWidth, height: pip.outerHeight - pip.innerHeight };
+        const response = await chrome.runtime.sendMessage({ type: 'resetMiniPlayer', frame });
+        if (!response?.success) throw new Error(response?.error || 'No answer from the extension.');
     }
 
     // Without a saved place, the browser would still reuse the last one from this tab, even after a reset.
@@ -120,8 +128,7 @@
                     return;
                 }
                 popout = await window.documentPictureInPicture.requestWindow({
-                    width: 400,
-                    height: 225,
+                    ...MINI_PLAYER_SIZE,
                     preferInitialWindowPlacement: !await hasSavedPlace()
                 });
                 // Navigation can replace the source player, or the feature can be switched off, while the browser opens the window.
@@ -159,12 +166,14 @@
                 .artwork[hidden] { display: none; }
                 .caption { position: absolute; left: 8%; right: 8%; bottom: 12px; margin: 0; text-align: center; font-size: clamp(12px, 4vw, 26px); line-height: 1.35; pointer-events: none; transition: bottom 160ms; }
                 .caption span { padding: 2px 8px; border-radius: 3px; background: #000000bf; white-space: pre-line; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
-                .player:hover .caption, .player:focus-within .caption { bottom: 80px; }
+                .player.active .caption, .player:has(:focus-visible) .caption { bottom: 80px; }
                 .controls { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 160ms; }
                 .transport { position: absolute; inset: auto 12px 12px; padding: 6px 8px; border-radius: 10px; background: #101010b8; backdrop-filter: blur(8px); pointer-events: auto; }
                 .center-controls { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: flex; gap: 12px; pointer-events: auto; }
                 .center-controls button { width: 44px; height: 44px; border-radius: 50%; background: #101010b8; pointer-events: auto; }
-                .player:hover .controls, .player:focus-within .controls { opacity: 1; }
+                .player.active .controls, .player:has(:focus-visible) .controls { opacity: 1; }
+                .player:not(.active):not(:has(:focus-visible)) { cursor: none; }
+                .player:not(.active):not(:has(:focus-visible)) .controls, .player:not(.active):not(:has(:focus-visible)) .controls * { pointer-events: none; }
                 .row { display: flex; align-items: center; gap: 8px; }
                 button { display: grid; place-items: center; width: 30px; height: 30px; padding: 5px; border: 0; border-radius: 6px; color: inherit; background: transparent; cursor: pointer; }
                 button:hover { background: #ffffff24; }
@@ -229,7 +238,15 @@
                 window.focus();
                 pip.close();
             });
-            row.append(mute, captionsToggle, timestamp, back);
+            const reset = button(doc, 'Reset size and position', 'target', async () => {
+                try {
+                    await resetPlace(pip);
+                } catch (error) {
+                    console.error('Infinity Gauntlet: Could not reset the mini player\u2019s size and position:', error);
+                    status.textContent = 'Couldn\u2019t reset the size and position.';
+                }
+            });
+            row.append(mute, captionsToggle, timestamp, reset, back);
             const transport = doc.createElement('div');
             transport.className = 'transport';
             transport.append(seek, row);
@@ -475,6 +492,41 @@
             doc.addEventListener('pointercancel', stopHold);
             pip.addEventListener('blur', stopHold);
             doc.addEventListener('visibilitychange', () => { if (doc.hidden) stopHold(); });
+            let idleTimer = null;
+            let isPointerInside = false;
+
+            function showControls() {
+                player.classList.add('active');
+                clearTimeout(idleTimer);
+                idleTimer = setTimeout(hideIdleControls, CONTROLS_IDLE_MS);
+            }
+
+            // They stay while in use, and while paused under the pointer, with nothing playing to uncover.
+            function hideIdleControls() {
+                const isOverControl = Boolean(player.querySelector('.transport:hover, .center-controls:hover, .top button:hover'));
+                if (hold || isOverControl || (isPointerInside && video.paused)) {
+                    idleTimer = setTimeout(hideIdleControls, CONTROLS_IDLE_MS);
+                    return;
+                }
+                hideControls();
+            }
+
+            function hideControls() {
+                clearTimeout(idleTimer);
+                idleTimer = null;
+                player.classList.remove('active');
+            }
+
+            player.addEventListener('pointermove', () => {
+                isPointerInside = true;
+                showControls();
+            });
+            player.addEventListener('pointerdown', showControls);
+            player.addEventListener('pointerleave', () => {
+                isPointerInside = false;
+                hideControls();
+            });
+            doc.addEventListener('keydown', showControls);
             doc.addEventListener('keydown', event => {
                 if (event.altKey || event.ctrlKey || event.metaKey || event.target.isContentEditable) return;
                 if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
@@ -500,6 +552,7 @@
             });
             pip.addEventListener('pagehide', () => {
                 clearTimeout(nextVideoTimer);
+                hideControls();
                 stopHold();
                 stopWatching();
                 pip.removeEventListener('blur', stopHold);

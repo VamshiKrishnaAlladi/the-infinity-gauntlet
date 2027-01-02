@@ -118,6 +118,91 @@ describe.each(['YouTube', 'YouTube Music'])('%s mini player', service => {
         expect(chrome.runtime.sendMessage.mock.calls).toEqual([[{ type: 'placeMiniPlayer' }]]);
     });
 
+    describe('reset button', () => {
+        const reset = () => pip.document.querySelector('[aria-label="Reset size and position"]');
+
+        beforeEach(async () => {
+            Object.assign(pip, { innerWidth: 400, innerHeight: 225, outerWidth: 400, outerHeight: 259 });
+            launcher.click();
+            await flush();
+            chrome.runtime.sendMessage.mockClear();
+        });
+
+        it('sits just before the button that returns to the page', () => {
+            expect(reset().nextElementSibling.getAttribute('aria-label')).toBe(`Return to ${service}`);
+        });
+
+        it('asks the worker to put the window back, with the browser bar it measured', async () => {
+            chrome.runtime.sendMessage.mockResolvedValue({ success: true });
+            reset().click();
+            await flush();
+            expect(chrome.runtime.sendMessage.mock.calls).toEqual([[{ type: 'resetMiniPlayer', frame: { width: 0, height: 34 } }]]);
+            expect(pip.document.querySelector('.status').textContent).toBe('');
+        });
+
+        it('says so when the worker could not do it', async () => {
+            const log = jest.spyOn(console, 'error').mockImplementation(() => {});
+            chrome.runtime.sendMessage.mockResolvedValue({ success: false, error: 'No window.' });
+            reset().click();
+            await flush();
+            expect(pip.document.querySelector('.status').textContent).toBe('Couldn\u2019t reset the size and position.');
+            expect(log).toHaveBeenCalledTimes(1);
+            log.mockRestore();
+        });
+    });
+
+    describe('controls', () => {
+        let player;
+        const isShown = () => player.classList.contains('active');
+        const send = (target, type) => target.dispatchEvent(new Event(type, { bubbles: true }));
+
+        beforeEach(async () => {
+            launcher.click();
+            await flush();
+            player = pip.document.querySelector('.player');
+        });
+
+        it('show on a move and hide after three still seconds while playing', () => {
+            expect(isShown()).toBe(false);
+            send(player, 'pointermove');
+            expect(isShown()).toBe(true);
+            jest.advanceTimersByTime(2900);
+            send(player, 'pointermove');
+            jest.advanceTimersByTime(2900);
+            expect(isShown()).toBe(true);
+            jest.advanceTimersByTime(100);
+            expect(isShown()).toBe(false);
+        });
+
+        it('stay while paused under the pointer, and hide once it plays', async () => {
+            send(player, 'pointermove');
+            video.pause();
+            jest.advanceTimersByTime(6000);
+            expect(isShown()).toBe(true);
+            await video.play();
+            jest.advanceTimersByTime(3000);
+            expect(isShown()).toBe(false);
+        });
+
+        it('stay while the pointer is on one of them', () => {
+            send(player, 'pointermove');
+            const matches = jest.spyOn(player, 'querySelector').mockImplementation(selector => (selector.includes(':hover') ? player : null));
+            jest.advanceTimersByTime(6000);
+            expect(isShown()).toBe(true);
+            matches.mockRestore();
+            jest.advanceTimersByTime(3000);
+            expect(isShown()).toBe(false);
+        });
+
+        it('come back on a key, and hide at once when the pointer leaves', () => {
+            pip.document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift', bubbles: true }));
+            expect(isShown()).toBe(true);
+            send(player, 'pointermove');
+            send(player, 'pointerleave');
+            expect(isShown()).toBe(false);
+        });
+    });
+
     it('still opens when the extension was reloaded and can no longer be asked', async () => {
         const log = jest.spyOn(console, 'error').mockImplementation(() => {});
         chrome.storage.local.get.mockRejectedValue(new Error('Extension context invalidated.'));

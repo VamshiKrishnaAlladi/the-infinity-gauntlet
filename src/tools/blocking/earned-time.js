@@ -17,10 +17,7 @@ const { LABELS, GROUPS_KEY, BLOCK_LIST_KEY, LIMITS } = earnedTime;
 const EDIT_PREFIX = 'group-edit:';
 const DELETE_PREFIX = 'group-delete:';
 const SAVED_SHOWN_MS = 2000;
-const NUMBER_FIELDS = [
-    { name: 'expiryDays', unit: 'days', label: 'Earned time expires after', after: 'days' },
-    { name: 'capMinutes', unit: 'minutes', label: 'Balance holds at most', after: 'min' }
-];
+const CAP_UNITS = [ { value: 'min', minutes: 1 }, { value: 'h', minutes: 60 } ];
 
 export const EARNED_TIME_KEYS = [ GROUPS_KEY, earnedTime.BALANCES_KEY ];
 
@@ -32,7 +29,8 @@ function describeGroup( group ) {
     return [
         countOf( group.earnSites.length, LABELS.earnSite, LABELS.earnSites ),
         countOf( group.spendSites.length, LABELS.spendSite, LABELS.spendSites ),
-        `1 : ${earnedTime.formatRateFactor( group )}`
+        `1 : ${earnedTime.formatRateFactor( group )}`,
+        `Holds ${earnedTime.formatMinutes( group.capMinutes )}`
     ].join( ' \u00b7 ' );
 }
 
@@ -164,25 +162,6 @@ function createSiteList( { role, label, singular, placeholder } ) {
     };
 }
 
-function createNumberInput( { name, label } ) {
-    const [ lowest, highest ] = LIMITS[ name ];
-    return createElement( 'input', {
-        className: 'field number',
-        attributes: {
-            id: `group-${name}`, type: 'number', min: String( lowest ), max: String( highest ), step: '1',
-            inputmode: 'numeric', 'aria-label': label, 'aria-describedby': 'group-problem'
-        }
-    } );
-}
-
-function createInlineField( { id, label, input, after } ) {
-    return createElement( 'div', { className: 'inline-field', children: [
-        createElement( 'label', { className: 'small muted', attributes: { for: id }, children: [ label ] } ),
-        input,
-        ...( after ? [ createElement( 'span', { className: 'small muted', children: [ after ] } ) ] : [] )
-    ] } );
-}
-
 // Clicking the pill turns only its number into a field, in place. Enter or leaving it takes the number and puts the
 // label back; a number out of range keeps the rate as it was and says why.
 function createRateField( { onChange, onInvalid } ) {
@@ -271,8 +250,83 @@ function createRateField( { onChange, onInvalid } ) {
     return { element, set, read };
 }
 
-function describeLimits( values ) {
-    return `Expires after ${countOf( values.expiryDays, 'day', 'days' )} \u00b7 Holds ${earnedTime.formatMinutes( values.capMinutes )}`;
+// The cap is kept in minutes and entered in minutes or hours. A cap of whole hours shows in hours; any other shows
+// in minutes, with the hours beside it.
+function createLimitFields() {
+    const [ lowestDays, highestDays ] = LIMITS.expiryDays;
+    const [ lowestCap, highestCap ] = LIMITS.capMinutes;
+    const expiry = createElement( 'input', {
+        className: 'field number',
+        attributes: {
+            id: 'group-expiryDays', type: 'number', min: String( lowestDays ), max: String( highestDays ), step: '1',
+            inputmode: 'numeric', 'aria-describedby': 'group-problem'
+        }
+    } );
+    const cap = createElement( 'input', {
+        className: 'field number',
+        attributes: {
+            id: 'group-capAmount', type: 'number', min: '0', step: 'any', inputmode: 'decimal',
+            'aria-describedby': 'group-cap-total group-problem'
+        }
+    } );
+    const unit = createElement( 'select', {
+        className: 'field cap-unit',
+        attributes: { id: 'group-capUnit', 'aria-label': 'Unit of the balance cap' },
+        children: CAP_UNITS.map( ( { value } ) => createElement( 'option', { attributes: { value }, children: [ value ] } ) )
+    } );
+    const total = createElement( 'span', { className: 'small muted', attributes: { id: 'group-cap-total' } } );
+    const label = ( input, text ) => createElement( 'label', { className: 'small muted', attributes: { for: input.id }, children: [ text ] } );
+    const element = createElement( 'div', { className: 'group-limits', children: [
+        createElement( 'div', { className: 'inline-field', children: [
+            label( expiry, 'Earned time expires after' ), expiry, createElement( 'span', { className: 'small muted', children: [ 'days' ] } )
+        ] } ),
+        createElement( 'div', { className: 'inline-field', children: [ label( cap, 'Balance holds at most' ), cap, unit, total ] } )
+    ] } );
+
+    // Whole minutes, or null.
+    function readCap() {
+        const amount = Number( cap.value );
+        if ( !cap.value.trim() || !Number.isFinite( amount ) ) return null;
+        const minutes = amount * CAP_UNITS.find( ( { value } ) => value === unit.value ).minutes;
+        const whole = Math.round( minutes );
+        return Math.abs( minutes - whole ) < 1e-9 ? whole : null;
+    }
+
+    function showTotal() {
+        const minutes = readCap();
+        const isShownAlready = unit.value === 'min' ? minutes < 60 : Number.isInteger( Number( cap.value ) );
+        total.textContent = minutes > 0 && !isShownAlready ? `= ${earnedTime.formatMinutes( minutes )}` : '';
+    }
+
+    function set( { expiryDays, capMinutes } ) {
+        expiry.value = String( expiryDays );
+        const isHours = capMinutes > 0 && capMinutes % 60 === 0;
+        cap.value = String( isHours ? capMinutes / 60 : capMinutes );
+        unit.value = isHours ? 'h' : 'min';
+        showTotal();
+    }
+
+    function read() {
+        const expiryDays = Number( expiry.value );
+        if ( !Number.isInteger( expiryDays ) || expiryDays < lowestDays || expiryDays > highestDays ) {
+            return { input: expiry, text: `Enter whole days from ${lowestDays} to ${highestDays}.` };
+        }
+        const capMinutes = readCap();
+        if ( capMinutes === null || capMinutes < lowestCap || capMinutes > highestCap ) {
+            const range = `${earnedTime.formatMinutes( lowestCap )} to ${earnedTime.formatMinutes( highestCap )}`;
+            return { input: cap, text: `Enter a cap from ${range}, in whole minutes.` };
+        }
+        return { values: { expiryDays, capMinutes } };
+    }
+
+    // What a draft keeps, even while it isn't valid.
+    function readLoose() {
+        return { expiryDays: Number( expiry.value ) || 0, capMinutes: readCap() || 0 };
+    }
+
+    cap.addEventListener( 'input', showTotal );
+    unit.addEventListener( 'input', showTotal );
+    return { element, set, read, readLoose };
 }
 
 function formatWait( seconds ) {
@@ -300,14 +354,7 @@ function createEditor( { onSave, onOpen, onClose, getWaitSeconds } ) {
             markInvalid( target );
         }
     } );
-    const numbers = Object.fromEntries( NUMBER_FIELDS.map( ( { name: field, label } ) => [ field, createNumberInput( { name: field, label } ) ] ) );
-    const limits = createElement( 'summary', { className: 'small muted' } );
-    const more = createElement( 'details', { className: 'more', children: [
-        limits,
-        ...NUMBER_FIELDS.map( ( { name: field, label, after } ) => createInlineField( {
-            id: `group-${field}`, label, input: numbers[ field ], after
-        } ) )
-    ] } );
+    const limits = createLimitFields();
     const status = createElement( 'span', { className: 'save-status small muted', attributes: { role: 'status' } } );
     const submit = createElement( 'button', { className: 'btn primary', attributes: { type: 'submit' }, children: [ 'Save' ] } );
     const form = createElement( 'form', {
@@ -316,9 +363,10 @@ function createEditor( { onSave, onOpen, onClose, getWaitSeconds } ) {
         children: [
             createElement( 'div', { className: 'editor-top', children: [ name, close ] } ),
             createElement( 'div', { className: 'group-flow', children: [ siteLists.earn.element, rate.element, siteLists.spend.element ] } ),
+            limits.element,
             problem.element,
             prompt.element,
-            createElement( 'div', { className: 'editor-foot', children: [ more, status, submit ] } )
+            createElement( 'div', { className: 'editor-foot', children: [ status, submit ] } )
         ]
     } );
     form.hidden = true;
@@ -344,7 +392,6 @@ function createEditor( { onSave, onOpen, onClose, getWaitSeconds } ) {
 
     function markInvalid( input ) {
         for ( const field of form.querySelectorAll( '.field' ) ) field.setAttribute( 'aria-invalid', String( field === input ) );
-        if ( input && more.contains( input ) ) more.open = true;
     }
 
     function showProblem( input, text ) {
@@ -363,16 +410,8 @@ function createEditor( { onSave, onOpen, onClose, getWaitSeconds } ) {
     function readNumbers() {
         const { rate: minutes, ...rateProblem } = rate.read();
         if ( !minutes ) return rateProblem;
-        const values = { ...minutes };
-        for ( const { name: field, unit } of NUMBER_FIELDS ) {
-            const value = Number( numbers[ field ].value );
-            const [ lowest, highest ] = LIMITS[ field ];
-            if ( !Number.isInteger( value ) || value < lowest || value > highest ) {
-                return { input: numbers[ field ], text: `Enter whole ${unit} from ${lowest} to ${highest}.` };
-            }
-            values[ field ] = value;
-        }
-        return { values };
+        const { values, ...limitProblem } = limits.read();
+        return values ? { values: { ...minutes, ...values } } : limitProblem;
     }
 
     function readDraft() {
@@ -469,14 +508,7 @@ function createEditor( { onSave, onOpen, onClose, getWaitSeconds } ) {
         event.preventDefault();
         save();
     } );
-    form.addEventListener( 'input', event => {
-        noteChange();
-        if ( NUMBER_FIELDS.some( ( { name: field } ) => numbers[ field ] === event.target ) ) limits.textContent = describeLimits( readLimits() );
-    } );
-
-    function readLimits() {
-        return Object.fromEntries( NUMBER_FIELDS.map( ( { name: field } ) => [ field, Number( numbers[ field ].value ) || 0 ] ) );
-    }
+    form.addEventListener( 'input', noteChange );
 
     function showFailure( failure ) {
         if ( !failure ) return;
@@ -493,8 +525,7 @@ function createEditor( { onSave, onOpen, onClose, getWaitSeconds } ) {
         siteLists.earn.set( values.earnSites );
         siteLists.spend.set( values.spendSites );
         rate.set( values );
-        for ( const { name: field } of NUMBER_FIELDS ) numbers[ field ].value = String( values[ field ] );
-        limits.textContent = describeLimits( values );
+        limits.set( values );
     }
 
     // `isSaved` is false for a new group that is still waiting to be added.
@@ -505,7 +536,6 @@ function createEditor( { onSave, onOpen, onClose, getWaitSeconds } ) {
         draft = group ? draft : null;
         nameEditor( group?.name );
         fill( values );
-        more.open = false;
         isChanged = false;
         lastSent = group ? JSON.stringify( earnedTime.normalizeGroup( group ) ) : null;
         savedUntil = 0;
@@ -523,7 +553,7 @@ function createEditor( { onSave, onOpen, onClose, getWaitSeconds } ) {
         draft = isEmpty() ? null : {
             id: editing.id,
             values: {
-                ...earnedTime.DEFAULTS, ...readLimits(), ...rate.read().rate,
+                ...earnedTime.DEFAULTS, ...limits.readLoose(), ...rate.read().rate,
                 name: name.value, earnSites: siteLists.earn.readAll(), spendSites: siteLists.spend.readAll()
             }
         };

@@ -576,17 +576,20 @@ main {
 
 .editor-foot {
     display: flex;
-    flex-wrap: wrap;
-    gap: var(--s2) var(--s3);
+    gap: var(--s3);
     align-items: center;
+    justify-content: flex-end;
 }
 
-.editor-foot .more {
-    margin-right: auto;
+.group-limits {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s2) var(--s5);
 }
 
-.editor-foot .more[open] {
-    flex-basis: 100%;
+.group-limits .cap-unit {
+    width: auto;
+    min-height: 32px;
 }
 
 .save-status {
@@ -749,16 +752,6 @@ main {
     width: 80px;
     min-height: 32px;
     padding: 0 var(--s2);
-}
-
-.more summary {
-    width: max-content;
-    cursor: pointer;
-}
-
-.more[open] {
-    display: grid;
-    gap: var(--s2);
 }
 
 .actions {

@@ -185,7 +185,7 @@ describe( 'Weakening a block on the main page', () => {
             expect( getChosen() ).toBe( 'Standard' );
             await press( getButton( 'Long' ) );
             expect( [ getSaved(), getChosen() ] ).toEqual( [ 'long', 'Long' ] );
-            expect( document.querySelector( '.stacks' ).textContent ).toContain( '30 s for 5 min, 60 s for 15 min, 120 s for 60 min' );
+            expect( document.querySelector( '.stacks' ).textContent ).toContain( '30 s for 5 min, 60 s for 15 min, 120 s for 1 h' );
             expect( document.activeElement ).toBe( getButton( 'Long' ) );
         } );
 

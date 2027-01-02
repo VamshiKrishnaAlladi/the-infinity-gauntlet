@@ -1,4 +1,6 @@
 import '../../utils/block-waits.js';
+import '../../utils/site-rules.js';
+import '../../utils/earned-time.js';
 import { createChoice } from '../../ui/controls.js';
 import { createElement } from '../../ui/elements.js';
 import { createProblemLine, createSection, createTextBlock } from '../../ui/page-parts.js';
@@ -8,6 +10,7 @@ import { cancelSlowChange, getSlowChange, startSlowChange } from '../../utils/sl
 import { WEAKENING_SECONDS } from './weakening.js';
 
 const { WAIT_LENGTH_KEY, ACCESS_MINUTES, getWaitLength, getWaitSeconds, isShorterWait } = globalThis.InfinityGauntletBlockWaits;
+const { formatMinutes } = globalThis.InfinityGauntletEarnedTime;
 const CHANGE_ID = 'wait-length';
 const TITLE = 'Length of the wait';
 const OPTIONS = [
@@ -15,7 +18,7 @@ const OPTIONS = [
 ];
 
 function describeLength( length ) {
-    return ACCESS_MINUTES.map( minutes => `${getWaitSeconds( length, minutes )} s for ${minutes} min` ).join( ', ' );
+    return ACCESS_MINUTES.map( minutes => `${getWaitSeconds( length, minutes )} s for ${formatMinutes( minutes )}` ).join( ', ' );
 }
 
 function getLabel( length ) {

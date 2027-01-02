@@ -79,7 +79,7 @@ describe( 'Blocked page', () => {
         } );
 
         it.each( [
-            [ 900, 'Your 15 minutes are up' ], [ 60, 'Your time is up' ], [ 45, 'Your time is up' ]
+            [ 900, '15 min is up' ], [ 60, 'Your time is up' ], [ 45, 'Your time is up' ]
         ] )( 'should say that the time is up after %i seconds of access', async ( seconds, heading ) => {
             await open( { search: `${SEARCH}&ended=${seconds}` } );
             expect( getText( 'h1' ) ).toBe( heading );
@@ -112,7 +112,7 @@ describe( 'Blocked page', () => {
         it( 'should count down and only then offer to open the site', async () => {
             await open();
             await press( '15 min' );
-            expect( getText( 'h2' ) ).toBe( 'Allow for 15 minutes' );
+            expect( getText( 'h2' ) ).toBe( 'Allow for 15 min' );
             expect( getText( '.count' ) ).toBe( '20' );
             expect( document.activeElement ).toBe( document.querySelector( 'h2' ) );
 
@@ -124,7 +124,7 @@ describe( 'Blocked page', () => {
 
             await pass( 14 );
             expect( getText( 'h2' ) ).toBe( 'Still want to open it?' );
-            await press( 'Open reddit.com for 15 minutes' );
+            await press( 'Open reddit.com for 15 min' );
             expect( getSent( 'addBypass' ) ).toEqual( [ { type: 'addBypass', url: ADDRESS, minutes: 15 } ] );
             expect( page.openInPlace ).toHaveBeenCalledTimes( 1 );
             expect( page.openInPlace ).toHaveBeenCalledWith( ADDRESS );
@@ -145,7 +145,7 @@ describe( 'Blocked page', () => {
 
         it( 'should not count a changed clock or time asleep', async () => {
             await open();
-            await press( '60 min' );
+            await press( '1 h' );
             await pass( 1 );
             jest.setSystemTime( Date.now() + 3600000 );
             await pass( 1 );

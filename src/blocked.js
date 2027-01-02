@@ -105,7 +105,7 @@ function createAddressLine() {
 function showBlock( { subject, reason } ) {
     if ( endedSeconds > 0 ) {
         const minutes = endedSeconds / 60;
-        const heading = Number.isInteger( minutes ) && minutes > 1 ? `Your ${minutes} minutes are up` : 'Your time is up';
+        const heading = Number.isInteger( minutes ) && minutes > 1 ? `${earnedTime.formatMinutes( minutes )} is up` : 'Your time is up';
         showHeading( heading, [ `${subject} is blocked again.` ] );
     } else {
         showHeading( `${subject} is blocked`, [ createAddressLine(), reason ] );
@@ -126,7 +126,7 @@ function showChoices( block, waitLength ) {
         const button = createElement( 'button', {
             attributes: { type: 'button' },
             children: [
-                createElement( 'b', { children: [ `${minutes} min` ] } ),
+                createElement( 'b', { children: [ earnedTime.formatMinutes( minutes ) ] } ),
                 createElement( 'span', { className: 'small muted', children: [ `${seconds} s wait` ] } )
             ]
         } );
@@ -138,7 +138,7 @@ function showChoices( block, waitLength ) {
 }
 
 function showWait( block, { minutes, seconds } ) {
-    const heading = createStepHeading( `Allow for ${minutes} minutes` );
+    const heading = createStepHeading( `Allow for ${earnedTime.formatMinutes( minutes )}` );
     const count = createElement( 'span', { className: 'count num' } );
     const bar = createProgressBar( { label: 'Wait', value: 0, max: seconds } );
     problem.clear();
@@ -169,7 +169,7 @@ function showReady( block, minutes ) {
     const name = lowerFirst( block.subject );
     const heading = createStepHeading( 'Still want to open it?' );
     const open = createButton( {
-        label: `Open ${name} for ${minutes} minutes`,
+        label: `Open ${name} for ${earnedTime.formatMinutes( minutes )}`,
         async onClick() {
             open.disabled = true;
             isOpening = true;
@@ -184,7 +184,7 @@ function showReady( block, minutes ) {
     showStep( 'ready', [ createPanel( [
         heading,
         createElement( 'p', { className: 'muted', children: [
-            `${block.subject} will be allowed for ${minutes} minutes. You can end it early from the toolbar popup.`
+            `${block.subject} will be allowed for ${earnedTime.formatMinutes( minutes )}. You can end it early from the toolbar popup.`
         ] } ),
         open
     ] ) ], { heading } );

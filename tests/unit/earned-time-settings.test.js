@@ -385,16 +385,83 @@ describe( 'Earned time settings', () => {
         expect( siteInputs( 'Earn sites' ).map( input => input.value ) ).toEqual( [ '' ] );
     } );
 
-    it( 'should keep expiry and cap under More, and open it for a mistake there', async () => {
-        await openBlocking();
-        await click( button( 'New group' ) );
-        const more = groupForm().querySelector( 'details' );
-        expect( more.open ).toBe( false );
-        expect( more.contains( document.getElementById( 'group-expiryDays' ) ) ).toBe( true );
-        document.getElementById( 'group-capMinutes' ).value = '0';
-        await fillGroup( { earn: 'a.example', spend: 'c.example' } );
-        expect( more.open ).toBe( true );
-        expect( savedGroups() ).toBeUndefined();
+    describe( 'expiry and cap', () => {
+        const capAmount = () => document.getElementById( 'group-capAmount' );
+        const capUnit = () => document.getElementById( 'group-capUnit' );
+        const capTotal = () => document.getElementById( 'group-cap-total' ).textContent;
+
+        function setCap( amount, unit ) {
+            type( capAmount(), amount );
+            capUnit().value = unit;
+            capUnit().dispatchEvent( new Event( 'input', { bubbles: true } ) );
+        }
+
+        it( 'should always show them, with Save alone at the end of the foot', async () => {
+            await openBlocking();
+            await click( button( 'New group' ) );
+            expect( groupForm().querySelector( 'details' ) ).toBeNull();
+            expect( document.querySelector( 'label[for="group-expiryDays"]' ).textContent ).toBe( 'Earned time expires after' );
+            expect( document.querySelector( 'label[for="group-capAmount"]' ).textContent ).toBe( 'Balance holds at most' );
+            expect( capUnit().tagName ).toBe( 'SELECT' );
+            expect( capUnit().classList.contains( 'field' ) ).toBe( true );
+            expect( [ ...capUnit().options ].map( option => option.value ) ).toEqual( [ 'min', 'h' ] );
+            const foot = saveButton().parentElement;
+            expect( [ ...foot.children ].map( child => child.getAttribute( 'role' ) || child.textContent ) ).toEqual( [ 'status', 'Save' ] );
+        } );
+
+        it( 'should show a cap of whole hours in hours, and any other in minutes with the hours beside it', async () => {
+            await openBlocking( { synced: { earnedTimeGroups: [ FUN, { ...FUN, id: 'long', name: 'Long', earnSites: [ 'b.example' ], capMinutes: 150 } ] } } );
+            expect( groupRow( 'Fun' ).textContent ).toContain( 'Holds 2 h' );
+            expect( groupRow( 'Long' ).textContent ).toContain( 'Holds 2 h 30 min' );
+
+            await click( groupRow( 'Fun' ) );
+            expect( [ capAmount().value, capUnit().value, capTotal() ] ).toEqual( [ '2', 'h', '' ] );
+            await click( groupRow( 'Long' ) );
+            expect( [ capAmount().value, capUnit().value, capTotal() ] ).toEqual( [ '150', 'min', '= 2 h 30 min' ] );
+            setCap( '45', 'min' );
+            expect( capTotal() ).toBe( '' );
+            setCap( '1.5', 'h' );
+            expect( capTotal() ).toBe( '= 1 h 30 min' );
+        } );
+
+        it( 'should take the cap in minutes or hours, and keep it in minutes', async () => {
+            await openBlocking( { synced: { earnedTimeGroups: [ FUN ] } } );
+            await click( groupRow( 'Fun' ) );
+            setCap( '90', 'min' );
+            await save();
+            expect( savedGroups()[ 0 ].capMinutes ).toBe( 90 );
+
+            setCap( '1.75', 'h' );
+            await save();
+            expect( named( 'Earned time groups' ).textContent ).toContain( 'Changes apply in' );
+            await click( named( 'Keep as it is Fun' ) );
+
+            setCap( '1', 'h' );
+            await save();
+            expect( savedGroups()[ 0 ].capMinutes ).toBe( 60 );
+            expect( groupRow( 'Fun' ).textContent ).toContain( 'Holds 1 h' );
+        } );
+
+        it( 'should refuse a cap or expiry out of range, or a part of a minute', async () => {
+            await openBlocking();
+            await click( button( 'New group' ) );
+            await fillGroup( { earn: 'a.example', spend: 'c.example', isSaving: false } );
+            for ( const [ amount, unit ] of [ [ '0', 'min' ], [ '25', 'h' ], [ '1.5', 'min' ], [ '', 'h' ] ] ) {
+                setCap( amount, unit );
+                await save();
+                expect( problem() ).toBe( 'Enter a cap from 1 min to 24 h, in whole minutes.' );
+                expect( capAmount().getAttribute( 'aria-invalid' ) ).toBe( 'true' );
+            }
+            setCap( '24', 'h' );
+            type( document.getElementById( 'group-expiryDays' ), '0' );
+            await save();
+            expect( problem() ).toBe( 'Enter whole days from 1 to 365.' );
+            expect( savedGroups() ).toBeUndefined();
+
+            type( document.getElementById( 'group-expiryDays' ), '3' );
+            await save();
+            expect( savedGroups()[ 0 ] ).toEqual( expect.objectContaining( { expiryDays: 3, capMinutes: 1440 } ) );
+        } );
     } );
 
     it( 'should refuse a site that is both an Earn site and a Spend site', async () => {

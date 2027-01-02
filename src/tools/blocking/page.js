@@ -182,7 +182,11 @@ function createBlockedSites( { signal, announce } ) {
         chip.show( change.value
             ? [ 'Changed to ', createElement( 'b', { children: [ getEntryTitle( change.value ) ] } ), ' \u00b7 removing in ', count ]
             : [ 'Removing in ', count ] );
-        return createRow( entry, [ createSiteText( title, chip.element ) ] );
+        return createRow( entry, [
+            createSiteMark( getSiteInitial( siteRules.getEntryHostname( entry.trim() ) || title ) ),
+            createSiteText( title ),
+            chip.element
+        ] );
     }
 
     function createEntryRow( entry ) {

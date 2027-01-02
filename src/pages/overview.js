@@ -64,8 +64,7 @@ function createToolsSection( { signal, announce } ) {
         const text = createTextBlock( link, ' ' );
         const status = text.querySelector( 'p' );
         const toolSwitch = createToolSwitch( tool, { problem, announce, signal, onPending: isPending => { status.hidden = isPending; } } );
-        text.append( toolSwitch.pending );
-        const row = { element: createRow( tool.id, [ stone, text, toolSwitch.input ] ), stone, toolSwitch, status };
+        const row = { element: createRow( tool.id, [ stone, text, toolSwitch.pending, toolSwitch.input ] ), stone, toolSwitch, status };
         rows.set( tool.id, row );
         return row;
     }

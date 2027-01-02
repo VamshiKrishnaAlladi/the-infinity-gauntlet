@@ -97,7 +97,7 @@ describe( 'Editing a blocked site in place', () => {
         await submit();
 
         expect( getUrls() ).toEqual( [ 'a.com', 'page:https://b.com/x', 'c.com' ] );
-        expect( rowOf( 'a.com' ).textContent ).toBe( 'a.comChanged to c.com \u00b7 removing in 1:00Keep blocked' );
+        expect( rowOf( 'a.com' ).textContent ).toBe( 'Aa.comChanged to c.com \u00b7 removing in 1:00Keep blocked' );
         expect( document.activeElement ).toBe( named( 'Keep a.com blocked' ) );
 
         await pass( 60 );

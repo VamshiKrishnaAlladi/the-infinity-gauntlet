@@ -61,9 +61,9 @@ describe( 'Weakening a block on the main page', () => {
             await openMainPage( '#/blocking' );
             await press( named( 'Remove b.com/x' ) );
             const row = named( 'Blocked sites' ).children[ 0 ];
-            expect( row.textContent ).toBe( 'b.com/xRemoving in 1:00Keep blocked' );
+            expect( row.textContent ).toBe( 'Bb.com/xRemoving in 1:00Keep blocked' );
             expect( document.activeElement ).toBe( named( 'Keep b.com/x blocked' ) );
-            expect( named( 'Keep b.com/x blocked' ).closest( '.pending-chip' ).closest( 'p' ) ).not.toBeNull();
+            expect( named( 'Keep b.com/x blocked' ).closest( '.pending-chip' ).parentElement ).toBe( row );
             expect( named( 'Keep b.com/x blocked' ).querySelector( '.icon' ).dataset.icon ).toBe( 'undo' );
 
             await pass( 59 );
@@ -138,7 +138,7 @@ describe( 'Weakening a block on the main page', () => {
             expect( getBar() ).toBe( 'Blocking turns off in 1:00Keep as it is' );
             expect( document.querySelector( '.pending-chip:not([hidden]) b' ).textContent ).toBe( 'Blocking' );
             expect( named( 'Keep Blocking on' ).className ).toBe( 'chip-keep' );
-            expect( named( 'Keep Blocking on' ).closest( '.grow' ).querySelector( 'p' ).hidden ).toBe( true );
+            expect( named( 'Keep Blocking on' ).closest( 'header, li' ).querySelector( '.grow > p' ).hidden ).toBe( true );
             expect( named( 'Blocking' ).checked ).toBe( true );
             await pass( 59 );
             expect( isOn() ).toBeUndefined();

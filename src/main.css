@@ -269,8 +269,8 @@ main {
     display: flex;
     align-items: center;
     gap: var(--s3);
-    min-height: 56px;
-    padding: 10px var(--s4);
+    min-height: var(--row-height);
+    padding: var(--row-pad-y) var(--s4);
 }
 
 .rows > * + * {
@@ -425,7 +425,7 @@ main {
 .group-head {
     display: flex;
     align-items: center;
-    min-height: 48px;
+    min-height: var(--row-height);
     padding: 0 var(--s4);
     border-radius: inherit;
 }
@@ -630,7 +630,6 @@ main {
 
 .group-head > .group-delete {
     margin-top: 0;
-    margin-right: calc(-1 * var(--s2));
 }
 
 .group-head > .btn.group-delete:hover:enabled {
@@ -800,9 +799,8 @@ main {
     margin-left: var(--s3);
 }
 
-/* A waiting change stands in for a text block's detail line, or a page's description. */
-.grow > .pending-chip,
-.grow > p > .pending-chip {
+/* A waiting change stands in for a page's description. In a row it sits on the row's own line. */
+.phead .grow > .pending-chip {
     margin-top: var(--s1);
 }
 

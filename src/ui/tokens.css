@@ -34,6 +34,10 @@
     --s6: 32px;
     --s7: 48px;
 
+    /* Every one-line row of a list or settings box, so rows line up from section to section. */
+    --row-height: 52px;
+    --row-pad-y: 6px;
+
     --r-control: 6px;
     --r-box: 10px;
 

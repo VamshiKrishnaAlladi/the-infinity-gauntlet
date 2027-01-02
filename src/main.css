@@ -58,9 +58,12 @@ a {
 }
 
 .side {
+    position: sticky;
+    top: 0;
     display: flex;
     flex-direction: column;
     gap: var(--s4);
+    height: 100vh;
     padding: var(--s4) var(--s3);
     border-right: 1px solid var(--line);
     background: var(--surface);
@@ -82,8 +85,11 @@ a {
 .side nav {
     position: relative;
     display: grid;
+    flex: 1;
     align-content: start;
     gap: 2px;
+    min-height: 0;
+    overflow-y: auto;
 }
 
 .side nav .cap {
@@ -135,6 +141,64 @@ a {
     color: var(--text-2);
 }
 
+.side .collapse {
+    justify-content: flex-start;
+    gap: 10px;
+    min-height: 40px;
+    padding: 0 var(--s2);
+    color: var(--text-2);
+    font-weight: 400;
+}
+
+.side .collapse:hover {
+    color: var(--text);
+}
+
+.side .collapse .icon {
+    width: 24px;
+}
+
+/* Icons only, and the page takes the room. The names stay for screen readers and show on hover. */
+@media (min-width: 761px) {
+    .app.is-collapsed {
+        grid-template-columns: 64px minmax(0, 1fr);
+    }
+
+    .is-collapsed .side {
+        padding-inline: var(--s2);
+    }
+
+    .is-collapsed .brand {
+        justify-content: center;
+        padding-inline: 0;
+    }
+
+    .is-collapsed .side-text,
+    .is-collapsed .side nav .off {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
+
+    .is-collapsed .side nav a,
+    .is-collapsed .side .collapse {
+        justify-content: center;
+        padding: 0;
+    }
+
+    .is-collapsed .side nav .cap {
+        height: 1px;
+        margin: var(--s2) var(--s2);
+        padding: 0;
+        overflow: hidden;
+        background: var(--line);
+        color: transparent;
+    }
+}
+
 main {
     min-width: 0;
     padding: var(--s6) var(--s7) var(--s7);
@@ -144,11 +208,18 @@ main {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: var(--s6);
-    max-width: 800px;
+    width: 100%;
+    max-width: 880px;
+    margin-inline: auto;
 }
 
 .col.wide {
     max-width: 1120px;
+}
+
+/* A wide page keeps its switch near its name. */
+.col.wide > header {
+    max-width: 880px;
 }
 
 .phead {
@@ -172,13 +243,6 @@ main {
     align-items: center;
     gap: 10px;
     font-weight: 600;
-}
-
-.columns,
-.column {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--s6);
 }
 
 .sec {
@@ -813,69 +877,12 @@ main {
 /* ---------- wide windows ---------- */
 
 @media (min-width: 1260px) {
-    .col,
     .col.wide {
         max-width: 1600px;
-    }
-
-    #page > .col {
-        margin-inline: auto;
-        width: 100%;
-    }
-
-    .columns {
-        grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-        align-items: start;
-    }
-
-    /* As wide as the left column, which keeps a tool's switch near its name. */
-    #page > .col > header {
-        max-width: calc((100% - var(--s6)) * .6);
-    }
-
-    .column .stacks {
-        flex-wrap: wrap;
-    }
-
-    .column .stacks > .grow {
-        flex-basis: 200px;
-    }
-
-    .recent {
-        grid-template-columns: minmax(0, 1fr);
-        gap: 0;
-        border: 1px solid var(--line);
-        border-radius: var(--r-box);
-        background: var(--surface);
-    }
-
-    .recent > * + * {
-        border-top: 1px solid var(--line);
-    }
-
-    .recent .shot {
-        display: grid;
-        grid-template-columns: 136px minmax(0, 1fr);
-        column-gap: var(--s4);
-        padding: var(--s3);
-    }
-
-    .recent .pic {
-        grid-row: 1 / span 2;
-        border-radius: var(--r-control);
-    }
-
-    .recent .pic + b {
-        align-self: end;
-        margin: 0;
     }
 }
 
 @media (min-width: 1720px) {
-    .recent .shot {
-        grid-template-columns: 168px minmax(0, 1fr);
-    }
-
     .library .shots {
         grid-template-columns: repeat(auto-fill, minmax(264px, 1fr));
     }
@@ -888,10 +895,16 @@ main {
     }
 
     .side {
+        position: static;
         gap: var(--s2);
+        height: auto;
         padding: var(--s3);
         border-right: 0;
         border-bottom: 1px solid var(--line);
+    }
+
+    .side .collapse {
+        display: none;
     }
 
     .side nav {

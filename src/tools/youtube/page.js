@@ -2,7 +2,7 @@ import '../../utils/tool-state.js';
 import '../../youtube-settings.js';
 import { createButton } from '../../ui/controls.js';
 import { createElement } from '../../ui/elements.js';
-import { createColumns, createProblemLine, createSection, createSettingRow, createSwitch } from '../../ui/page-parts.js';
+import { createProblemLine, createSection, createSettingRow, createSwitch } from '../../ui/page-parts.js';
 import { readSettings, saveSettings, watchStorage } from '../../utils/settings-store.js';
 
 const {
@@ -10,17 +10,6 @@ const {
     MINI_PLAYER_LAYOUT_KEY, DEFAULT_SETTINGS, isFeatureEnabled
 } = globalThis.InfinityGauntletYouTube;
 const SECTIONS = [
-    {
-        title: 'YouTube Shorts',
-        settings: [
-            { key: HIDE_SHORTS_KEY, title: 'Hide Shorts on the Home page' },
-            {
-                key: HIDE_OTHER_SHORTS_KEY,
-                title: 'Hide Shorts everywhere else too',
-                description: 'Search, channels and the sidebar. May stop working when YouTube changes its pages.'
-            }
-        ]
-    },
     {
         title: 'Mini player',
         settings: [
@@ -38,6 +27,17 @@ const SECTIONS = [
                 key: CANTRILL_MINI_PLAYER_KEY,
                 title: 'Show it on learn.cantrill.io',
                 description: 'The same button, for Adrian Cantrill\u2019s courses.'
+            }
+        ]
+    },
+    {
+        title: 'YouTube Shorts',
+        settings: [
+            { key: HIDE_SHORTS_KEY, title: 'Hide Shorts on the Home page' },
+            {
+                key: HIDE_OTHER_SHORTS_KEY,
+                title: 'Hide Shorts everywhere else too',
+                description: 'Search, channels and the sidebar. May stop working when YouTube changes its pages.'
             }
         ]
     }
@@ -114,7 +114,7 @@ async function addPlaceRow( { rows, problem }, { signal, announce } ) {
 export async function mountPage( container, { signal, announce } ) {
     const settings = await readSettings( DEFAULT_SETTINGS );
     const sections = SECTIONS.map( section => createSettingsSection( section, settings ) );
-    await addPlaceRow( sections[ 1 ], { signal, announce } );
+    await addPlaceRow( sections.find( section => section.switches.has( MINI_PLAYER_KEY ) ), { signal, announce } );
     watchStorage( {
         isRelevant: key => key in DEFAULT_SETTINGS,
         onChange( changes ) {
@@ -124,5 +124,5 @@ export async function mountPage( container, { signal, announce } ) {
         },
         signal
     } );
-    container.append( createColumns( ...sections.map( section => [ section.element ] ) ) );
+    container.append( ...sections.map( section => section.element ) );
 }

@@ -3,7 +3,7 @@ import '../../utils/earned-time.js';
 import { createButton } from '../../ui/controls.js';
 import { createElement, createIcon } from '../../ui/elements.js';
 import {
-    createColumns, createEmptyRow, createField, createProblemLine, createRefresher, createRow, createSection, createSiteMark,
+    createEmptyRow, createField, createProblemLine, createRefresher, createRow, createSection, createSiteMark,
     createSiteText, replaceRows
 } from '../../ui/page-parts.js';
 import { getSiteInitial } from '../../utils/page-context.js';
@@ -433,5 +433,5 @@ export async function mountPage( container, { signal, announce } ) {
         signal
     } );
     await Promise.all( [ blockedSites.refresh(), earnedTime.refresh(), waitSetting.load() ] );
-    container.append( createColumns( [ blockedSites.element, earnedTime.element ], [ waitSetting.element ] ) );
+    container.append( blockedSites.element, earnedTime.element, waitSetting.element );
 }

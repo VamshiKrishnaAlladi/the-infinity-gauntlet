@@ -13,14 +13,6 @@ export function createSection( { title, description, action, children } ) {
     } );
 }
 
-// Side by side in a wide window, otherwise one under the other in the same order.
-export function createColumns( ...columns ) {
-    return createElement( 'div', {
-        className: 'columns',
-        children: columns.map( sections => createElement( 'div', { className: 'column', children: sections } ) )
-    } );
-}
-
 export function createSiteMark( letter, { isLarge = false } = {} ) {
     return createElement( 'span', {
         className: isLarge ? 'site-mark' : 'site-mark small-mark',

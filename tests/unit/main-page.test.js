@@ -115,7 +115,7 @@ describe( 'Main page', () => {
         it( 'should move to the new page, its title and its heading', async () => {
             await openMainPage();
             await follow( '#/general' );
-            expect( [ heading(), document.title ] ).toEqual( [ 'General', 'General - Infinity Gauntlet' ] );
+            expect( [ heading(), document.title ] ).toEqual( [ 'General', 'General - The Infinity Gauntlet' ] );
             expect( document.activeElement ).toBe( document.querySelector( 'h1' ) );
             expect( document.querySelector( '#menu [aria-current]' ).textContent ).toBe( 'General' );
         } );
@@ -130,30 +130,79 @@ describe( 'Main page', () => {
         } );
     } );
 
-    describe( 'columns', () => {
+    describe( 'layout', () => {
+        const sectionTitles = () => [ ...document.querySelectorAll( '#page h2' ) ].map( title => title.textContent );
+        const columnClasses = () => [ ...document.querySelectorAll( '#page .col' ) ].map( column => column.className );
+
         it.each( [
-            [ 'overview', [ [ 'Allowed right now', 'Tools' ], [ 'Recent screenshots' ] ] ],
-            [ 'blocking', [ [ 'Blocked sites', 'Earned time' ], [ 'Getting past a block' ] ] ],
-            [ 'appearance', [ [ 'Dark mode' ], [ 'Sites set differently' ] ] ],
-            [ 'screenshots/options', [ [ 'New screenshots' ], [ 'Exported files' ] ] ],
-            [ 'youtube', [ [ 'YouTube Shorts' ], [ 'Mini player' ] ] ],
-            [ 'general', [ [ 'Popup' ], [ 'Keyboard shortcuts' ] ] ]
-        ] )( 'should group the sections of %s', async ( address, columns ) => {
+            [ 'overview', [ 'Allowed right now', 'Tools', 'Recent screenshots' ] ],
+            [ 'blocking', [ 'Blocked sites', 'Earned time', 'Getting past a block' ] ],
+            [ 'appearance', [ 'Dark mode', 'Sites set differently' ] ],
+            [ 'screenshots/options', [ 'New screenshots', 'Exported files' ] ],
+            [ 'youtube', [ 'Mini player', 'YouTube Shorts' ] ],
+            [ 'general', [ 'Popup', 'Keyboard shortcuts' ] ]
+        ] )( 'should show the sections of %s in one centred column', async ( address, titles ) => {
             await openMainPage( { hash: `#/${address}` } );
-            const shown = [ ...document.querySelectorAll( '.column' ) ]
-                .map( column => [ ...column.querySelectorAll( 'h2' ) ].map( title => title.textContent ) );
-            expect( shown ).toEqual( columns );
+            expect( sectionTitles() ).toEqual( titles );
+            expect( new Set( columnClasses() ) ).toEqual( new Set( [ 'col' ] ) );
         } );
 
-        it( 'should leave the library as one grid', async () => {
+        it( 'should give the library the full width, and only the library', async () => {
             await openMainPage( { hash: '#/screenshots' } );
-            expect( document.querySelector( '.column' ) ).toBeNull();
+            expect( new Set( columnClasses() ) ).toEqual( new Set( [ 'col wide' ] ) );
+            await follow( '#/screenshots/options' );
+            expect( new Set( columnClasses() ) ).toEqual( new Set( [ 'col' ] ) );
+            await follow( '#/screenshots' );
+            expect( new Set( columnClasses() ) ).toEqual( new Set( [ 'col wide' ] ) );
         } );
 
         it( 'should give the whole of a long site name on hover', async () => {
             const hostname = `${'a-very-long-name.'.repeat( 8 )}example.com`;
             await openMainPage( { hash: '#/appearance', synced: { [ `darkModeSite:${hostname}` ]: 'on' } } );
             expect( byText( 'h3', hostname ).title ).toBe( hostname );
+        } );
+    } );
+
+    describe( 'sidebar', () => {
+        const toggle = () => document.getElementById( 'sidebar-toggle' );
+        const isCollapsed = () => document.querySelector( '.app' ).classList.contains( 'is-collapsed' );
+        const linkTitles = () => [ ...document.querySelectorAll( '#menu a' ) ].map( link => link.title );
+
+        it( 'should be named The Infinity Gauntlet, once', async () => {
+            await openMainPage();
+            expect( document.querySelector( '.brand' ).textContent ).toBe( 'The Infinity Gauntlet' );
+            expect( document.title ).toBe( 'Overview - The Infinity Gauntlet' );
+        } );
+
+        it( 'should collapse to icons, remember it on this device, and expand again', async () => {
+            await openMainPage();
+            expect( [ isCollapsed(), toggle().textContent, linkTitles()[ 0 ] ] ).toEqual( [ false, 'Collapse sidebar', '' ] );
+
+            await click( toggle() );
+            expect( [ isCollapsed(), toggle().textContent, toggle().title ] ).toEqual( [ true, 'Expand sidebar', 'Expand sidebar' ] );
+            expect( linkTitles() ).toEqual( [ 'Overview', 'Blocking', 'Appearance', 'Screenshots', 'Video', 'General' ] );
+            expect( menuNames()[ 0 ] ).toBe( 'Overview' );
+            expect( document.activeElement ).toBe( toggle() );
+            expect( extension.state.local.isSidebarCollapsed ).toBe( true );
+            expect( extension.state.synced ).not.toHaveProperty( 'isSidebarCollapsed' );
+
+            await click( toggle() );
+            expect( [ isCollapsed(), toggle().textContent, toggle().hasAttribute( 'title' ) ] ).toEqual( [ false, 'Collapse sidebar', false ] );
+            expect( extension.state.local.isSidebarCollapsed ).toBe( false );
+        } );
+
+        it( 'should open collapsed when it was left collapsed', async () => {
+            await openMainPage( { hash: '#/youtube', local: { isSidebarCollapsed: true } } );
+            expect( [ isCollapsed(), toggle().textContent ] ).toEqual( [ true, 'Expand sidebar' ] );
+            expect( document.querySelector( '#menu [aria-current]' ).title ).toBe( 'Video' );
+        } );
+
+        it( 'should still collapse when the choice cannot be saved', async () => {
+            await openMainPage();
+            chrome.storage.local.set.mockRejectedValue( new Error( 'Quota reached' ) );
+            await click( toggle() );
+            expect( isCollapsed() ).toBe( true );
+            expect( console.error ).toHaveBeenCalledWith( expect.stringContaining( 'sidebar' ), expect.any( Error ) );
         } );
     } );
 

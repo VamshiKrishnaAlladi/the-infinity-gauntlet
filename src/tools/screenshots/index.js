@@ -143,9 +143,8 @@ export const screenshots = {
     isAvailable: () => true,
     mountPopupRow,
     describeStatus,
-    isWide: true,
     tabs: [
-        { id: 'library', name: 'Library', mountPage: mountLibrary },
+        { id: 'library', name: 'Library', isWide: true, mountPage: mountLibrary },
         { id: 'options', name: 'Options', mountPage: mountOptions }
     ]
 };

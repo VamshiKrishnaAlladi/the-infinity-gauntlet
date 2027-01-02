@@ -9,7 +9,7 @@ import { getToolList } from '../tools/tool-list.js';
 import { createToolSwitch } from '../tools/tool-switch.js';
 import { createElement, createStone } from '../ui/elements.js';
 import {
-    createColumns, createEmptyRow, createProblemLine, createRefresher, createRow, createSection, createSiteMark, createSiteText,
+    createEmptyRow, createProblemLine, createRefresher, createRow, createSection, createSiteMark, createSiteText,
     createTextBlock, replaceRows
 } from '../ui/page-parts.js';
 import { getSiteInitial } from '../utils/page-context.js';
@@ -98,7 +98,7 @@ function createToolsSection( { signal, announce } ) {
 }
 
 function createRecentSection( signal ) {
-    const list = createElement( 'ul', { className: 'shots recent' } );
+    const list = createElement( 'ul', { className: 'shots' } );
     const empty = createElement( 'p', { className: 'box note', children: [
         'No screenshots yet. Open the page you want to keep, then choose Capture in the popup.'
     ] } );
@@ -173,6 +173,6 @@ export async function mountPage( container, { signal, announce } ) {
     }, { signal } );
 
     await refresh();
-    container.append( problem.element, createColumns( [ allowed.element, tools.element ], [ recent.element ] ) );
+    container.append( problem.element, allowed.element, tools.element, recent.element );
 }
 

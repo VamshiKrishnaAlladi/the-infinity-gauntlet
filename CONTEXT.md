@@ -160,7 +160,7 @@ A Blocked Entry is a hard block, opened only through a Wait. A Spend Site is blo
 
 ### Main Page
 
-`src/main.html`, one page for every setting, also used as Chrome's Options page. Its address names the page inside it, such as `#/blocking`. An address without one opens the page used last on this device, kept in Chrome local storage under `lastPage`, or Overview. From 1260 px wide a page's sections sit in two columns; the reading and Tab order is the same as in one column, left column first. Across the extension, every remove or delete action shows the trash icon, and × only closes something, such as an open group.
+`src/main.html`, one page for every setting, also used as Chrome's Options page. Its address names the page inside it, such as `#/blocking`. An address without one opens the page used last on this device, kept in Chrome local storage under `lastPage`, or Overview. A page's sections sit in one centred column, except the Screenshot Library, which uses the full width. The sidebar can collapse to icons only; that choice is kept in Chrome local storage under `isSidebarCollapsed`. Across the extension, every remove or delete action shows the trash icon, and × only closes something, such as an open group.
 
 ### Tool
 

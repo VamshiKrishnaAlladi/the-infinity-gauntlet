@@ -9,6 +9,8 @@ import { createProblemLine, createRefresher } from './ui/page-parts.js';
 import { watchStorage } from './utils/settings-store.js';
 
 const LAST_PAGE_KEY = 'lastPage';
+const SIDEBAR_COLLAPSED_KEY = 'isSidebarCollapsed';
+const APP_NAME = 'The Infinity Gauntlet';
 const HOME = 'overview';
 const PLAIN_PAGES = [
     { id: 'overview', name: 'Overview', icon: 'home', mountPage: overview.mountPage },
@@ -22,6 +24,7 @@ let currentTab;
 let pageBody = null;
 let header = null;
 let closePage = () => { };
+let isSidebarCollapsed = false;
 
 function announce( message ) {
     document.getElementById( 'announcement' ).textContent = message;
@@ -33,10 +36,14 @@ function getMenuLink( page ) {
     if ( !menuLinks.has( page.id ) ) {
         menuLinks.set( page.id, createElement( 'a', {
             attributes: { href: `#/${page.id}` },
-            children: [ page.icon ? createIcon( page.icon ) : createStone( page ), page.name ]
+            children: [ page.icon ? createIcon( page.icon ) : createStone( page ), createSideText( page.name ) ]
         } ) );
     }
     return menuLinks.get( page.id );
+}
+
+function createSideText( text ) {
+    return createElement( 'span', { className: 'side-text', children: [ text ] } );
 }
 
 function createMenuCaption( text ) {
@@ -53,6 +60,8 @@ function renderMenuState() {
     for ( const [ id, link ] of menuLinks ) {
         if ( id === currentPage ) link.setAttribute( 'aria-current', 'page' );
         else link.removeAttribute( 'aria-current' );
+        if ( isSidebarCollapsed ) link.title = PAGES.get( id ).name;
+        else link.removeAttribute( 'title' );
     }
 }
 
@@ -75,6 +84,37 @@ function revealCurrentLink() {
     const menu = document.getElementById( 'menu' );
     const link = menuLinks.get( currentPage );
     menu.scrollLeft = link.offsetLeft - menu.offsetLeft - ( menu.clientWidth - link.offsetWidth ) / 2;
+}
+
+// ---------- sidebar ----------
+
+function renderSidebar() {
+    const toggle = document.getElementById( 'sidebar-toggle' );
+    const label = isSidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar';
+    document.querySelector( '.app' ).classList.toggle( 'is-collapsed', isSidebarCollapsed );
+    toggle.replaceChildren( createIcon( isSidebarCollapsed ? 'expand' : 'collapse' ), createSideText( label ) );
+    if ( isSidebarCollapsed ) toggle.title = label;
+    else toggle.removeAttribute( 'title' );
+    renderMenuState();
+}
+
+async function readSidebarState() {
+    try {
+        return ( await chrome.storage.local.get( [ SIDEBAR_COLLAPSED_KEY ] ) )[ SIDEBAR_COLLAPSED_KEY ] === true;
+    } catch ( error ) {
+        console.error( 'Main page: Error reading whether the sidebar is collapsed:', error );
+        return false;
+    }
+}
+
+async function toggleSidebar() {
+    isSidebarCollapsed = !isSidebarCollapsed;
+    renderSidebar();
+    try {
+        await chrome.storage.local.set( { [ SIDEBAR_COLLAPSED_KEY ]: isSidebarCollapsed } );
+    } catch ( error ) {
+        console.error( 'Main page: Error saving whether the sidebar is collapsed:', error );
+    }
 }
 
 // ---------- pages ----------
@@ -120,6 +160,10 @@ function createToolHeader( tool ) {
             problem.element
         ]
     } );
+}
+
+function getColumnClass( page ) {
+    return ( currentTab || page ).isWide ? 'col wide' : 'col';
 }
 
 function getTab( page, tabId ) {
@@ -171,14 +215,14 @@ function showPage( page ) {
     header = null;
     pageBody = createElement( 'div' );
     document.getElementById( 'page' ).replaceChildren( createElement( 'div', {
-        className: page.isWide ? 'col wide' : 'col',
+        className: 'col',
         children: [
             page.icon ? createHeading( page ) : createToolHeader( page ),
             ...( page.tabs ? [ createTabs( page ) ] : [] ),
             pageBody
         ]
     } ) );
-    document.title = `${page.name} - Infinity Gauntlet`;
+    document.title = `${page.name} - ${APP_NAME}`;
     renderMenuState();
     revealCurrentLink();
     if ( !isFirstPage ) window.scrollTo( 0, 0 );
@@ -197,7 +241,8 @@ async function openPage( id, tabId ) {
     const isFirstPage = isNewPage && showPage( page );
     currentTab = getTab( page, tabId );
     renderTabState();
-    const body = createElement( 'div', { className: page.isWide ? 'col wide' : 'col' } );
+    document.querySelector( '#page > .col' ).className = getColumnClass( page );
+    const body = createElement( 'div', { className: getColumnClass( page ) } );
     pageBody.replaceWith( body );
     pageBody = body;
     const isFocusLost = document.activeElement === document.body;
@@ -245,7 +290,10 @@ const refreshTools = createRefresher( async () => {
 } );
 
 async function start() {
+    isSidebarCollapsed = await readSidebarState();
     renderMenu();
+    renderSidebar();
+    document.getElementById( 'sidebar-toggle' ).addEventListener( 'click', toggleSidebar );
     await refreshTools();
     window.addEventListener( 'hashchange', followAddress );
     watchStorage( { isRelevant: isToolListKey, onChange: refreshTools, signal: new AbortController().signal } );

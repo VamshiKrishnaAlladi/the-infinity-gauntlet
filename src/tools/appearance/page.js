@@ -2,7 +2,7 @@ import '../../dark-mode.js';
 import { createChoice } from '../../ui/controls.js';
 import { createElement } from '../../ui/elements.js';
 import {
-    createColumns, createEmptyRow, createField, createProblemLine, createRow, createSection, createSiteMark, createSiteText,
+    createEmptyRow, createField, createProblemLine, createRow, createSection, createSiteMark, createSiteText,
     replaceRows
 } from '../../ui/page-parts.js';
 import { getSiteInitial } from '../../utils/page-context.js';
@@ -159,5 +159,5 @@ export async function mountPage( container, { signal } ) {
         onChange: () => load().catch( error => console.error( 'Main page: Error reading dark mode settings:', error ) ),
         signal
     } );
-    container.append( createColumns( ...sections.map( section => [ section.element ] ) ) );
+    container.append( ...sections.map( section => section.element ) );
 }

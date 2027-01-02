@@ -108,24 +108,32 @@ describe( 'Earned time settings', () => {
     it( 'should list groups with the time they have to spend, even while a loan is owed', async () => {
         await openBlocking( { synced: { earnedTimeGroups: [ FUN ] } } );
         const row = named( 'Earned time groups' ).children[ 0 ];
-        expect( row.textContent ).toContain( 'Fun' );
-        expect( row.querySelector( '.balance' ).textContent ).toBe( '1:30Balance' );
-        expect( row.querySelector( '.num.owed' ) ).toBeNull();
+        const head = row.querySelector( '.row-open' );
+        expect( [ ...head.children ].map( child => [ child.className, child.textContent ] ) ).toEqual( [
+            [ 'head-name', 'Fun' ],
+            [ 'head-details', '1 Earn · 1 Spend · 1 : 1 · Holds 2 h' ],
+            [ 'head-balance', 'Earned 1 min 30 s' ]
+        ] );
+        expect( head.querySelector( '.head-name' ).title ).toBe( 'Fun' );
         expect( row.textContent ).not.toContain( '5:00' );
     } );
 
     it( 'should list a group below zero as owed once its loan is closed', async () => {
         await openBlocking( { synced: { earnedTimeGroups: [ FUN ] } }, { balances: { fun: -300000 }, loans: { fun: 0 } } );
         const row = named( 'Earned time groups' ).children[ 0 ];
-        expect( row.querySelector( '.balance' ).textContent ).toBe( '\u22125:00Owed' );
-        expect( row.querySelector( '.num.owed' ).title ).toMatch( /^Owed: earned time fills this first/ );
+        expect( row.querySelector( '.head-balance.owed' ).textContent ).toBe( 'Owes 5 min' );
+        expect( row.querySelector( '.head-balance' ).title ).toMatch( /^Owed: earned time fills this first/ );
     } );
 
     it( 'should list a group spending a loan as borrowed', async () => {
         await openBlocking( { synced: { earnedTimeGroups: [ FUN ] } }, { balances: { fun: -120000 }, loans: { fun: 300000 } } );
         const row = named( 'Earned time groups' ).children[ 0 ];
-        expect( row.querySelector( '.balance' ).textContent ).toBe( '\u22122:00Borrowed' );
-        expect( row.querySelector( '.num.borrowed' ) ).not.toBeNull();
+        expect( row.querySelector( '.head-balance.borrowed' ).textContent ).toBe( 'Borrowed 2 min' );
+    } );
+
+    it( 'should say a group has earned nothing yet in words', async () => {
+        await openBlocking( { synced: { earnedTimeGroups: [ FUN ] } }, { balances: { fun: 0 } } );
+        expect( groupRow( 'Fun' ).querySelector( '.head-balance' ).textContent ).toBe( 'Earned 0 min' );
     } );
 
     it( 'should add a group', async () => {
@@ -191,11 +199,56 @@ describe( 'Earned time settings', () => {
         expect( document.getElementById( 'group-name' ).value ).toBe( 'Fun' );
     } );
 
+    it( 'should hide the details whole when the name has to be cut, and show them again once it fits', async () => {
+        const width = { name: 0 };
+        jest.spyOn( HTMLElement.prototype, 'scrollWidth', 'get' ).mockImplementation( function () {
+            return this.classList.contains( 'head-name' ) ? width.name : 0;
+        } );
+        jest.spyOn( HTMLElement.prototype, 'clientWidth', 'get' ).mockImplementation( () => 100 );
+        width.name = 140;
+        await openBlocking( { synced: { earnedTimeGroups: [ FUN ] } } );
+        const details = () => groupRow( 'Fun' ).querySelector( '.head-details' );
+        expect( details().hidden ).toBe( true );
+
+        width.name = 60;
+        await click( groupRow( 'Fun' ) );
+        expect( details().hidden ).toBe( false );
+    } );
+
+    it( 'should keep group names to 30 characters, counting from 25', async () => {
+        await openBlocking();
+        await click( button( 'New group' ) );
+        const name = document.getElementById( 'group-name' );
+        const count = document.getElementById( 'group-name-count' );
+        expect( name.getAttribute( 'maxlength' ) ).toBe( '30' );
+        type( name, 'a'.repeat( 24 ) );
+        expect( count.hidden ).toBe( true );
+        type( name, 'a'.repeat( 25 ) );
+        expect( [ count.hidden, count.textContent ] ).toEqual( [ false, '25/30' ] );
+    } );
+
+    it( 'should leave a longer name from before as it is until the group is saved again', async () => {
+        const long = 'A name from before the limit came in';
+        await openBlocking( { synced: { earnedTimeGroups: [ { ...FUN, name: long } ] } } );
+        expect( groupRow( long ).querySelector( '.head-name' ).title ).toBe( long );
+        await click( groupRow( long ) );
+        const count = document.getElementById( 'group-name-count' );
+        expect( document.getElementById( 'group-name' ).value ).toBe( long );
+        expect( [ count.textContent, count.classList.contains( 'over' ) ] ).toEqual( [ '36/30', true ] );
+
+        await fillGroup( { name: long, earn: 'learn.example', spend: 'youtube.com/watch\nreddit.com' } );
+        expect( groupForm().textContent ).toContain( 'Keep the name to 30 characters or fewer.' );
+        expect( savedGroups()[ 0 ].name ).toBe( long );
+
+        await fillGroup( { name: 'A name from before', earn: 'learn.example', spend: 'youtube.com/watch\nreddit.com' } );
+        expect( savedGroups()[ 0 ].name ).toBe( 'A name from before' );
+    } );
+
     it( 'should open a group by its whole row, and close it again', async () => {
         await openBlocking( { synced: { earnedTimeGroups: [ FUN ] } } );
         const row = groupRow( 'Fun' );
         expect( row.tagName ).toBe( 'BUTTON' );
-        expect( row.textContent ).toContain( '1:30' );
+        expect( row.textContent ).toContain( 'Earned 1 min 30 s' );
         expect( row.getAttribute( 'aria-expanded' ) ).toBe( 'false' );
         expect( button( 'Edit' ) ).toBeUndefined();
         expect( named( 'Earned time groups' ).querySelector( '[aria-label="Delete Fun"]' ) ).not.toBeNull();
@@ -614,7 +667,8 @@ describe( 'Earned time settings', () => {
         expect( status() ).toBe( 'Saved' );
 
         await fillGroup( { earn: 'learn.example', spend: 'youtube.com/watch' } );
-        expect( named( 'Earned time groups' ).textContent ).toContain( 'Changes apply in' );
+        expect( groupRow( 'Fun' ).querySelector( '.head-status' ).textContent ).toBe( 'Changes apply in 60 s' );
+        expect( groupRow( 'Fun' ).querySelector( '.head-details' ) ).toBeNull();
         expect( named( 'Keep as it is Fun' ).classList.contains( 'flat' ) ).toBe( true );
         expect( status() ).toBe( 'Applies in 1:00' );
         expect( savedGroups()[ 0 ].spendSites ).toEqual( [ 'youtube.com/watch', 'reddit.com' ] );

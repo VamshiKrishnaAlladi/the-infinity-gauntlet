@@ -398,6 +398,8 @@ describe( 'Earned time', () => {
             expect( earnedTime.formatBalance( 3 * 3600000 + 61000 ) ).toBe( '3:01:01' );
             expect( earnedTime.formatBalance( -5 ) ).toBe( '0:00' );
             expect( earnedTime.formatMinutes( 90 ) ).toBe( '1 h 30 min' );
+            expect( [ 874000, 360000, -360000, 45000, 0, 400, 3600000 + 65000, 2 * 3600000 ].map( earnedTime.formatDurationWords ) )
+                .toEqual( [ '14 min 34 s', '6 min', '6 min', '45 s', '0 min', '0 min', '1 h 1 min', '2 h' ] );
             expect( earnedTime.describeRate( makeGroup( { earnMinutes: 2, spendMinutes: 1 } ) ) ).toBe( '2 min on Earn sites earns 1 min' );
         } );
 

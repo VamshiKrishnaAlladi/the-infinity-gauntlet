@@ -6,8 +6,10 @@
         feature: 'Earned time',
         earnSites: 'Earn sites',
         earnSite: 'Earn site',
+        earn: 'Earn',
         spendSites: 'Spend sites',
         spendSite: 'Spend site',
+        spend: 'Spend',
         balance: 'Balance',
         owed: 'owed',
         borrowed: 'borrowed',
@@ -411,6 +413,15 @@
         return rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
     }
 
+    // "14 min 34 s" below an hour and "1 h 5 min" from one on, without a sign, so the words around it can say which.
+    function formatDurationWords( ms ) {
+        const totalSeconds = Math.floor( Math.abs( ms ) / 1000 );
+        const minutes = Math.floor( totalSeconds / 60 );
+        const seconds = totalSeconds % 60;
+        if ( minutes >= 60 || seconds === 0 ) return formatMinutes( minutes );
+        return minutes === 0 ? `${seconds} s` : `${minutes} min ${seconds} s`;
+    }
+
     function getGreatestDivisor( a, b ) {
         return b === 0 ? a : getGreatestDivisor( b, a % b );
     }
@@ -477,6 +488,7 @@
         formatSignedBalance,
         isOwing,
         formatMinutes,
+        formatDurationWords,
         describeRate,
         RATE_FACTOR_LIMITS,
         parseRateFactor,

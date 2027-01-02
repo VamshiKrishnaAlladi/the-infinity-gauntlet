@@ -400,20 +400,8 @@ main {
 
 /* ---------- earned time ---------- */
 
-.balance {
-    display: grid;
-    justify-items: end;
-    flex: none;
-    line-height: 18px;
-}
-
 .prompt p {
     min-width: 200px;
-}
-
-.balance b {
-    font-size: 16px;
-    line-height: 22px;
 }
 
 .editor {
@@ -432,9 +420,55 @@ main {
 .group-head {
     display: flex;
     align-items: center;
-    min-height: 56px;
-    padding: 10px var(--s4);
+    min-height: 48px;
+    padding: 0 var(--s4);
     border-radius: inherit;
+}
+
+/* One line: the name gives way first, the details show in full or not at all, and the balance never shrinks. */
+.head-name {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text);
+    font-size: 14px;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.head-details,
+.head-status {
+    flex: none;
+    color: var(--text-2);
+    font-size: 12px;
+    white-space: nowrap;
+}
+
+.head-balance {
+    flex: none;
+    margin-left: auto;
+    padding-left: var(--s2);
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.head-balance.owed {
+    color: var(--danger);
+}
+
+.head-balance.borrowed {
+    color: var(--accent-text);
+}
+
+.editor-top .name-count {
+    flex: none;
+}
+
+.editor-top .name-count.over {
+    color: var(--danger);
 }
 
 .group-card.open > .group-head {
@@ -705,8 +739,9 @@ main {
     align-items: center;
     gap: var(--s3);
     min-width: 0;
-    margin: -10px calc(-1 * var(--s4));
-    padding: 10px var(--s4);
+    align-self: stretch;
+    margin: 0 calc(-1 * var(--s4));
+    padding: 0 var(--s4);
     border: 0;
     border-radius: inherit;
     background: none;
@@ -714,11 +749,6 @@ main {
     font: inherit;
     text-align: left;
     cursor: pointer;
-}
-
-.row-open > :first-child {
-    flex: 1;
-    min-width: 0;
 }
 
 .row-open:hover,

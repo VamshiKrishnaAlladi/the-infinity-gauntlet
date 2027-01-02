@@ -3,7 +3,7 @@ import '../../utils/earned-time.js';
 import { createButton } from '../../ui/controls.js';
 import { createElement, createIcon } from '../../ui/elements.js';
 import {
-    createEmptyRow, createField, createSignedTime, createProblemLine, createRefresher, createRow, createSection, createSiteText, replaceRows
+    createEmptyRow, createProblemLine, createRefresher, createRow, createSection, replaceRows
 } from '../../ui/page-parts.js';
 import { readSettings, saveSettings } from '../../utils/settings-store.js';
 import { cancelSlowChange, getSlowChange, getSlowChangeIds, startSlowChange, watchSlowChanges } from '../../utils/slow-changes.js';
@@ -17,18 +17,16 @@ const { LABELS, GROUPS_KEY, BLOCK_LIST_KEY, LIMITS } = earnedTime;
 const EDIT_PREFIX = 'group-edit:';
 const DELETE_PREFIX = 'group-delete:';
 const SAVED_SHOWN_MS = 2000;
+const NAME_MAX = 30;
+const NAME_COUNT_FROM = 25;
 const CAP_UNITS = [ { value: 'min', minutes: 1, step: 5 }, { value: 'h', minutes: 60, step: 0.5 } ];
 
 export const EARNED_TIME_KEYS = [ GROUPS_KEY, earnedTime.BALANCES_KEY ];
 
-function countOf( count, singular, plural ) {
-    return `${count} ${count === 1 ? singular : plural}`;
-}
-
 function describeGroup( group ) {
     return [
-        countOf( group.earnSites.length, LABELS.earnSite, LABELS.earnSites ),
-        countOf( group.spendSites.length, LABELS.spendSite, LABELS.spendSites ),
+        `${group.earnSites.length} ${LABELS.earn}`,
+        `${group.spendSites.length} ${LABELS.spend}`,
         `1 : ${earnedTime.formatRateFactor( group )}`,
         `Holds ${earnedTime.formatMinutes( group.capMinutes )}`
     ].join( ' \u00b7 ' );
@@ -375,8 +373,12 @@ function createEditor( { onSave, onOpen, onClose, getWaitSeconds } ) {
     const prompt = createChoicePrompt( 'Sites on the block list' );
     const name = createElement( 'input', {
         className: 'field group-name',
-        attributes: { id: 'group-name', autocomplete: 'off', maxlength: '60', placeholder: 'Group name', 'aria-label': 'Group name' }
+        attributes: {
+            id: 'group-name', autocomplete: 'off', maxlength: String( NAME_MAX ), placeholder: 'Group name',
+            'aria-label': 'Group name', 'aria-describedby': 'group-name-count'
+        }
     } );
+    const nameCount = createElement( 'span', { className: 'name-count small muted', attributes: { id: 'group-name-count' } } );
     const close = createButton( { ariaLabel: 'Close', variant: 'quiet icon-only', children: [ createIcon( 'close' ) ], onClick: () => closeEditor() } );
     close.title = 'Close';
     const siteLists = {
@@ -397,7 +399,7 @@ function createEditor( { onSave, onOpen, onClose, getWaitSeconds } ) {
         className: 'editor',
         attributes: { novalidate: '', 'aria-label': 'Group' },
         children: [
-            createElement( 'div', { className: 'editor-top', children: [ name, close ] } ),
+            createElement( 'div', { className: 'editor-top', children: [ name, nameCount, close ] } ),
             createElement( 'div', { className: 'group-flow', children: [ siteLists.earn.element, rate.element, siteLists.spend.element ] } ),
             limits.element,
             problem.element,
@@ -419,8 +421,17 @@ function createEditor( { onSave, onOpen, onClose, getWaitSeconds } ) {
         close.setAttribute( 'aria-label', groupName ? `Close ${groupName}` : 'Close new group' );
     }
 
+    // A name saved before the limit keeps its length until it is saved again, so the count can read over it.
+    function showNameCount() {
+        const { length } = name.value;
+        nameCount.hidden = length < NAME_COUNT_FROM;
+        nameCount.textContent = `${length}/${NAME_MAX}`;
+        nameCount.classList.toggle( 'over', length > NAME_MAX );
+    }
+
     function noteChange() {
         isChanged = true;
+        showNameCount();
         clearProblems();
         prompt.hide();
         status.replaceChildren();
@@ -457,6 +468,7 @@ function createEditor( { onSave, onOpen, onClose, getWaitSeconds } ) {
         if ( !spend.sites ) return spend;
         const { values, ...numberProblem } = readNumbers();
         if ( !values ) return numberProblem;
+        if ( name.value.trim().length > NAME_MAX ) return { input: name, text: `Keep the name to ${NAME_MAX} characters or fewer.` };
         const isComplete = name.value.trim() && ( editing.saved || ( earn.sites.length > 0 && spend.sites.length > 0 ) );
         if ( !isComplete ) {
             if ( !name.value.trim() ) return { input: name, text: 'Give the group a name.' };
@@ -558,6 +570,7 @@ function createEditor( { onSave, onOpen, onClose, getWaitSeconds } ) {
 
     function fill( values ) {
         name.value = values.name;
+        showNameCount();
         siteLists.earn.set( values.earnSites );
         siteLists.spend.set( values.spendSites );
         rate.set( values );
@@ -761,14 +774,41 @@ export function createEarnedTimeSection( { signal, announce } ) {
         return loans[ group.id ] > 0;
     }
 
+    // The balance in words, such as "Earned 14 min 34 s" or "Owes 6 min".
     function createBalance( group ) {
         const balanceMs = getGroupBalance( group );
-        const isOwing = earnedTime.isOwing( balanceMs );
-        const name = !isOwing ? LABELS.balance : isBorrowing( group ) ? 'Borrowed' : 'Owed';
-        return createElement( 'span', { className: 'balance', children: [
-            createSignedTime( balanceMs, { isBorrowed: isBorrowing( group ) } ),
-            createElement( 'span', { className: 'small muted', children: [ name ] } )
-        ] } );
+        const amount = earnedTime.formatDurationWords( balanceMs );
+        const balance = createElement( 'span', { className: 'head-balance' } );
+        if ( !earnedTime.isOwing( balanceMs ) ) balance.textContent = `Earned ${amount}`;
+        else if ( isBorrowing( group ) ) {
+            balance.textContent = `Borrowed ${amount}`;
+            balance.classList.add( 'borrowed' );
+            balance.title = 'Borrowed: spending below zero, up to the loan';
+        } else {
+            balance.textContent = `Owes ${amount}`;
+            balance.classList.add( 'owed' );
+            balance.title = 'Owed: earned time fills this first, and Spend sites wait until it is back to 0:00';
+        }
+        return balance;
+    }
+
+    // The name, then details that show in full or not at all (see fitDetails). A waiting change shows instead of the
+    // details, and always shows.
+    function createHeadText( name, details, { isStatus = false } = {} ) {
+        return [
+            createElement( 'span', { className: 'head-name', attributes: { title: name }, children: [ name ] } ),
+            createElement( 'span', { className: isStatus ? 'head-status' : 'head-details', children: [ details ].flat() } )
+        ];
+    }
+
+    function fitDetails() {
+        for ( const head of list.querySelectorAll( '.group-head' ) ) {
+            const details = head.querySelector( '.head-details' );
+            if ( !details ) continue;
+            details.hidden = false;
+            const name = head.querySelector( '.head-name' );
+            details.hidden = name.scrollWidth > name.clientWidth;
+        }
     }
 
     function createPendingRow( group, changeId, text, keepLabel ) {
@@ -788,7 +828,7 @@ export function createEarnedTimeSection( { signal, announce } ) {
                 }
             }
         } );
-        return createCard( group.id, [ createOpenButton( group, createSiteText( group.name, [ text, count, ' s' ] ) ), keep ] );
+        return createCard( group.id, [ createOpenButton( group, createHeadText( group.name, [ text, count, ' s' ], { isStatus: true } ) ), keep ] );
     }
 
     function createCard( id, headChildren ) {
@@ -814,7 +854,7 @@ export function createEarnedTimeSection( { signal, announce } ) {
         const button = createElement( 'button', {
             className: 'row-open',
             attributes: { type: 'button', 'aria-label': 'Close new group', 'aria-expanded': 'true' },
-            children: [ createSiteText( 'New group', `Add a name, ${LABELS.earnSites.toLowerCase()} and ${LABELS.spendSites.toLowerCase()}` ) ]
+            children: createHeadText( 'New group', `Add a name, ${LABELS.earnSites.toLowerCase()} and ${LABELS.spendSites.toLowerCase()}` )
         } );
         button.addEventListener( 'click', () => editor.close() );
         return createCard( id, [ button ] );
@@ -834,12 +874,12 @@ export function createEarnedTimeSection( { signal, announce } ) {
     }
 
     // The whole row opens the group's editor, showing a change that is still waiting.
-    function createOpenButton( group, text ) {
+    function createOpenButton( group, headText ) {
         const isOpen = editor.getEditingId() === group.id;
         const button = createElement( 'button', {
             className: 'row-open',
             attributes: { type: 'button', 'aria-label': `Edit ${group.name}`, 'aria-expanded': String( isOpen ) },
-            children: [ text, createBalance( group ) ]
+            children: [ ...headText, createBalance( group ) ]
         } );
         button.addEventListener( 'click', () => {
             if ( editor.getEditingId() === group.id ) {
@@ -881,6 +921,7 @@ export function createEarnedTimeSection( { signal, announce } ) {
                 head.append( createDeleteButton( group ) );
             } else if ( !group ) shown?.remove();
         }
+        fitDetails();
     }
 
     // A new group that waits isn't saved yet, so its row comes from the change itself.
@@ -901,7 +942,7 @@ export function createEarnedTimeSection( { signal, announce } ) {
         if ( getSlowChange( `${EDIT_PREFIX}${group.id}` ) ) {
             return createPendingRow( group, `${EDIT_PREFIX}${group.id}`, 'Changes apply in ', 'Keep as it is' );
         }
-        return createCard( group.id, [ createOpenButton( group, createSiteText( group.name, describeGroup( group ) ) ) ] );
+        return createCard( group.id, [ createOpenButton( group, createHeadText( group.name, describeGroup( group ) ) ) ] );
     }
 
     function moveFocus() {
@@ -930,6 +971,12 @@ export function createEarnedTimeSection( { signal, announce } ) {
         editor.noteGroups( groups );
         refreshExpanded();
         if ( focusAfterLoad ) moveFocus();
+    }
+
+    if ( typeof ResizeObserver === 'function' ) {
+        const sizes = new ResizeObserver( fitDetails );
+        sizes.observe( list );
+        signal.addEventListener( 'abort', () => sizes.disconnect() );
     }
 
     const refresh = createRefresher( () => load().catch( error => {

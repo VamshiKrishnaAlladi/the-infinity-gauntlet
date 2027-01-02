@@ -242,7 +242,7 @@ describe( 'Earned time settings', () => {
         await answer( 'Save' );
         expect( groupForm() ).toBeNull();
         expect( savedGroups()[ 0 ].capMinutes ).toBe( 120 );
-        expect( groupRow( 'Fun' ).querySelector( '.head-status' ).textContent ).toBe( 'Changes apply in 60 s' );
+        expect( groupRow( 'Fun' ).closest( '.group-head' ).querySelector( '.chip-status' ).textContent ).toBe( 'Changes apply in 1:00' );
         expect( named( 'Keep as it is Fun' ) ).not.toBeNull();
     } );
 
@@ -822,7 +822,7 @@ describe( 'Earned time settings', () => {
         await click( button( 'Add group' ) );
         await fillGroup( { earn: 'learn.example', spend: 'youtube.com/watch' } );
         await click( button( 'Make it a Spend site' ) );
-        expect( named( 'Earning groups' ).textContent ).toContain( 'Adding in 60 s' );
+        expect( named( 'Earning groups' ).textContent ).toContain( 'Adding in 1:00' );
         expect( status() ).toBe( 'Applies in 1:00' );
         expect( sent( 'removeUrl' ) ).toEqual( [] );
 
@@ -839,9 +839,10 @@ describe( 'Earned time settings', () => {
         expect( status() ).toBe( 'Saved' );
 
         await fillGroup( { earn: 'learn.example', spend: 'youtube.com/watch' } );
-        expect( groupRow( 'Fun' ).querySelector( '.head-status' ).textContent ).toBe( 'Changes apply in 60 s' );
+        expect( groupRow( 'Fun' ).closest( '.group-head' ).querySelector( '.chip-status' ).textContent ).toBe( 'Changes apply in 1:00' );
         expect( groupRow( 'Fun' ).querySelector( '.head-details' ) ).toBeNull();
-        expect( named( 'Keep as it is Fun' ).classList.contains( 'flat' ) ).toBe( true );
+        expect( named( 'Keep as it is Fun' ).className ).toBe( 'chip-keep' );
+        expect( named( 'Keep as it is Fun' ).textContent ).toBe( 'Keep as it is' );
         expect( status() ).toBe( 'Applies in 1:00' );
         expect( savedGroups()[ 0 ].spendSites ).toEqual( [ 'youtube.com/watch', 'reddit.com' ] );
 

@@ -1,10 +1,12 @@
-import { createPendingBar } from '../ui/pending-bar.js';
+import { createElement } from '../ui/elements.js';
 import { createSwitch } from '../ui/page-parts.js';
+import { createPendingStatus } from '../ui/pending-chip.js';
 import { cancelSlowChange, startSlowChange } from '../utils/slow-changes.js';
 import { setToolOn } from './tool-list.js';
 
-// The switch for a tool, and a bar for a tool that takes a while to turn off. Until then it stays on.
-export function createToolSwitch( tool, { problem, announce, signal } ) {
+// The switch for a tool, and a chip for a tool that takes a while to turn off. Until then it stays on.
+// `onPending` hears whether it is waiting to turn off, so the text the chip stands in for can hide.
+export function createToolSwitch( tool, { problem, announce, signal, onPending } ) {
     const id = `turn-off:${tool.id}`;
     const save = isOn => problem.guard( () => setToolOn( tool, isOn ), `Couldn\u2019t switch ${tool.name}.` );
 
@@ -22,8 +24,13 @@ export function createToolSwitch( tool, { problem, announce, signal } ) {
             return false;
         }
     } );
-    const pendingBar = createPendingBar( {
-        id, describe: () => `${tool.name} turns off`, signal, returnFocus: () => input.focus()
+    const pending = createPendingStatus( {
+        id,
+        describe: ( _, time ) => [ createElement( 'b', { children: [ tool.name ] } ), ` turns off in ${time}` ],
+        keepName: `Keep ${tool.name} on`,
+        signal,
+        onChange: onPending,
+        returnFocus: () => input.focus()
     } );
 
     function show( isOn ) {
@@ -31,5 +38,5 @@ export function createToolSwitch( tool, { problem, announce, signal } ) {
         input.checked = isOn;
     }
 
-    return { input, pendingBar, show };
+    return { input, pending, show };
 }

@@ -162,7 +162,7 @@ export function createCheckMenu( { label, items } ) {
     return container;
 }
 
-export function createChoice( { label, options, selected, onSelect } ) {
+export function createChoice( { label, options, selected, onSelect, variant } ) {
     const buttons = options.map( option => {
         const button = createElement( 'button', {
             attributes: { type: 'button', 'aria-pressed': String( option.value === selected ) },
@@ -176,7 +176,7 @@ export function createChoice( { label, options, selected, onSelect } ) {
     } );
 
     return createElement( 'div', {
-        className: 'seg',
+        className: variant ? `seg ${variant}` : 'seg',
         attributes: { role: 'group', 'aria-label': label },
         children: buttons
     } );

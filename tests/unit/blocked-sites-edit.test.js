@@ -97,7 +97,7 @@ describe( 'Editing a blocked site in place', () => {
         await submit();
 
         expect( getUrls() ).toEqual( [ 'a.com', 'page:https://b.com/x', 'c.com' ] );
-        expect( rowOf( 'a.com' ).textContent ).toBe( 'a.comChanged to c.com \u00b7 removing in 60 sKeep blocked' );
+        expect( rowOf( 'a.com' ).textContent ).toBe( 'a.comChanged to c.com \u00b7 removing in 1:00Keep blocked' );
         expect( document.activeElement ).toBe( named( 'Keep a.com blocked' ) );
 
         await pass( 60 );
@@ -112,7 +112,7 @@ describe( 'Editing a blocked site in place', () => {
         field().dispatchEvent( new FocusEvent( 'focusout', { bubbles: true, relatedTarget: document.body } ) );
         await settle();
         expect( sent( 'addUrl' ) ).toEqual( [ expect.objectContaining( { url: 'a.com/news' } ) ] );
-        expect( rowOf( 'a.com' ).textContent ).toContain( 'removing in 60 s' );
+        expect( rowOf( 'a.com' ).textContent ).toContain( 'removing in 1:00' );
     } );
 
     it( 'should change nothing when the entry stays the same', async () => {

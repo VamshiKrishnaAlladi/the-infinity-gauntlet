@@ -120,7 +120,7 @@ The seconds the Blocked Page counts before it offers an Allowance; more minutes 
 
 ### Weakening a Block
 
-Removing a Blocked Entry, turning Blocking off, or shortening the Wait. Each takes 60 seconds, counted while the Main Page is in view, and is dropped when that page closes or reloads. Strengthening a block is instant.
+Removing a Blocked Entry, turning Blocking off, or shortening the Wait. Each takes 60 seconds, counted while the Main Page is in view, and is dropped when that page closes or reloads. Strengthening a block is instant. While it counts, one gold chip (`createPendingChip` in `src/ui/pending-chip.js`) stands in for the details or status of what is changing: what happens and the time left as m:ss, such as "**Short** applies in 0:42", then a Keep button with an undo arrow that stops it. On the Blocking page the Length of the wait is one line: its name, its details (such as `10 s for 5 min · 20 s for 15 min · 60 s for 1 h`) and a filled pill of Short, Standard and Long; a shorter wait that is counting down is outlined in dashed gold while the one in force stays chosen.
 
 ### Undo Window
 

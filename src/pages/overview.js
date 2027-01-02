@@ -62,9 +62,10 @@ function createToolsSection( { signal, announce } ) {
         const stone = createStone( tool );
         const link = createElement( 'a', { attributes: { href: `#/${tool.id}` }, children: [ tool.name ] } );
         const text = createTextBlock( link, ' ' );
-        const toolSwitch = createToolSwitch( tool, { problem, announce, signal } );
-        problem.element.before( toolSwitch.pendingBar );
-        const row = { element: createRow( tool.id, [ stone, text, toolSwitch.input ] ), stone, toolSwitch, status: text.querySelector( 'p' ) };
+        const status = text.querySelector( 'p' );
+        const toolSwitch = createToolSwitch( tool, { problem, announce, signal, onPending: isPending => { status.hidden = isPending; } } );
+        text.append( toolSwitch.pending );
+        const row = { element: createRow( tool.id, [ stone, text, toolSwitch.input ] ), stone, toolSwitch, status };
         rows.set( tool.id, row );
         return row;
     }

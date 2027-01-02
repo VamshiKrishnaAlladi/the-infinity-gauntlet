@@ -2,6 +2,7 @@ import '../../utils/site-rules.js';
 import '../../utils/earned-time.js';
 import { createButton } from '../../ui/controls.js';
 import { askInDialog } from '../../ui/dialog.js';
+import { createPendingChip, formatCountdown } from '../../ui/pending-chip.js';
 import { createElement, createIcon } from '../../ui/elements.js';
 import {
     createEmptyRow, createField, createProblemLine, createRefresher, createRow, createSection, createSiteMark,
@@ -168,21 +169,20 @@ function createBlockedSites( { signal, announce } ) {
 
     function createPendingRow( entry, title ) {
         const change = getSlowChange( getRemovalId( entry ) );
-        const count = createElement( 'span', { className: 'num', children: [ change.remaining ] } );
+        const count = createElement( 'span', { className: 'num', children: [ formatCountdown( change.remaining ) ] } );
         counts.set( getRemovalId( entry ), count );
-        const keep = createButton( {
-            label: 'Keep blocked',
-            ariaLabel: `Keep ${title} blocked`,
-            variant: 'flat',
-            onClick() {
+        const chip = createPendingChip( {
+            keepLabel: 'Keep blocked',
+            keepName: `Keep ${title} blocked`,
+            onKeep() {
                 focusAfterLoad = { key: entry };
                 cancelSlowChange( getRemovalId( entry ) );
             }
         } );
-        const detail = change.value
-            ? [ `Changed to ${getEntryTitle( change.value )} \u00b7 removing in `, count, ' s' ]
-            : [ 'Removing in ', count, ' s' ];
-        return createRow( entry, [ createSiteText( title, detail ), keep ] );
+        chip.show( change.value
+            ? [ 'Changed to ', createElement( 'b', { children: [ getEntryTitle( change.value ) ] } ), ' \u00b7 removing in ', count ]
+            : [ 'Removing in ', count ] );
+        return createRow( entry, [ createSiteText( title, chip.element ) ] );
     }
 
     function createEntryRow( entry ) {
@@ -351,7 +351,7 @@ function createBlockedSites( { signal, announce } ) {
         const pending = getPendingRemovals();
         const isSame = pending.length === counts.size && pending.every( id => counts.has( id ) );
         if ( !isSame ) refresh();
-        else for ( const [ id, count ] of counts ) count.textContent = getSlowChange( id ).remaining;
+        else for ( const [ id, count ] of counts ) count.textContent = formatCountdown( getSlowChange( id ).remaining );
     }
 
     function render() {

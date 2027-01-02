@@ -201,12 +201,6 @@ button {
     opacity: .55;
 }
 
-/* Takes the colour of whatever it sits on, such as a card or a pending bar. */
-.btn.flat,
-.btn.flat:hover {
-    background: transparent;
-}
-
 .btn.icon-only {
     width: 32px;
     padding: 0;
@@ -568,4 +562,77 @@ select.field {
 
 .num.borrowed {
     color: var(--accent-text);
+}
+
+/* A change that is waiting: its status, then a way to stop it, in one gold chip. */
+.pending-chip {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    max-width: 100%;
+    height: 26px;
+    border-radius: 999px;
+    background: rgb(233 185 73 / .14);
+    color: var(--accent);
+    font-size: 12px;
+    line-height: 16px;
+    white-space: nowrap;
+    vertical-align: middle;
+}
+
+.pending-chip[hidden] {
+    display: none;
+}
+
+.chip-status {
+    min-width: 0;
+    overflow: hidden;
+    padding: 0 10px;
+    text-overflow: ellipsis;
+}
+
+.chip-status b {
+    font-weight: 700;
+}
+
+.chip-status .num {
+    font-variant-numeric: tabular-nums;
+}
+
+.chip-divider {
+    flex: none;
+    width: 1px;
+    height: 14px;
+    background: rgb(233 185 73 / .4);
+}
+
+.chip-keep {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 5px;
+    height: 100%;
+    padding: 0 12px 0 10px;
+    border: 0;
+    border-radius: 0 999px 999px 0;
+    background: none;
+    color: var(--accent);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.chip-keep .icon {
+    width: 13px;
+    height: 13px;
+}
+
+.chip-keep:hover {
+    background: rgb(233 185 73 / .16);
+    color: var(--accent-text);
+}
+
+.chip-keep:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
 }

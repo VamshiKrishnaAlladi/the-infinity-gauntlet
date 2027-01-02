@@ -2,6 +2,7 @@ import '../../utils/site-rules.js';
 import '../../utils/earned-time.js';
 import { createButton } from '../../ui/controls.js';
 import { askInDialog, askToDelete } from '../../ui/dialog.js';
+import { createPendingChip, formatCountdown } from '../../ui/pending-chip.js';
 import { createElement, createIcon } from '../../ui/elements.js';
 import {
     createEmptyRow, createProblemLine, createRefresher, createRow, createSection, replaceRows
@@ -833,13 +834,12 @@ export function createEarnedTimeSection( { signal, announce } ) {
         return balance;
     }
 
-    // The name, then details that show in full or not at all (see fitDetails). A waiting change shows instead of the
-    // details, and always shows.
-    function createHeadText( name, details, { isStatus = false } = {} ) {
-        return [
-            createElement( 'span', { className: 'head-name', attributes: { title: name }, children: [ name ] } ),
-            createElement( 'span', { className: isStatus ? 'head-status' : 'head-details', children: [ details ].flat() } )
-        ];
+    // The name, then details that show in full or not at all (see fitDetails). A waiting change has no details: its
+    // chip stands in for them.
+    function createHeadText( name, details ) {
+        const nameText = createElement( 'span', { className: 'head-name', attributes: { title: name }, children: [ name ] } );
+        if ( details === undefined ) return [ nameText ];
+        return [ nameText, createElement( 'span', { className: 'head-details', children: [ details ].flat() } ) ];
     }
 
     function fitDetails() {
@@ -853,13 +853,12 @@ export function createEarnedTimeSection( { signal, announce } ) {
     }
 
     function createPendingRow( group, changeId, text, keepLabel ) {
-        const count = createElement( 'span', { className: 'num', children: [ getSlowChange( changeId ).remaining ] } );
+        const count = createElement( 'span', { className: 'num', children: [ formatCountdown( getSlowChange( changeId ).remaining ) ] } );
         counts.set( changeId, count );
-        const keep = createButton( {
-            label: keepLabel,
-            ariaLabel: `${keepLabel} ${group.name}`,
-            variant: 'flat',
-            onClick() {
+        const chip = createPendingChip( {
+            keepLabel,
+            keepName: `${keepLabel} ${group.name}`,
+            onKeep() {
                 focusAfterLoad = { key: group.id, name: `Edit ${group.name}` };
                 cancelSlowChange( changeId );
                 if ( editor.getEditingId() === group.id && changeId.startsWith( EDIT_PREFIX ) ) {
@@ -869,7 +868,8 @@ export function createEarnedTimeSection( { signal, announce } ) {
                 }
             }
         } );
-        return createCard( group.id, [ createOpenButton( group, createHeadText( group.name, [ text, count, ' s' ], { isStatus: true } ) ), keep ] );
+        chip.show( [ text, count ] );
+        return createCard( group.id, [ createOpenButton( group, createHeadText( group.name ) ), chip.element ] );
     }
 
     function createCard( id, headChildren ) {
@@ -1043,7 +1043,7 @@ export function createEarnedTimeSection( { signal, announce } ) {
         const pending = getPendingIds();
         const isSame = pending.length === counts.size && pending.every( id => counts.has( id ) );
         if ( !isSame ) refresh();
-        else for ( const [ id, count ] of counts ) count.textContent = getSlowChange( id ).remaining;
+        else for ( const [ id, count ] of counts ) count.textContent = formatCountdown( getSlowChange( id ).remaining );
         editor.showStatus();
     }
 

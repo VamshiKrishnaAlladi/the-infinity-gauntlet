@@ -128,7 +128,10 @@ function createToolHeader( tool ) {
     const stone = createStone( tool );
     const label = createElement( 'span' );
     const controller = new AbortController();
-    const toolSwitch = createToolSwitch( tool, { problem, announce, signal: controller.signal } );
+    const description = createElement( 'p', { className: 'muted', children: [ tool.description ] } );
+    const toolSwitch = createToolSwitch( tool, {
+        problem, announce, signal: controller.signal, onPending: isPending => { description.hidden = isPending; }
+    } );
     header = {
         close: () => controller.abort(),
         show() {
@@ -148,15 +151,11 @@ function createToolHeader( tool ) {
                     stone,
                     createElement( 'div', {
                         className: 'grow',
-                        children: [
-                            createHeading( tool ),
-                            createElement( 'p', { className: 'muted', children: [ tool.description ] } )
-                        ]
+                        children: [ createHeading( tool ), description, toolSwitch.pending ]
                     } ),
                     createElement( 'label', { className: 'on', children: [ label, toolSwitch.input ] } )
                 ]
             } ),
-            toolSwitch.pendingBar,
             problem.element
         ]
     } );

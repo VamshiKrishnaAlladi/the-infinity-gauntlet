@@ -3,8 +3,8 @@ import '../../utils/site-rules.js';
 import '../../utils/earned-time.js';
 import { createChoice } from '../../ui/controls.js';
 import { createElement } from '../../ui/elements.js';
-import { createProblemLine, createSection, createTextBlock } from '../../ui/page-parts.js';
-import { createPendingBar } from '../../ui/pending-bar.js';
+import { createProblemLine, createSection } from '../../ui/page-parts.js';
+import { createPendingStatus } from '../../ui/pending-chip.js';
 import { readSettings, saveSettings, watchStorage } from '../../utils/settings-store.js';
 import { cancelSlowChange, getSlowChange, startSlowChange } from '../../utils/slow-changes.js';
 import { WEAKENING_SECONDS } from './weakening.js';
@@ -18,7 +18,7 @@ const OPTIONS = [
 ];
 
 function describeLength( length ) {
-    return ACCESS_MINUTES.map( minutes => `${getWaitSeconds( length, minutes )} s for ${formatMinutes( minutes )}` ).join( ', ' );
+    return ACCESS_MINUTES.map( minutes => `${getWaitSeconds( length, minutes )} s for ${formatMinutes( minutes )}` ).join( ' \u00b7 ' );
 }
 
 function getLabel( length ) {
@@ -27,8 +27,10 @@ function getLabel( length ) {
 
 export function createWaitSetting( { signal, announce } ) {
     const problem = createProblemLine();
-    const row = createElement( 'div', { className: 'stacks' } );
+    const details = createElement( 'span', { className: 'wait-details' } );
+    const choice = createElement( 'div', { className: 'wait-choice' } );
     let saved = null;
+    let pendingLength = null;
 
     async function save( length ) {
         const isSaved = await problem.guard(
@@ -50,12 +52,18 @@ export function createWaitSetting( { signal, announce } ) {
     }
 
     function show() {
-        const focusedLabel = row.contains( document.activeElement ) && document.activeElement.textContent;
-        row.replaceChildren(
-            createTextBlock( TITLE, describeLength( saved ) ),
-            createChoice( { label: TITLE, options: OPTIONS, selected: saved, onSelect: choose } )
-        );
-        if ( focusedLabel ) [ ...row.querySelectorAll( 'button' ) ].find( button => button.textContent === focusedLabel ).focus();
+        const focusedLabel = choice.contains( document.activeElement ) && document.activeElement.textContent;
+        details.textContent = describeLength( saved );
+        choice.replaceChildren( createChoice( { label: TITLE, options: OPTIONS, selected: saved, onSelect: choose, variant: 'filled' } ) );
+        markPending();
+        if ( focusedLabel ) [ ...choice.querySelectorAll( 'button' ) ].find( button => button.textContent === focusedLabel ).focus();
+    }
+
+    // The choice in force keeps its look; the one waiting to apply is outlined.
+    function markPending() {
+        for ( const button of choice.querySelectorAll( 'button' ) ) {
+            button.classList.toggle( 'pending-choice', Boolean( pendingLength ) && button.textContent === getLabel( pendingLength ) );
+        }
     }
 
     async function load() {
@@ -72,15 +80,26 @@ export function createWaitSetting( { signal, announce } ) {
         onChange: () => load().catch( error => console.error( 'Main page: Error reading the length of the wait:', error ) ),
         signal
     } );
-    const pendingBar = createPendingBar( {
+    const pending = createPendingStatus( {
         id: CHANGE_ID,
-        describe: length => `Wait length changes to ${getLabel( length )}`,
+        describe: ( length, time ) => [ createElement( 'b', { children: [ getLabel( length ) ] } ), ` applies in ${time}` ],
+        keepName: 'Keep the wait as it is',
         signal,
-        returnFocus: () => row.querySelector( '[aria-pressed="true"]' ).focus()
+        onChange( isPending ) {
+            pendingLength = isPending ? getSlowChange( CHANGE_ID ).value : null;
+            details.hidden = isPending;
+            markPending();
+        },
+        returnFocus: () => choice.querySelector( '[aria-pressed="true"]' ).focus()
     } );
+    const row = createElement( 'div', { className: 'wait-row', children: [
+        createElement( 'h3', { className: 'wait-name', children: [ TITLE ] } ),
+        createElement( 'div', { className: 'wait-middle', children: [ details, pending ] } ),
+        choice
+    ] } );
     const element = createSection( {
         title: 'Getting past a block',
-        children: [ createElement( 'div', { className: 'box rows', children: [ row ] } ), pendingBar, problem.element ]
+        children: [ createElement( 'div', { className: 'box rows', children: [ row ] } ), problem.element ]
     } );
     return { element, load };
 }

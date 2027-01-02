@@ -631,7 +631,7 @@ function createEditor( { onSave, onOpen, onClose, getWaitSeconds } ) {
         return true;
     }
 
-    // A new group that isn't complete yet comes back with New group, unless it was left empty.
+    // A new group that isn't complete yet comes back with Add group, unless it was left empty.
     function keepDraft() {
         draft = isEmpty() ? null : {
             id: editing.id,
@@ -693,7 +693,7 @@ function createEditor( { onSave, onOpen, onClose, getWaitSeconds } ) {
 // ---------- the list ----------
 
 export function createEarnedTimeSection( { signal, announce } ) {
-    const list = createElement( 'ul', { className: 'box rows', attributes: { 'aria-label': 'Earned time groups' } } );
+    const list = createElement( 'ul', { className: 'box rows', attributes: { 'aria-label': LABELS.groups } } );
     const listProblem = createProblemLine();
     const counts = new Map();
     let groups = [];
@@ -1044,7 +1044,8 @@ export function createEarnedTimeSection( { signal, announce } ) {
     }
 
     const newGroup = createButton( {
-        label: 'New group',
+        children: [ createIcon( 'plus' ), 'Add group' ],
+        variant: 'add-group',
         async onClick() {
             if ( await editor.open( null ) ) editor.element.scrollIntoView?.( { block: 'nearest' } );
         }
@@ -1078,7 +1079,7 @@ export function createEarnedTimeSection( { signal, announce } ) {
         }
     } );
     const element = createSection( {
-        title: LABELS.feature,
+        title: LABELS.groups,
         action: newGroup,
         children: [
             list, listProblem.element,

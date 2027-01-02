@@ -136,7 +136,7 @@ describe( 'Main page', () => {
 
         it.each( [
             [ 'overview', [ 'Allowed right now', 'Tools', 'Recent screenshots' ] ],
-            [ 'blocking', [ 'Blocked sites', 'Earned time', 'Getting past a block' ] ],
+            [ 'blocking', [ 'Blocked sites', 'Earning groups', 'Getting past a block' ] ],
             [ 'appearance', [ 'Dark mode', 'Sites set differently' ] ],
             [ 'screenshots/options', [ 'New screenshots', 'Exported files' ] ],
             [ 'youtube', [ 'Mini player', 'YouTube Shorts' ] ],

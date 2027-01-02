@@ -606,15 +606,21 @@ main {
 .site-list > .add-site.btn {
     justify-self: start;
     justify-content: flex-start;
-    gap: var(--s1);
     width: calc(100% - 32px - var(--s1));
+}
+
+/* Plain text with a plus, no box until hovered. */
+.site-list > .add-site.btn,
+.btn.add-group {
+    gap: var(--s1);
     border: 0;
     background: none;
     color: var(--text-2);
     font-weight: 400;
 }
 
-.site-list > .add-site.btn:hover {
+.site-list > .add-site.btn:hover,
+.btn.add-group:hover {
     background: var(--sunken);
     color: var(--text);
 }

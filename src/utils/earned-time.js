@@ -4,6 +4,7 @@
     // Every name the person sees for this feature, so renaming it is one change here.
     const LABELS = {
         feature: 'Earned time',
+        groups: 'Earning groups',
         earnSites: 'Earn sites',
         earnSite: 'Earn site',
         earn: 'Earn',

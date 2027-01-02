@@ -201,6 +201,12 @@ button {
     opacity: .55;
 }
 
+/* Takes the colour of whatever it sits on, such as a card or a pending bar. */
+.btn.flat,
+.btn.flat:hover {
+    background: transparent;
+}
+
 .btn.icon-only {
     width: 32px;
     padding: 0;

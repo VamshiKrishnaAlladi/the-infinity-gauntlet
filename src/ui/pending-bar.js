@@ -11,7 +11,7 @@ export function createPendingBar( { id, describe, signal, returnFocus } ) {
         className: 'pending',
         children: [
             createElement( 'span', { className: 'grow', children: [ text, ' in ', count, ' s' ] } ),
-            createButton( { label: 'Keep as it is', onClick: () => cancelSlowChange( id ) } )
+            createButton( { label: 'Keep as it is', variant: 'flat', onClick: () => cancelSlowChange( id ) } )
         ]
     } );
 

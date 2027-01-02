@@ -393,6 +393,7 @@ describe( 'Earned time settings', () => {
 
         await fillGroup( { earn: 'learn.example', spend: 'youtube.com/watch' } );
         expect( named( 'Earned time groups' ).textContent ).toContain( 'Changes apply in' );
+        expect( named( 'Keep as it is Fun' ).classList.contains( 'flat' ) ).toBe( true );
         expect( status() ).toBe( 'Applies in 1:00' );
         expect( savedGroups()[ 0 ].spendSites ).toEqual( [ 'youtube.com/watch', 'reddit.com' ] );
 

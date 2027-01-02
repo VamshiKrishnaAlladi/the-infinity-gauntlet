@@ -134,6 +134,7 @@ function createBlockedSites( { signal, announce } ) {
         const keep = createButton( {
             label: 'Keep blocked',
             ariaLabel: `Keep ${title} blocked`,
+            variant: 'flat',
             onClick() {
                 focusAfterLoad = { key: entry };
                 cancelSlowChange( getRemovalId( entry ) );

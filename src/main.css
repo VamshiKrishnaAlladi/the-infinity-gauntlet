@@ -535,6 +535,16 @@ main {
     margin-left: var(--s3);
 }
 
+/* Beside a flat button the whole head lights up, so the button never sits on another colour. */
+.group-head:has(> .btn.flat) > .row-open {
+    background: none;
+}
+
+.group-head:has(> .btn.flat):hover,
+.group-head:has(> .btn.flat):has(> .row-open[aria-expanded="true"]) {
+    background: var(--sunken);
+}
+
 /* A blocked entry turns into a field in place when it is clicked. */
 .entry-edit {
     display: flex;

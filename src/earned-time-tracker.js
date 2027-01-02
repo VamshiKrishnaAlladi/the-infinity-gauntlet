@@ -124,7 +124,8 @@
 
     const QUESTION_STYLE = `
         .scrim { position: fixed; inset: 0; display: grid; place-items: center; padding: 16px; box-sizing: border-box;
-            background: rgb(10 11 14 / .5); backdrop-filter: blur(8px) brightness(.7); -webkit-backdrop-filter: blur(8px) brightness(.7);
+            background: rgb(14 16 21 / .55);
+            backdrop-filter: blur(48px) saturate(1.5) brightness(.6); -webkit-backdrop-filter: blur(48px) saturate(1.5) brightness(.6);
             font: 14px/20px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #eceef2; }
         .card { box-sizing: border-box; width: min(380px, 100%); display: grid; gap: 16px; padding: 24px; border: 1px solid #323743;
             border-radius: 14px; background: #1c1f26; box-shadow: 0 20px 60px rgb(0 0 0 / .6); outline: none; }

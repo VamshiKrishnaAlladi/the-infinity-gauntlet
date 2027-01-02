@@ -63,6 +63,7 @@ describe( 'Weakening a block on the main page', () => {
             const row = named( 'Blocked sites' ).children[ 0 ];
             expect( row.textContent ).toBe( 'b.com/xRemoving in 60 sKeep blocked' );
             expect( document.activeElement ).toBe( named( 'Keep b.com/x blocked' ) );
+            expect( named( 'Keep b.com/x blocked' ).classList.contains( 'flat' ) ).toBe( true );
 
             await pass( 59 );
             expect( row.textContent ).toContain( 'Removing in 1 s' );
@@ -134,6 +135,7 @@ describe( 'Weakening a block on the main page', () => {
             await openMainPage( hash );
             await press( named( 'Blocking' ) );
             expect( getBar() ).toBe( 'Blocking turns off in 60 sKeep as it is' );
+            expect( document.querySelector( '.pending:not([hidden]) button' ).classList.contains( 'flat' ) ).toBe( true );
             expect( named( 'Blocking' ).checked ).toBe( true );
             await pass( 59 );
             expect( isOn() ).toBeUndefined();

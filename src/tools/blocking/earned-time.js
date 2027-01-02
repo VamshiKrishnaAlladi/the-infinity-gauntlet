@@ -659,6 +659,7 @@ export function createEarnedTimeSection( { signal, announce } ) {
         const keep = createButton( {
             label: keepLabel,
             ariaLabel: `${keepLabel} ${group.name}`,
+            variant: 'flat',
             onClick() {
                 focusAfterLoad = { key: group.id, name: `Edit ${group.name}` };
                 cancelSlowChange( changeId );

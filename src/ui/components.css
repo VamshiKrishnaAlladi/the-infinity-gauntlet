@@ -437,6 +437,20 @@ button {
     background: var(--surface);
 }
 
+/* A line sets the chevron apart, like the chevron beside Redact in the editor. A background image can't
+   read custom properties, so the chevron's colour repeats --text. */
+select.field {
+    appearance: none;
+    padding-right: 42px;
+    background-image:
+        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23eceef2' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 10l5 5 5-5'/%3E%3C/svg%3E"),
+        linear-gradient(var(--line), var(--line));
+    background-position: right 6px center, right 30px center;
+    background-size: 18px, 1px 20px;
+    background-repeat: no-repeat;
+    cursor: pointer;
+}
+
 .field::placeholder {
     color: var(--text-2);
     opacity: 1;
